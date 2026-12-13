@@ -51,3 +51,9 @@ https://raw.githubusercontent.com/<你的用户名>/<仓库名>/main/repo.json
 - `platform_bili` 1.2.0→1.2.1：补 `player:read`、`library:read` 权限与 `scrobbler` 能力（评论/歌单/收藏钩子需要）
 - `platform_tx`/`platform_wy` 1.6.1→1.6.2：补 `scrobbler` 能力（onToggleFavorite 钩子）
 - 仅改 manifest，main.js 未动，原有验证结论继续有效
+
+### 5. 新增喜马拉雅 platform_ximalaya 2.1.1（19 个插件）
+- 有声书平台 SDK：扫码/Cookie 登录、分类榜单搜索、选集连播、收藏订阅、歌词
+- 内置 HYWmusic 公益聚合音源兜底（卡密已明文披露）；取流策略可设「仅官方」完全不走第三方 IP
+- 2.1.1：按开发文档修正 manifest——补 `player:read`/`lyricProvider`/`playerContext`，移除未使用的 `library:read/write` 声明
+- main.js 零改动（2550 行原样，node --check 通过）
