@@ -46,3 +46,8 @@ https://raw.githubusercontent.com/<你的用户名>/<仓库名>/main/repo.json
 
 上游发布新版本后，把新包放到本目录、更新 `repo.json` 中对应条目的 `version` / `sha256`
 即可（sha256 用 `shasum -a 256 <文件>` 计算）。
+
+### 4. 按 Sollin V3 开发文档补全权限/能力声明（doc.sollin.top，2026-12-13）
+- `platform_bili` 1.2.0→1.2.1：补 `player:read`、`library:read` 权限与 `scrobbler` 能力（评论/歌单/收藏钩子需要）
+- `platform_tx`/`platform_wy` 1.6.1→1.6.2：补 `scrobbler` 能力（onToggleFavorite 钩子）
+- 仅改 manifest，main.js 未动，原有验证结论继续有效
