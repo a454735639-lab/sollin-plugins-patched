@@ -1,0 +1,205 @@
+{
+  "name": "Extension Registry",
+  "description": "Extension package index. (Mirror with HTTPS patches: wy/tx/kw/mg)",
+  "updatedAt": "2026-12-13T09:55:49.000000Z",
+  "plugins": [
+    {
+      "id": "sollin.plugin.lx_loader",
+      "name": "LX 音源加载器",
+      "version": "2.2.1",
+      "category": "音源加载器",
+      "description": "多脚本自定义解析源管理与加载扩展，支持脚本批量导入、平台路由映射与音质降级切换",
+      "author": "Community",
+      "sha256": "0e1e2258a88b67b8edd670835c80c34394e58330312d6e8f74c135a5f16fe793",
+      "minApiVersion": 1,
+      "slpUrl": "lx-source-loader.slp"
+    },
+    {
+      "id": "sollin.plugin.platform_wy",
+      "name": "网易云音乐 (WY)",
+      "version": "1.6.1",
+      "category": "音乐平台 SDK",
+      "description": "网易云曲库扩展，支持账号登录、个性推荐、歌单、榜单与歌词（社区修复版：API 全链路 HTTPS）",
+      "author": "Community",
+      "sha256": "bbfe45975566cb6195eac6eab0d02105e20b5e7ce18e3a1fa376c107cfd01bbc",
+      "minApiVersion": 1,
+      "slpUrl": "platform-wy.slp"
+    },
+    {
+      "id": "sollin.plugin.platform_tx",
+      "name": "QQ 音乐 (TX)",
+      "version": "1.6.1",
+      "category": "音乐平台 SDK",
+      "description": "QQ 曲库扩展，支持账号登录、个性推荐、歌单、榜单与歌词（社区修复版：API 全链路 HTTPS）",
+      "author": "Community",
+      "sha256": "f7f4196fde3329b86429e3aadd49f27da6c2244bd47b29291d31b9935acd758d",
+      "minApiVersion": 1,
+      "slpUrl": "platform-tx.slp"
+    },
+    {
+      "id": "sollin.plugin.platform_kw",
+      "name": "酷我音乐 (KW)",
+      "version": "1.4.1",
+      "category": "音乐平台 SDK",
+      "description": "酷我曲库扩展，提供歌单广场、榜单、搜索与歌词（社区修复版：API 全链路 HTTPS）",
+      "author": "Community",
+      "sha256": "f3d94df0fd4cfdcecb40c062ea89667ba19cf96964c39524c30cfdb99cbf8335",
+      "minApiVersion": 1,
+      "slpUrl": "platform-kw.slp"
+    },
+    {
+      "id": "sollin.plugin.platform_kg",
+      "name": "酷狗音乐 (KG)",
+      "version": "1.6.0",
+      "category": "音乐平台 SDK",
+      "description": "酷狗曲库扩展，支持账号登录、推荐、歌单、榜单与歌词",
+      "author": "Community",
+      "sha256": "2bcfdb7381503c46aded0253adad49de3235fd0c69dff5f3deaf2ab374844885",
+      "minApiVersion": 1,
+      "slpUrl": "platform-kg.slp"
+    },
+    {
+      "id": "sollin.plugin.platform_mg",
+      "name": "咪咕音乐 (MG)",
+      "version": "1.4.1",
+      "category": "音乐平台 SDK",
+      "description": "咪咕曲库扩展，提供歌单广场、榜单、搜索与歌词（社区修复版：API 全链路 HTTPS）",
+      "author": "Community",
+      "sha256": "f7aaf9807cba1c9b68c8ee754ae8effc08a578aca2ba80e5975cf0f735299877",
+      "minApiVersion": 1,
+      "slpUrl": "platform-mg.slp"
+    },
+    {
+      "id": "sollin.plugin.platform_sd",
+      "name": "汽水音乐 (SD)",
+      "version": "1.0.1",
+      "category": "音乐平台 SDK",
+      "description": "汽水曲库扩展，支持扫码登录、推荐漫游、歌单、搜索与歌词",
+      "author": "Community",
+      "sha256": "a21a00c5ec32202d9e7a35b94eaafde3668ecd704d9b96db6298c78f75a3ba60",
+      "minApiVersion": 1,
+      "slpUrl": "platform-sd.slp"
+    },
+    {
+      "id": "sollin.plugin.platform_jo",
+      "name": "JOOX 音乐 (JO)",
+      "version": "1.0.1",
+      "category": "音乐平台 SDK",
+      "description": "JOOX 曲库扩展，支持多地区切换、榜单、歌单、搜索与歌词",
+      "author": "Community",
+      "sha256": "0caa6d7d55b87a5baa4918d378fcb1d7765e80cf0ea5f9382cfedcc6b503c9ba",
+      "minApiVersion": 1,
+      "slpUrl": "platform-jo.slp"
+    },
+    {
+      "id": "sollin.plugin.platform_am",
+      "name": "Apple Music (AM)",
+      "version": "1.2.0",
+      "category": "音乐平台 SDK",
+      "description": "Apple 曲库扩展，支持多地区切换、榜单、歌单、搜索与歌词",
+      "author": "Community",
+      "sha256": "da18d46962fcbfdbb324b6f06de86d45caeec17addc678a3acc5978af0aaf253",
+      "minApiVersion": 1,
+      "slpUrl": "platform-am.slp"
+    },
+    {
+      "id": "sollin.plugin.platform_bili",
+      "name": "哔哩哔哩音乐 (BILI)",
+      "version": "1.1.0",
+      "category": "音乐平台 SDK",
+      "description": "浏览 B 站音乐区排行榜与最新投稿、全站搜索音乐视频，直接输出 BV 号给内置音源或外部音源解析播放；支持扫码或 Cookie 登录解锁更高音质。",
+      "author": "Community",
+      "sha256": "99f3d822b124c5b9cbfe1eecffa791299f7a98810f2c67acdeaef21f513e0088",
+      "minApiVersion": 1,
+      "slpUrl": "platform-bili.slp"
+    },
+    {
+      "id": "sollin.plugin.provider_webdav",
+      "name": "WebDAV 云盘音乐",
+      "version": "1.0.1",
+      "category": "私有云 / WebDAV",
+      "description": "WebDAV 云盘扩展，支持目录浏览、同步与同目录歌词",
+      "author": "Community",
+      "sha256": "ae25719cf40640712f71fd23cb8aecc9f4ca7b6dea88066e725267efa73b9787",
+      "minApiVersion": 1,
+      "slpUrl": "provider-webdav.slp"
+    },
+    {
+      "id": "sollin.plugin.provider_navidrome",
+      "name": "Navidrome / OpenSubsonic",
+      "version": "1.1.0",
+      "category": "自建音乐服务",
+      "description": "Navidrome / OpenSubsonic 私有库扩展，支持同步与歌词",
+      "author": "Community",
+      "sha256": "4f367c818b9e3ccfc433f70c5412b11f7947bcf1f2e77d0d3797474aca76befa",
+      "minApiVersion": 1,
+      "slpUrl": "provider-navidrome.slp"
+    },
+    {
+      "id": "sollin.plugin.global_radio",
+      "name": "全球电台（实验性）",
+      "version": "1.0.0",
+      "category": "全球直播电台",
+      "description": "全球网络电台扩展，支持按地区与风格浏览、检索与收藏",
+      "author": "Community",
+      "sha256": "16e8b427c37e33d11411b586dfe08c8278c5017e510be7a7a355acd4b8dbb014",
+      "minApiVersion": 1,
+      "slpUrl": "global-radio.slp"
+    },
+    {
+      "id": "sollin.plugin.autoeq_studio",
+      "name": "AutoEQ 耳机调音工坊（实验性）",
+      "version": "1.0.0",
+      "category": "音效与调音",
+      "description": "耳机均衡器预设扩展，支持型号检索与频响配置",
+      "author": "Community",
+      "sha256": "254d7c3489200a863612100b98bb5e5a7177d5a4a099bccd8e55e9653ee99185",
+      "minApiVersion": 2,
+      "slpUrl": "creative-autoeq.slp"
+    },
+    {
+      "id": "sollin.plugin.music_quiz",
+      "name": "听歌识曲 & 音乐盲盒（实验性）",
+      "version": "1.0.0",
+      "category": "互动与盲盒",
+      "description": "曲库互动猜歌与随机推荐扩展",
+      "author": "Community",
+      "sha256": "4b0e69632e58295e668d5509231b0f9775c50ceb106e1497396354d877538bc5",
+      "minApiVersion": 2,
+      "slpUrl": "creative-music-quiz.slp"
+    },
+    {
+      "id": "sollin.plugin.ai_companion",
+      "name": "AI 音乐副驾驶 & 歌词工坊（实验性）",
+      "version": "1.0.0",
+      "category": "AI 副驾驶",
+      "description": "AI 对话与歌词辅助扩展，支持自定义 OpenAI 兼容接口",
+      "author": "Community",
+      "sha256": "fb76f4f717e1de289057e203ae304f37c7a9f552c5349efc12e9779f13a59084",
+      "minApiVersion": 2,
+      "slpUrl": "creative-ai-companion.slp"
+    },
+    {
+      "id": "sollin.plugin.listening_insights",
+      "name": "听歌洞察 & 元数据刮削官（实验性）",
+      "version": "1.0.0",
+      "category": "洞察与刮削",
+      "description": "本地播放统计与元数据补全扩展",
+      "author": "Community",
+      "sha256": "6141cc7703998e9b86c8e4c4b841b26897235e150481d3abf04dd916ab59f565",
+      "minApiVersion": 2,
+      "slpUrl": "creative-listening-insights.slp"
+    },
+    {
+      "id": "sollin.plugin.ambient_bridge",
+      "name": "氛围灯 & 智能联动桥（实验性）",
+      "version": "1.0.0",
+      "category": "智能联动",
+      "description": "外部状态联动扩展，支持 Home Assistant 与 Webhook 推送",
+      "author": "Community",
+      "sha256": "68454443a5420a134ebdfff1b9cefe46de0afef42f5182c5bd3f8610635ca9ae",
+      "minApiVersion": 2,
+      "slpUrl": "creative-ambient-bridge.slp"
+    }
+  ]
+}
