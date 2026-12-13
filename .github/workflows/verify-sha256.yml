@@ -1,0 +1,37 @@
+name: Verify plugin fingerprints
+on:
+  push:
+    paths:
+      - 'repo.json'
+      - '*.slp'
+  pull_request:
+    paths:
+      - 'repo.json'
+      - '*.slp'
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check every .slp against repo.json
+        run: |
+          python3 - <<'EOF'
+          import json, hashlib, sys
+          repo = json.load(open('repo.json'))
+          bad = 0
+          for p in repo['plugins']:
+              try:
+                  actual = hashlib.sha256(open(p['slpUrl'], 'rb').read()).hexdigest()
+              except FileNotFoundError:
+                  print(f"MISSING {p['id']} -> {p['slpUrl']}"); bad += 1; continue
+              ok = actual == p['sha256']
+              print(('OK   ' if ok else 'MISMATCH ') + p['id'])
+              bad += (not ok)
+          extra = [f for f in __import__('os').listdir('.') if f.endswith('.slp')]
+          listed = [p['slpUrl'] for p in repo['plugins']]
+          for f in extra:
+              if f not in listed:
+                  print(f"UNLISTED .slp not in repo.json: {f}"); bad += 1
+          sys.exit(1 if bad else 0)
+          EOF
