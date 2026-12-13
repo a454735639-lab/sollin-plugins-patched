@@ -1,7 +1,7 @@
 {
   "name": "Extension Registry",
   "description": "Extension package index.",
-  "updatedAt": "2026-12-13T12:42:51.000000Z",
+  "updatedAt": "2026-12-13T12:52:51.000000Z",
   "plugins": [
     {
       "id": "sollin.plugin.lx_loader",
@@ -17,9 +17,9 @@
     {
       "id": "sollin.plugin.platform_wy",
       "name": "网易云音乐 (WY)",
-      "version": "1.6.1",
+      "version": "1.6.0",
       "category": "音乐平台 SDK",
-      "description": "网易云曲库扩展，支持账号登录、个性推荐、歌单、榜单与歌词（社区修复版：API 全链路 HTTPS）",
+      "description": "网易云曲库扩展，支持账号登录、个性推荐、歌单、榜单与歌词",
       "author": "Community",
       "sha256": "bbfe45975566cb6195eac6eab0d02105e20b5e7ce18e3a1fa376c107cfd01bbc",
       "minApiVersion": 1,
@@ -28,9 +28,9 @@
     {
       "id": "sollin.plugin.platform_tx",
       "name": "QQ 音乐 (TX)",
-      "version": "1.6.1",
+      "version": "1.6.0",
       "category": "音乐平台 SDK",
-      "description": "QQ 曲库扩展，支持账号登录、个性推荐、歌单、榜单与歌词（社区修复版：API 全链路 HTTPS）",
+      "description": "QQ 曲库扩展，支持账号登录、个性推荐、歌单、榜单与歌词",
       "author": "Community",
       "sha256": "f7f4196fde3329b86429e3aadd49f27da6c2244bd47b29291d31b9935acd758d",
       "minApiVersion": 1,
@@ -39,9 +39,9 @@
     {
       "id": "sollin.plugin.platform_kw",
       "name": "酷我音乐 (KW)",
-      "version": "1.4.1",
+      "version": "1.4.0",
       "category": "音乐平台 SDK",
-      "description": "酷我曲库扩展，提供歌单广场、榜单、搜索与歌词（社区修复版：API 全链路 HTTPS）",
+      "description": "酷我曲库扩展，提供歌单广场、榜单、搜索与歌词",
       "author": "Community",
       "sha256": "f3d94df0fd4cfdcecb40c062ea89667ba19cf96964c39524c30cfdb99cbf8335",
       "minApiVersion": 1,
@@ -61,9 +61,9 @@
     {
       "id": "sollin.plugin.platform_mg",
       "name": "咪咕音乐 (MG)",
-      "version": "1.4.1",
+      "version": "1.4.0",
       "category": "音乐平台 SDK",
-      "description": "咪咕曲库扩展，提供歌单广场、榜单、搜索与歌词（社区修复版：API 全链路 HTTPS）",
+      "description": "咪咕曲库扩展，提供歌单广场、榜单、搜索与歌词",
       "author": "Community",
       "sha256": "f7aaf9807cba1c9b68c8ee754ae8effc08a578aca2ba80e5975cf0f735299877",
       "minApiVersion": 1,
@@ -94,9 +94,9 @@
     {
       "id": "sollin.plugin.platform_am",
       "name": "Apple Music (AM)",
-      "version": "1.2.1",
+      "version": "1.2.0",
       "category": "音乐平台 SDK",
-      "description": "Apple 曲库扩展，支持多地区切换、榜单、歌单、搜索与歌词（社区修复版：移除默认第三方音源）",
+      "description": "Apple 曲库扩展，支持多地区切换、榜单、歌单、搜索与歌词",
       "author": "Community",
       "sha256": "84df74b755d48a8fe0592196674ca7f3e62885400cfd92b8fbf135bb1af04f1b",
       "minApiVersion": 1,
@@ -105,11 +105,11 @@
     {
       "id": "sollin.plugin.platform_bili",
       "name": "哔哩哔哩音乐 (BILI)",
-      "version": "1.1.0",
+      "version": "4.0.0",
       "category": "音乐平台 SDK",
-      "description": "浏览 B 站音乐区排行榜与最新投稿、全站搜索音乐视频，直接输出 BV 号给内置音源或外部音源解析播放；支持扫码或 Cookie 登录解锁更高音质。",
+      "description": "哔哩哔哩音乐（合并版）：收藏夹与收藏歌单、排行榜、分类、播放解析、独立评论页。整合官方 1.1.0 与社区修订版 3.0.89，取代两者；设置与登录态沿用原 B 站插件。",
       "author": "Community",
-      "sha256": "99f3d822b124c5b9cbfe1eecffa791299f7a98810f2c67acdeaef21f513e0088",
+      "sha256": "b041277feda82fbfa63152dff292dddb17c5e0ba588de9555f145428020cc6cc",
       "minApiVersion": 1,
       "slpUrl": "platform-bili.slp"
     },
@@ -200,17 +200,6 @@
       "sha256": "68454443a5420a134ebdfff1b9cefe46de0afef42f5182c5bd3f8610635ca9ae",
       "minApiVersion": 2,
       "slpUrl": "creative-ambient-bridge.slp"
-    },
-    {
-      "id": "sollin.plugin.bili33333",
-      "name": "bili33333",
-      "version": "3.0.89",
-      "category": "音乐平台修订版",
-      "description": "B站音乐修订版：收藏夹与收藏歌单、排行榜、分类、播放解析，以及独立评论页。",
-      "author": "Community",
-      "sha256": "27a47033f62d38bd9c5bae29b30201cf036153a8b095c1d28a5db705c1d8636b",
-      "minApiVersion": 1,
-      "slpUrl": "bili33333.slp"
     }
   ]
 }
