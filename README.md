@@ -3,7 +3,10 @@
 原仓库：`https://114514.goood.de5.net/repo.json`（18 个插件，sha256 已全部核对一致）
 本镜像：在上游基础上打补丁后重新打包，仓库索引与上游字段结构完全兼容。
 
-## 补丁内容（仅改网络协议，不改任何业务逻辑）
+## 补丁内容
+
+### 1. HTTPS 全链路（仅改协议，业务逻辑零改动）
+
 
 | 插件 | 版本变化 | 改动 |
 |---|---|---|
@@ -13,6 +16,16 @@
 | platform_mg（咪咕） | 1.4.0 → 1.4.1 | `http://jadeite.migu.cn:7090` 热词 → `https://jadeite.migu.cn`（443 端口） |
 
 所有替换的 HTTPS 端点均已实测可用（curl 逐一验证 200/302/403 均为正常服务响应，TLS 证书有效）。
+
+### 2. platform_am 移除默认第三方音源（1.2.0 → 1.2.1）
+- `DEFAULT_API_ORIGIN` 默认值 `https://source.shiqianjiang.cn` → 空，不再给新装用户隐式预置社区个人服务器
+- 歌词/换源两条路径补 `if (!origin) return null` 空值守卫
+- 设置项 `apiOrigin` 默认清空，helperText 说明「留空则只用 Apple 官方 API」
+- 已验证：不填服务地址与 key 时行为不变（官方 API 路径），填了才走自定义服务
+
+### 3. 新增 bili33333 v3.0.89（B 站音乐修订版）
+- 社区修订版，插件 ID `sollin.plugin.bili33333`，与官方 `platform_bili` 可共存
+- 内容：收藏夹/订阅/排行榜/分类播放解析 + 独立评论页（详见包内 README）
 其余 14 个插件与上游逐字节一致，sha256 未变。
 
 ## 已知无法客户端修复

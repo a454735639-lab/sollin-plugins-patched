@@ -1,7 +1,7 @@
 {
   "name": "Extension Registry",
-  "description": "Extension package index. (Mirror with HTTPS patches: wy/tx/kw/mg)",
-  "updatedAt": "2026-12-13T09:55:49.000000Z",
+  "description": "Extension package index.",
+  "updatedAt": "2026-12-13T12:42:51.000000Z",
   "plugins": [
     {
       "id": "sollin.plugin.lx_loader",
@@ -94,11 +94,11 @@
     {
       "id": "sollin.plugin.platform_am",
       "name": "Apple Music (AM)",
-      "version": "1.2.0",
+      "version": "1.2.1",
       "category": "音乐平台 SDK",
-      "description": "Apple 曲库扩展，支持多地区切换、榜单、歌单、搜索与歌词",
+      "description": "Apple 曲库扩展，支持多地区切换、榜单、歌单、搜索与歌词（社区修复版：移除默认第三方音源）",
       "author": "Community",
-      "sha256": "da18d46962fcbfdbb324b6f06de86d45caeec17addc678a3acc5978af0aaf253",
+      "sha256": "84df74b755d48a8fe0592196674ca7f3e62885400cfd92b8fbf135bb1af04f1b",
       "minApiVersion": 1,
       "slpUrl": "platform-am.slp"
     },
@@ -200,6 +200,17 @@
       "sha256": "68454443a5420a134ebdfff1b9cefe46de0afef42f5182c5bd3f8610635ca9ae",
       "minApiVersion": 2,
       "slpUrl": "creative-ambient-bridge.slp"
+    },
+    {
+      "id": "sollin.plugin.bili33333",
+      "name": "bili33333",
+      "version": "3.0.89",
+      "category": "音乐平台修订版",
+      "description": "B站音乐修订版：收藏夹与收藏歌单、排行榜、分类、播放解析，以及独立评论页。",
+      "author": "Community",
+      "sha256": "27a47033f62d38bd9c5bae29b30201cf036153a8b095c1d28a5db705c1d8636b",
+      "minApiVersion": 1,
+      "slpUrl": "bili33333.slp"
     }
   ]
 }
