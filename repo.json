@@ -17,22 +17,22 @@
     {
       "id": "sollin.plugin.platform_wy",
       "name": "网易云音乐 (WY)",
-      "version": "1.6.6",
+      "version": "1.6.7",
       "category": "音乐平台 SDK",
       "description": "网易云曲库扩展，支持账号登录、个性推荐、歌单、榜单与歌词（社区修复版：API 全链路 HTTPS + 统一 15s 请求超时兜底）",
       "author": "Community",
-      "sha256": "0318a49ccc57a4f153d57eab0392dd0da5db825af4f8b2325ee1fdd9bb88b324",
+      "sha256": "d9a931bbe50e0b3f3259fe3d212b0649d315ae720e6b9026f0ad1cc040f2d16e",
       "minApiVersion": 1,
       "slpUrl": "platform-wy.slp"
     },
     {
       "id": "sollin.plugin.platform_tx",
       "name": "QQ 音乐 (TX)",
-      "version": "1.6.6",
+      "version": "1.6.7",
       "category": "音乐平台 SDK",
       "description": "QQ 曲库扩展，支持账号登录、个性推荐、歌单、榜单与歌词（社区修复版：API 全链路 HTTPS + 统一 15s 请求超时兜底）",
       "author": "Community",
-      "sha256": "8d571eb65b9b49f00a59a4e7f101bc9f573ad4b7ceb0cbdec7ed4ef8e120498d",
+      "sha256": "e1a5af5b9602b46f1d75aac276909b32bda9e254a4b56309bce622903123ff7a",
       "minApiVersion": 1,
       "slpUrl": "platform-tx.slp"
     },
