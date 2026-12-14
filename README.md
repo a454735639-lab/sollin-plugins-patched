@@ -57,3 +57,26 @@ https://raw.githubusercontent.com/<你的用户名>/<仓库名>/main/repo.json
 - 内置 HYWmusic 公益聚合音源兜底（卡密已明文披露）；取流策略可设「仅官方」完全不走第三方 IP
 - 2.1.1：按开发文档修正 manifest——补 `player:read`/`lyricProvider`/`playerContext`，移除未使用的 `library:read/write` 声明
 - main.js 零改动（2550 行原样，node --check 通过）
+
+### 6. 网络层稳定性：统一请求超时 + 酷狗限流退避（2026-12-14）
+为 5 个此前无超时控制的平台插件补上网络层兜底，业务逻辑/URL/签名/Cookie 零改动：
+
+| 插件 | 版本变化 | 改动 |
+|---|---|---|
+| platform_wy（网易云） | 1.6.2 → 1.6.3 | 所有请求统一 15s 超时兜底（8 处调用） |
+| platform_tx（QQ 音乐） | 1.6.2 → 1.6.3 | 同上（9 处调用） |
+| platform_kg（酷狗） | 1.6.0 → 1.6.2 | 同上（28 处调用）+ 412/429 限流退避 |
+| platform_kw（酷我） | 1.4.1 → 1.4.2 | 同上（18 处调用） |
+| platform_mg（咪咕） | 1.4.1 → 1.4.2 | 同上（9 处调用） |
+
+- 改法：IIFE 顶部加 `netReq` 包装（`timeoutMs == null` 时补 15000，显式值含 0 不覆盖），所有 `host.net.request(` 调用点机械替换为 `netReq(`。
+- 效果：慢网/接口挂起时 15s 快速失败并走各插件既有 catch 分支，不再无限转圈。
+- 酷狗额外：全局并发闸（2 并发 / 120ms 间隔）+ 命中 412/429 时整体冷却 4s；非登录端点冷却后自动重试一次，**登录/发短信端点不重试**（避免重复发送验证码）。已用模拟宿主验证：首次 429 → 冷却约 4s → 重试 200；发码端点 429 只请求一次。
+- 5 个 main.js 均通过 `node --check`。
+
+### 7. 新增 B 站合并版 bili33333 3.4.79（第 20 个插件）
+- 独立 ID `sollin.plugin.bili33333`（apiVersion 2），`bili33333-merged.slp`，可与现有 `platform_bili` 1.2.6 **并存**，不覆盖、无需卸载原版。
+- 以 3.4.79 为底：多P选P、软件收藏夹、收藏到指定收藏夹、内嵌评论点赞、视频详情页 layout、WBI 限流退避。
+- 回填 1.2.6 独有能力：多P「查看分P/选集」连续播放队列 + 显式分P cid 豁免（选中 P 不回落第一集，`delegateOnly` 下分P仍内置解析）。
+- manifest 补 `scrobbler` 能力；静态校验通过（`node --check` + JSON 解析 + 包结构）。
+- 注意：apiVersion 2，需宿主支持 api2；升级/首次使用详情页与视频面板会按提示重新授权新增权限。
