@@ -204,10 +204,10 @@
     {
       "id": "sollin.plugin.platform_ximalaya",
       "name": "喜马拉雅",
-      "version": "2.1.1",
+      "version": "2.1.2",
       "category": "有声书平台 SDK",
-      "description": "喜马拉雅有声书：扫码/Cookie 登录、分类与榜单浏览、分段选集整本连播、搜索专辑/单集/主播、账号收藏订阅、本机记录，并融合 HYW 聚合源做取流兜底与失败重试。（社区修复版：按 Sollin V3 开发文档修正权限/能力声明）",
-      "sha256": "583d4a6f09c3c39f66c4e8e8bf07a3d84b94a57deb824ecd0121142b2bd34a1b",
+      "description": "喜马拉雅听书改版（基于 1.2.5）：账号信息置顶首页，已登录时收起为小图标按钮、点开再展开；首页「发现分类」提供最热/免费/付费/最近更新四类官方榜单；内嵌搜索、专辑 ID 直开、按集数范围跳转与明确的返回上一级。VIP 权益由账号本身决定，插件不绕过付费。",
+      "sha256": "604c477423bea5fdfad69030a81b1c5b607eb1bf04943c06e80e13051af4aaca",
       "minApiVersion": 1,
       "slpUrl": "platform-ximalaya.slp"
     },
