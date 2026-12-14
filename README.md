@@ -171,6 +171,29 @@ https://raw.githubusercontent.com/<你的用户名>/<仓库名>/main/repo.json
 - 仅移除首页 `xm.home.hero` 品牌横幅板块（标题为「喜马拉雅听书」的大卡）与旧根页 `xm_hero`，并从 manifest `ui.homeSections` 去掉 `xm.home.hero`；其余 section 与 2.4.0 一致
 - 校验：`node --check` 通过，`actionId` 集合与 2.4.0 一致，manifest 仅 `version` 与 `homeSections` 变化，模拟宿主验证首页不再出现 hero 板块且 section 顺序与 manifest 一致，本地 CI sha256 20/20 通过
 
+### 5.14 其余 19 个插件补页内返回条（2026-12-15）
+沿用喜马拉雅做法，给除 `platform_ximalaya` 外的 19 个插件统一在文件中**末尾追加**一段返回条包装（原 `main.js` 代码零改动，仅追加；`actionId` 字面量集合不变）：
+
+| 插件 | 版本变化 |
+|---|---|
+| platform_wy / platform_tx | 1.6.8 → 1.6.9 |
+| platform_kg | 1.6.3 → 1.6.4 |
+| platform_kw / platform_mg | 1.4.3 → 1.4.4 |
+| platform_am | 1.2.2 → 1.2.3 |
+| platform_jo / platform_sd | 1.0.2 → 1.0.3 |
+| platform_bili | 1.2.7 → 1.2.8 |
+| bili33333-merged | 3.4.80 → 3.4.81 |
+| provider-webdav | 1.0.2 → 1.0.3 |
+| provider-navidrome | 1.1.1 → 1.1.2 |
+| global-radio | 1.0.1 → 1.0.2 |
+| lx-source-loader | 2.3.0 → 2.3.1 |
+| creative-autoeq / creative-ai-companion / creative-ambient-bridge / creative-music-quiz / creative-listening-insights | 1.0.1 → 1.0.2 |
+
+- 包装 `invokeAction`：每返回一个带 `blocks` 的页面，就在 `blocks` 最前面插入一条 `chips_bar` 返回条（`<prefix>_back_bar`，芯片 `← 返回首页` / `← 返回 <上一页标题>`，动作 `<prefix>_navBack`），不改动页面其余区块与 headerActions
+- 插件内维护小型页面栈：点返回条弹出上一页；同一页面 id 刷新不压栈；回到主页（`getLibraryPage({})`）时清栈；`wy/tx/kg` 推荐页（含未登录 guest 页）、`kw/mg` 歌单广场、`am/jo` 资料库主页、`sd` 漫游主页、`navidrome` 全部歌曲、`lx` 音源管理、`autoeq/companion/ambient/quiz/insights` 根页不显示返回条
+- 已有返回条（如 `bili33333` 页面自带的 `track_back_chip`）的页面自动跳过，不重复插入
+- 校验：19 个 `main.js` `node --check` 通过，原文件内容为追加后新文件的前缀（原代码零改动），manifest 仅 `version` 变化，`actionId` 字面量集合一致；包装器逻辑单测通过（插入/返回/刷新同页/根页清栈/已有返回条跳过/无 blocks 透传）；模拟宿主下 19 个插件全部加载成功、`<prefix>_navBack` 可用；典型子页实测（wy 推荐页、bili 榜单页、radio 分类页、autoeq 歌曲推荐页、insights 曲库体检页、companion 听歌笔记页、quiz 盲盒页）返回条位于首块且能回到上一级；本地 CI sha256 20/20 通过
+
 ### 6. 网络层稳定性：统一请求超时 + 酷狗限流退避（2026-12-14）
 为 5 个此前无超时控制的平台插件补上网络层兜底，业务逻辑/URL/签名/Cookie 零改动：
 
