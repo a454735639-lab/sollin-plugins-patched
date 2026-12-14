@@ -165,6 +165,12 @@ https://raw.githubusercontent.com/<你的用户名>/<仓库名>/main/repo.json
 - 首页 hero 与旧根页 hero 在已登录时副标题统一为「有声书 · 评书 · 相声」（去掉「已登录 / VIP 已登录」），未登录才追加「登录用本人权益畅听」；根页副标题也不再显示登录/会员状态
 - 校验：`node --check` 通过，`actionId` 集合与 2.4.0 完全一致，模拟宿主验证已登录时 summary 不含昵称/头像/UID、首页无账号卡，本地 CI sha256 20/20 通过
 
+### 5.13 喜马拉雅回退 2.5.0，仅移除「喜马拉雅听书」hero 板块（2026-12-15）
+`platform_ximalaya` 2.4.0 基础上重新打包为 2.4.1：
+- 回退 2.5.0 对 `account.getSummary()` 与 hero 文案的改动，账号摘要恢复 2.4.0 原样
+- 仅移除首页 `xm.home.hero` 品牌横幅板块（标题为「喜马拉雅听书」的大卡）与旧根页 `xm_hero`，并从 manifest `ui.homeSections` 去掉 `xm.home.hero`；其余 section 与 2.4.0 一致
+- 校验：`node --check` 通过，`actionId` 集合与 2.4.0 一致，manifest 仅 `version` 与 `homeSections` 变化，模拟宿主验证首页不再出现 hero 板块且 section 顺序与 manifest 一致，本地 CI sha256 20/20 通过
+
 ### 6. 网络层稳定性：统一请求超时 + 酷狗限流退避（2026-12-14）
 为 5 个此前无超时控制的平台插件补上网络层兜底，业务逻辑/URL/签名/Cookie 零改动：
 
