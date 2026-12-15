@@ -239,6 +239,13 @@ https://raw.githubusercontent.com/<你的用户名>/<仓库名>/main/repo.json
 - `trackModel` 不再需要额外字段；未改 `actionId`、接口与播放链路；内部 `PLUGIN_VERSION` 1.5.3、`PAGE_REV` 20261215G
 - 校验：`node --check` 通过；VM + 真实喜马拉雅接口实测 4 张专辑——混合付费专辑（王东岳，前 6 集免费后 4 集付费）、老千付费版（isPaid=true,isFree=true 全免费集显示免费）、辽沈先声（免费专辑全部显示免费）、天心姐姐（全付费集显示付费），标签均正确；本地 CI sha256 20/20 通过
 
+### 5.20 喜马拉雅 2.4.4：免费/付费标签改为章节行实际显示的 metadataLine + badges（2026-12-15）
+用户反馈 2.4.3 后仍看不出来哪些是免费哪些是付费。排查发现宿主列表行以 `presentation.metadataLine` 为准（会盖掉 `subtitle`），2.4.3 只把「免费/付费」放进了 `subtitle`，界面上看不到。本次（2.4.3 → 2.4.4）：
+- 章节行 `presentation.metadataLine` 改为 `时长 · 免费/付费`（如 `13:47 · 免费`、`18:35 · 付费`），`presentation.badges` 增加 `{ text: '免费' | '付费' }` 徽标，`subtitle` 保持同步
+- 权益判断不变：`isFree=true` → 免费；`isPaid=true` 且非免费 → 付费；免费专辑 → 免费
+- 真实接口实测：王东岳混合专辑前 6 集「免费」、后续「付费」；老千付费版全部「免费」；辽沈先声全部「免费」；天心姐姐全部「付费」，metadataLine/badges/subtitle 三处一致
+- 内部 `PLUGIN_VERSION` 1.5.4、`PAGE_REV` 20261215H
+
 ### 6. 网络层稳定性：统一请求超时 + 酷狗限流退避（2026-12-14）
 为 5 个此前无超时控制的平台插件补上网络层兜底，业务逻辑/URL/签名/Cookie 零改动：
 
