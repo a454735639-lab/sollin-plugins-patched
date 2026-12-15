@@ -194,6 +194,15 @@ https://raw.githubusercontent.com/<你的用户名>/<仓库名>/main/repo.json
 - 已有返回条（如 `bili33333` 页面自带的 `track_back_chip`）的页面自动跳过，不重复插入
 - 校验：19 个 `main.js` `node --check` 通过，原文件内容为追加后新文件的前缀（原代码零改动），manifest 仅 `version` 变化，`actionId` 字面量集合一致；包装器逻辑单测通过（插入/返回/刷新同页/根页清栈/已有返回条跳过/无 blocks 透传）；模拟宿主下 19 个插件全部加载成功、`<prefix>_navBack` 可用；典型子页实测（wy 推荐页、bili 榜单页、radio 分类页、autoeq 歌曲推荐页、insights 曲库体检页、companion 听歌笔记页、quiz 盲盒页）返回条位于首块且能回到上一级；本地 CI sha256 20/20 通过
 
+### 5.15 全球电台播放兼容性修复（2026-12-15）
+`global-radio` 1.0.2 → 1.1.0（针对日志 `播放器加载失败 [RADIO] -> Failed to open http://127.0.0.1:51017/stream/...`）：
+
+- **去掉 `resolveStream` 的自定义 `headers`（`User-Agent: MediaClient/3.0`）**，避免宿主为该流强制走本地 loopback 缓存代理（直播流为 chunked 无 `Content-Length`，代理打开即失败）；并补齐 `mimeType`（MP3→`audio/mpeg`、AAC/AAC+→`audio/aac`、OGG/OPUS→`audio/ogg`）
+- **默认只列“直连可播”电台**（新设置 `playableOnly`，默认开）：HTTPS + 标准端口 + MP3/AAC/AAC+/OGG，过滤 HTTP 明文、`.m3u8` HLS、`.pls/.m3u` 播放列表、非标端口与未知编码；首页/分类/搜索均在拉取更多候选后本地筛选（首页 60 选 9、分类 120 选 36、搜索 3 倍候选），关闭开关可恢复完整目录
+- **电台模型保留 `url_resolved` 与 `url` 双地址**：`pluginExtra.altUrls` 传给解析器，`resolveStream` 优先选 HTTPS/非 HLS 候选；遇到 `.pls/.m3u` 地址时用 `host.net.request` 拉取并解析首条真实流地址
+- **非直连电台标黄色兼容性徽章**（HLS 流 / HTTP 明文流 / 非标准端口 / 未知编码 / 播放列表地址），点击播放时 toast 附带“可能无法播放”提示；返回条包装与既有 actionId 全部保留
+- 校验：`node --check` 通过；manifest 合法且 `homeSections` 与代码 section id 对齐；Node 模拟宿主（真实 Radio Browser 华语数据）验证首页仅 9 条直连、华语分类 36→16 条直连、关闭开关恢复 36 条、`select_category` 首块仍为返回条、`resolveStream` 不含 headers 且带 mimeType、HLS 电台 toast 带警告、`.pls` 播放列表可解析为真实流地址；本地 CI sha256 20/20 通过
+
 ### 6. 网络层稳定性：统一请求超时 + 酷狗限流退避（2026-12-14）
 为 5 个此前无超时控制的平台插件补上网络层兜底，业务逻辑/URL/签名/Cookie 零改动：
 
