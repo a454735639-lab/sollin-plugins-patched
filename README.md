@@ -272,6 +272,14 @@ https://raw.githubusercontent.com/<你的用户名>/<仓库名>/main/repo.json
 - 测试：`node --check` 通过；VM 模拟宿主跑通发送验证码 / 验证码登录 / 密码登录全链路（含表单结构、加密请求体字段、Token 保存、Toast 文案）
 - 新 sha256：`ad1ee03d3b621a33ce9acc467a1f65743ffafb8b2c15231dd3f085dff8cbb02f`
 
+
+### 5.24 帆书 0.3.0：首页改版为官方 App 风格（2026-12-15）
+- **首页结构**：频道 tab（推荐 / 樊登讲书 / 非凡精读馆 / 李蕾讲经典 / 课程，`switchHomeChannel` 切频道、`from` 带 channel 使列表/详情返回仍留在原频道）→ 今日推荐 `hero_banner`（该频道热榜第 1 名，带播放量 badge）→ 未登录登录卡 → 快捷入口 `dial_grid` 三列卡片（三频道 / 课程 / 新书上架 / 热门收听）→ 新书上架三列网格 → 分类找书 chips → `ranked_list` 热门 TOP10（带序号）→ 查看全部
+- **能力边界**：搜索框、官方运营 Banner、签到 / 读书会 / 训练营需 App 私有接口与签名，本次不接也不做假入口；Banner 位用热榜第 1 名的「今日推荐」hero 替代
+- **同步更新**：manifest `ui.homeSections` 改为新 block id；`getLibraryPage('/channel/N')` 支持频道页直达；`buildPage` root 分支透传 channel
+- **验证**：`node --check`；真实接口 VM 测试首页推荐 / 频道 2 / 切回推荐 / 列表返回保留频道 / 课程列表；原自测脚本 `test_fs.cjs` 全部通过（取流仍直连 MP3、不返回 headers）
+- 新 sha256：`195e162f4369d129bbc288357847711163250808d9e76a10e8233a84a3ffaa54`
+
 ### 6. 网络层稳定性：统一请求超时 + 酷狗限流退避（2026-12-14）
 为 5 个此前无超时控制的平台插件补上网络层兜底，业务逻辑/URL/签名/Cookie 零改动：
 
