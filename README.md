@@ -263,6 +263,15 @@ https://raw.githubusercontent.com/<你的用户名>/<仓库名>/main/repo.json
 - **验证**：`node --check` 通过；纯 JS AES-256 与 Node crypto 对照 300 组随机用例一致；VM 模拟宿主 + 真实接口跑通首页 / 列表（含分类筛选、第 2 页）/ 书籍详情 / 取流（试听 4 分钟 MP3，HEAD 200 audio/mpeg）/ 课程列表与节目 / 无效 Token 提示 / 我的页 / 路由分发；本地 CI sha256 21/21 匹配
 - 新 sha256：`f86280c498ed708f9ad193633b0fbd644d0604781eac6da0285b60a0ff394340`
 
+
+### 5.23 帆书 0.2.0：新增手机号验证码 / 密码登录（2026-12-15）
+- **登录接口（取自官网前端 872 chunk）**：发送验证码 `/fs-oneid/verifyCode/api/sendSms` 传 `{mobile, areaCode:'+86', deviceId}`（deviceId 等价网页 `localStorage._uid_`，插件用 `fs_device_id` 持久化）；登录 `/fs-member/user/auth/v100/login`（请求头 `X-DUSHU-APP-PLT:14`）：验证码方式 `authType:4 + verificationCode + verificationCodeSource:'login'`，密码方式 `authType:5 + authToken:MD5(密码)`（官网前端同样用 MD5）；均带 `promotionInfo:{trackingSourceId:43136}`
+- **插件内登录入口**：默认「手机号 + 短信验证码」表单（字段 mobile / code，附「发送验证码」extraAction）；「我的」页新增「密码登录」「Token 登录」两个备用入口，原 Token 粘贴保留；登录成功统一 `profile` 校验后 `secretSet('token')`
+- **实现**：新增纯 JS MD5（300 组随机样本与 Node crypto 一致）、`normalizeMobile` / `maskMobile` / 错误提示；真实接口校验：无效手机号返回「手机号码格式不正确」、假验证码返回「验证码错误」、错密码返回「手机号或密码错误」，说明参数结构已被服务端接受
+- **未变**：试听 / 完整 / 需购买仍完全由帆书服务端判定，不绕过付费；未验证有效账号的完整版播放（需用户实测）
+- 测试：`node --check` 通过；VM 模拟宿主跑通发送验证码 / 验证码登录 / 密码登录全链路（含表单结构、加密请求体字段、Token 保存、Toast 文案）
+- 新 sha256：`ad1ee03d3b621a33ce9acc467a1f65743ffafb8b2c15231dd3f085dff8cbb02f`
+
 ### 6. 网络层稳定性：统一请求超时 + 酷狗限流退避（2026-12-14）
 为 5 个此前无超时控制的平台插件补上网络层兜底，业务逻辑/URL/签名/Cookie 零改动：
 
