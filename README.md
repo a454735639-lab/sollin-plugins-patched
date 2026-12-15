@@ -246,6 +246,13 @@ https://raw.githubusercontent.com/<你的用户名>/<仓库名>/main/repo.json
 - 真实接口实测：王东岳混合专辑前 6 集「免费」、后续「付费」；老千付费版全部「免费」；辽沈先声全部「免费」；天心姐姐全部「付费」，metadataLine/badges/subtitle 三处一致
 - 内部 `PLUGIN_VERSION` 1.5.4、`PAGE_REV` 20261215H
 
+### 5.21 非保留平台插件回退至初始版本（2026-12-15）
+按用户要求，除以下保留最新改版的插件外，其余全部退回初始版本（仓库起点 `e84f59e`）：
+- **保留**：platform_wy 1.6.9、platform_tx 1.6.9、platform_kw 1.4.4、platform_kg 1.6.4、platform_mg 1.4.4、platform_sd 1.0.3、platform_bili 1.2.8、bili33333 3.4.81（哔哩哔哩音乐合并版一并保留）、platform_ximalaya 2.4.4
+- **回退至初始版本**：lx-source-loader 2.2.1、platform-jo 1.0.1、platform-am 1.2.1、provider-webdav 1.0.1、provider-navidrome 1.1.0、global-radio 1.0.0、creative-autoeq / creative-music-quiz / creative-ai-companion / creative-listening-insights / creative-ambient-bridge 1.0.0
+- 回退插件的首页官方风格化、页内返回条及全球电台 1.1.0–1.2.1 的播放修复均已撤销；`repo.json` 的版本、描述、sha256 与回退后的包逐项同步，历史变更记录仅作存档
+- 校验：本地 CI 20/20 sha256 全部匹配
+
 ### 6. 网络层稳定性：统一请求超时 + 酷狗限流退避（2026-12-14）
 为 5 个此前无超时控制的平台插件补上网络层兜底，业务逻辑/URL/签名/Cookie 零改动：
 
