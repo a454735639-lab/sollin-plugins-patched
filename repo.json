@@ -212,6 +212,17 @@
       "slpUrl": "platform-ximalaya.slp"
     },
     {
+      "id": "sollin.plugin.platform_fanshu",
+      "name": "帆书（樊登读书）",
+      "version": "0.1.0",
+      "category": "有声书平台 SDK",
+      "description": "帆书（樊登读书）插件骨架版：粘贴网页 __TOKEN 登录，浏览樊登讲书 / 非凡精读馆 / 李蕾讲经典 / 课程，书籍详情与课程节目逐项标注免费 / 试听 / 完整版 / 需购买；音频直连播放，不返回自定义请求头、不绕过付费；暂不支持全局搜索。",
+      "author": "Community",
+      "sha256": "f86280c498ed708f9ad193633b0fbd644d0604781eac6da0285b60a0ff394340",
+      "minApiVersion": 2,
+      "slpUrl": "platform-fanshu.slp"
+    },
+    {
       "id": "sollin.plugin.bili33333",
       "name": "哔哩哔哩音乐 合并版 (BILI+)",
       "version": "3.4.81",

@@ -253,6 +253,16 @@ https://raw.githubusercontent.com/<你的用户名>/<仓库名>/main/repo.json
 - 回退插件的首页官方风格化、页内返回条及全球电台 1.1.0–1.2.1 的播放修复均已撤销；`repo.json` 的版本、描述、sha256 与回退后的包逐项同步，历史变更记录仅作存档
 - 校验：本地 CI 20/20 sha256 全部匹配
 
+### 5.22 新增帆书（樊登读书）插件骨架 0.1.0（2026-12-15）
+新插件 `sollin.plugin.platform_fanshu`（包名 `platform-fanshu.slp`），先抓接口结构搭出可运行骨架：
+
+- **接口结构（2026-12-15 抓包 + 官网前端 JS 实测）**：网关 `https://gateway-api.dushu365.com`；请求体 AES-256-ECB（密钥取自官网前端）+ Base64，响应同算法解密；`reqEntryption: AES`、`X-Dushu-App-Plt: 3`。已接：`classify`（4 条业务线分类）、`hotRank`、`newBooks`、`listClassifyBook`（`classifyIds` 需传 `cates[].cateIds[0]`，传 `cate.id` 会返回空）、`book/v101/content`（`bookRights` + `audioInfo.mediaUrl`）、`profile/v100/detail`、`course/v100/courseList|content|programList|programDetail`
+- **已实现**：Token 导入登录（网页 `localStorage.__TOKEN`，`secretSet` 保存，`profile` 校验，`0017` 提示无效）；首页账号卡 + 快捷入口 + 新书 + 热门；书目列表（分类 / 排序 / 翻页）；书籍详情（权益标注 免费 / 试听 / 完整版 + 说明、简介、作者）；课程列表 / 详情 / 节目列表（逐节 免费 / 试听 / 已购 / 需购买）；页内返回条
+- **取流**：书籍与课程节目均返回 MP3 直连地址，**不返回自定义 headers**（避免重蹈电台插件触发宿主 `127.0.0.1` 本地代理）；服务端对未登录 / 无权益账号下发试听音频并返回 `bookRights.trial=true`，插件明确提示“试听版”且不绕过付费
+- **暂未实现**：全局搜索（官网网页未公开搜索接口）、收藏 / 书架 / 历史、手机验证码或密码登录
+- **验证**：`node --check` 通过；纯 JS AES-256 与 Node crypto 对照 300 组随机用例一致；VM 模拟宿主 + 真实接口跑通首页 / 列表（含分类筛选、第 2 页）/ 书籍详情 / 取流（试听 4 分钟 MP3，HEAD 200 audio/mpeg）/ 课程列表与节目 / 无效 Token 提示 / 我的页 / 路由分发；本地 CI sha256 21/21 匹配
+- 新 sha256：`f86280c498ed708f9ad193633b0fbd644d0604781eac6da0285b60a0ff394340`
+
 ### 6. 网络层稳定性：统一请求超时 + 酷狗限流退避（2026-12-14）
 为 5 个此前无超时控制的平台插件补上网络层兜底，业务逻辑/URL/签名/Cookie 零改动：
 
