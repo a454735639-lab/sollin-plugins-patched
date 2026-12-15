@@ -203,6 +203,15 @@ https://raw.githubusercontent.com/<你的用户名>/<仓库名>/main/repo.json
 - **非直连电台标黄色兼容性徽章**（HLS 流 / HTTP 明文流 / 非标准端口 / 未知编码 / 播放列表地址），点击播放时 toast 附带“可能无法播放”提示；返回条包装与既有 actionId 全部保留
 - 校验：`node --check` 通过；manifest 合法且 `homeSections` 与代码 section id 对齐；Node 模拟宿主（真实 Radio Browser 华语数据）验证首页仅 9 条直连、华语分类 36→16 条直连、关闭开关恢复 36 条、`select_category` 首块仍为返回条、`resolveStream` 不含 headers 且带 mimeType、HLS 电台 toast 带警告、`.pls` 播放列表可解析为真实流地址；本地 CI sha256 20/20 通过
 
+### 5.16 全球电台 1.2.0：内置稳定源 + 过滤已知断流域名（2026-12-15）
+日志显示 1.1.0 已不再走 `127.0.0.1` 本地代理，但 `lhttp.qtfm.cn` 连接超时、`lhttp.qingting.fm` 读取中途被重置（`tcp: ffurl_read returned ...`）；Radio Browser“热门华语”前排仍被青听/蜻蜓系失效流占据。本次改动：
+
+- **新增「稳定精选」分类与首页固定精选 9 台**：内置 37 个已逐个实测能拉到音频/首个 HLS 分片的电台（央广中国之声/经济之声/音乐之声、CCTV 及东方卫视伴音、怀旧音乐广播、阿基米德新闻/历史/军事、891 线上音乐台、AsiaFM、RTHK 普通话台、SomaFM、Radio Paradise、Classic FM、Swiss Jazz、KEXP、NPR 等），不依赖 Radio Browser 点击量排序
+- **默认过滤已知断流源**：`qtfm.cn`、`qingting.fm`、`stream.zeno.fm`（及已 404 的听云旧路径）不再进入首页/分类/搜索/随机漫游；关闭 `playableOnly` 可查看完整目录并在列表/点击 toast 中标「源站常超时」提醒
+- **放宽不必要的协议限制**：宿主播放器实际由 FFmpeg 取流，直接支持 HLS、AAC+ 与 `http://`；恢复 `.m3u8` HLS 与非标端口候选，`resolveStream` 对 HLS 补 `mimeType: application/vnd.apple.mpegurl`，并保留原有 `.pls/.m3u` 解析与“不返回自定义 headers”（避免再触发本地缓存代理）
+- **分类排序**：热门目录中优先排布 HTTPS 直连 + 标准编码候选（`stationRank`），仍保持最多 36 条；搜索同样过滤不稳定源
+- 校验：`node --check` 通过；Node 模拟宿主验证 12 项（首页 9 台稳定源、默认页 37 台、分类/搜索/随机无失效域名、HLS/MP3 mimeType、无 headers、无内置源遥测请求、返回条首块、收藏、`playableOnly=false` 恢复 36 条、`.pls` 解析）全部通过；37 个内置源逐一 curl 实测（HLS 跟进到首个分片）可连通；本地 CI sha256 20/20 通过
+
 ### 6. 网络层稳定性：统一请求超时 + 酷狗限流退避（2026-12-14）
 为 5 个此前无超时控制的平台插件补上网络层兜底，业务逻辑/URL/签名/Cookie 零改动：
 
