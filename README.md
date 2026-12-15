@@ -212,6 +212,14 @@ https://raw.githubusercontent.com/<你的用户名>/<仓库名>/main/repo.json
 - **分类排序**：热门目录中优先排布 HTTPS 直连 + 标准编码候选（`stationRank`），仍保持最多 36 条；搜索同样过滤不稳定源
 - 校验：`node --check` 通过；Node 模拟宿主验证 12 项（首页 9 台稳定源、默认页 37 台、分类/搜索/随机无失效域名、HLS/MP3 mimeType、无 headers、无内置源遥测请求、返回条首块、收藏、`playableOnly=false` 恢复 36 条、`.pls` 解析）全部通过；37 个内置源逐一 curl 实测（HLS 跟进到首个分片）可连通；本地 CI sha256 20/20 通过
 
+### 5.17 全球电台 1.2.1：稳定源改为纯直连音频，HLS 重新排除（2026-12-15）
+1.2.0 日志显示播放 HLS（央广 `index.m3u8`）时，宿主会把分片重写为 `http://127.0.0.1:57257/stream/320522.ts` 走本地代理并打开失败——说明宿主播放链路不直接支持 HLS，1.2.0 恢复 HLS 的判断不成立。本次修正：
+
+- **稳定精选改为 47 个纯直连音频源**（MP3 / AAC / AAC+，全部 `.m3u8` 移除）：`891 线上音乐台`、AsiaFM 亚洲系（粤语/天空/经典/热歌/HD）、听云音乐台、Anison 动漫音乐台、中广新闻/流行/音乐网、飞碟电台、台中/嘉义/屏东广播、星岛/A1/美国中文电台、新加坡 LOVE972/YES933/CAPITAL958/UFM1003、良友电台、Radi.fm、SomaFM、Radio Paradise、Classic FM、Heart London、Swiss Jazz/Classic、WNYC、KEXP、NPR 等
+- **首页固定展示前 9 台**改为华语优先的直连源（891、AsiaFM 粤语/天空/经典、听云、Radi.fm、良友、中广流行网、SomaFM）；`isDirectPlayable` 重新排除 `hls` / `.m3u8`
+- **HLS 电台标「HLS 流（宿主暂不支持）」**：默认模式下从首页/分类/搜索/随机漫游过滤；关闭 `playableOnly` 可看到并在点击 toast 提示失败原因；`resolveStream` 不返回 headers 的约定保持不变
+- 校验：`node --check` 通过；Node 模拟宿主回归验证首页/默认页（47 台纯直连）、分类与搜索无 HLS/无青听蜻蜓、返回条、收藏、随机漫游、`.pls` 解析、HLS 提示全部通过；47 个内置源逐一 curl 实测可连通（2 个在国际出口高并发时偶发超时，单独复测均 200 audio）；本地 CI sha256 20/20 通过
+
 ### 6. 网络层稳定性：统一请求超时 + 酷狗限流退避（2026-12-14）
 为 5 个此前无超时控制的平台插件补上网络层兜底，业务逻辑/URL/签名/Cookie 零改动：
 

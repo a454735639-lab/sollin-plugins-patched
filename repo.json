@@ -138,11 +138,11 @@
     {
       "id": "sollin.plugin.global_radio",
       "name": "全球电台（实验性）",
-      "version": "1.2.0",
+      "version": "1.2.1",
       "category": "全球直播电台",
-      "description": "全球网络电台扩展：内置 37 个实测可直连的稳定精选源（央广/央视伴音/华语台/国际音乐台），并可按地区与风格浏览 Radio Browser 目录、检索与收藏；默认过滤青听/蜻蜓/zeno 等频繁断流的源站",
+      "description": "全球网络电台扩展：内置 47 个实测可直连的 MP3/AAC/AAC+ 稳定源（华语台/亚洲台/国际音乐台），并可按地区与风格浏览 Radio Browser 目录、检索与收藏；默认过滤 HLS 流与青听/蜻蜓等频繁断流的源站",
       "author": "Community",
-      "sha256": "9ee788e255b6df5d037df6b60db111a18180ac75e730aadea0ab417be567db8e",
+      "sha256": "0a0e3b562d712924d37270ce4c6478c5bc28b698fd6ed8c5def15947aef03cf9",
       "minApiVersion": 1,
       "slpUrl": "global-radio.slp"
     },
