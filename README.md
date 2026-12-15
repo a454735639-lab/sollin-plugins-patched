@@ -228,6 +228,17 @@ https://raw.githubusercontent.com/<你的用户名>/<仓库名>/main/repo.json
 - 内部 `PLUGIN_VERSION` 1.5.1 → 1.5.2、`PAGE_REV` 20261215E → 20261215F；随包 README 追加 2.4.2 变更说明
 - 校验：`node --check` 通过；manifest 合法且 id/版本/名称与 repo.json 一致；VM 模拟宿主加载成功，`rangeChips` 第 1 页 20 个范围芯片（1–30 … 571–600）+「后 20 段」、第 21 页带「← 前 20 段」且窗口为 601–1200 集；`resolveStream(null)` 返回 null、未知 action 提示正常；本地 CI sha256 20/20 通过
 
+### 5.19 喜马拉雅 2.4.3：章节列表逐集标注「免费 / 付费」（2026-12-15）
+用户反馈：从首页「发现分类 → 付费」进入专辑后，章节列表里免费集和付费集没有标注出来。实测喜马拉雅章节接口字段：
+- 付费专辑的免费集：`isPaid=true, isFree=true`（`playUrl64` 已下发）
+- 付费专辑的付费集：`isPaid=true, isFree=false`（无 `playUrl`，`sampleDuration` 为试听时长）
+- 免费专辑的章节：`isPaid=false`，`isFree` 缺失或为 `null`
+
+本次改动（`platform-ximalaya` 2.4.2 → 2.4.3）：
+- 新增 `trackAccessLabel()`：`isFree=true` → 「免费」；`isPaid=true` 且非免费 → 「付费」；其余（免费专辑）→ 「免费」。章节行副标题由「仅付费集标付费、免费集无标注」改为**每集都带权益标签**，格式如 `7:17 · 免费 · 17.8万 播放` / `18:35 · 付费 · 239.2万 播放`
+- `trackModel` 不再需要额外字段；未改 `actionId`、接口与播放链路；内部 `PLUGIN_VERSION` 1.5.3、`PAGE_REV` 20261215G
+- 校验：`node --check` 通过；VM + 真实喜马拉雅接口实测 4 张专辑——混合付费专辑（王东岳，前 6 集免费后 4 集付费）、老千付费版（isPaid=true,isFree=true 全免费集显示免费）、辽沈先声（免费专辑全部显示免费）、天心姐姐（全付费集显示付费），标签均正确；本地 CI sha256 20/20 通过
+
 ### 6. 网络层稳定性：统一请求超时 + 酷狗限流退避（2026-12-14）
 为 5 个此前无超时控制的平台插件补上网络层兜底，业务逻辑/URL/签名/Cookie 零改动：
 
