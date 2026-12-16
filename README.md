@@ -445,3 +445,14 @@ https://raw.githubusercontent.com/<你的用户名>/<仓库名>/main/repo.json
 - **am 特例**：旧线没有 brand/quick，只有 V5 快捷导航（`am_v5_quick` + `coverShape:'square'` polish）；按作者 am 1.4.0 动作集重做一套 brand/quick（中国区/美国区/主题歌单/官方榜单）与库页快捷入口（官方榜单/资料库歌曲/最近添加）。V5 的 `polish` 统一封面比例与 V10/V16 包装层随作者基线替换而消失，与 wy/tx/kg/sd 的处理一致。
 - **版本 3.0.1**：四包（含 5.36 的 kg）代码内容变化，统一升 `3.0.1` 以触发宿主升级，其余 18 个仍为 3.0.0。刷新 4 个 slp 的 sha256：kg `fb3249398ccb58cc`、kw `030b7c8b6b0bffeb`、mg `ec3d953c109c2c97`、am `46dd137301ac9330`。
 - **验证**：`node --check` 3/3；`verify_v3_ui.cjs` 扩展到 7 包全部 PASS（首页 `*.brand,*.quick`、白名单无越界、新增动作 ⊆ 作者动作集、库页快捷入口 columns=2、永不 settle 时 10s 收敛、`wrapped=true`）；真实接口冒烟 7 包首页均以 brand/quick 开头且 1.4s 内返回；本地 CI 等价校验 PASS（22 slp / 22 条目逐字节一致，`repo.json`/manifest/`src/` 三者版本一致）。
+
+### 5.38 纳入作者 3 个新包：platform_sp / platform_yt / sollin.demo.nature（2026-12-16）
+- 按用户要求把作者索引里 patched 尚缺的 3 个条目全部纳入，仓库插件数 22 → **25**。作者 3 个包（sha256 与作者索引逐一核对一致）解包入 `src/` 并同步 `repo.json` / `src/README.md`，版本统一 **3.0.0**（新条目，无历史降级问题）。
+  - `platform-sp.slp` `sollin.plugin.platform_sp` — **Spotify (SP) 1.1.0**，音乐平台 SDK，minApiVersion 1；OAuth PKCE / Refresh Token 登录与自动续期、个人歌单与收藏专辑、每日推荐 / Daily Mix、关注歌手新碟、私人漫游 FM、搜索与同步歌词。包内仅 `main.js` + `manifest.json`。
+  - `platform-yt.slp` `sollin.plugin.platform_yt` — **YouTube Music (YT) 1.2.0**，音乐平台 SDK，minApiVersion 1；网页 / Cookie 登录、个人资料库、首页与榜单、聚合搜索与联想、时间轴歌词、自适应音频流、红心同步、播放 / 观看时长上报（含失效检测）。
+  - `creative-nature.slp` `sollin.demo.nature` — **微观放映室 1.0.0**，分类「视频与互动」，minApiVersion 2；可交互 layout 图文网格 / 视频面板示例（`nature.feature`）。
+- **3.x UI 线扩展**：依据作者 `ui.homeSections` 与动作集，在 `v3_ui_patch.py` 为 `platform-sp` / `platform-yt` 增加 CFG 配置并套 3.x UI —— L1 首页 `sp.brand`/`sp.quick`（已点赞的歌曲 / 每日推荐 / 私人漫游 FM / 收藏专辑；头图动作 `openAccountPanel`）与 `yt.brand`/`yt.quick`（首页推荐 / 排行榜 / 新碟上架 / 我的资料库；头图动作 `openMine`），L2 库页快捷入口、L3 专辑三列网格；manifest 白名单前置 `sp.brand`/`sp.quick`、`yt.brand`/`yt.quick` 并保留作者 `sp.made_for_you`/`sp.daily`、`yt.home`/`yt.charts`。所有动作与 payload 均为作者新代码已存在动作，无需重映射。
+- **P1 超时竞速覆盖**：`platform-sp`（3 处 `net.request`）与 `platform-yt`（4 处）注入 JS 层 `withDeadline` + 首页 10s 总 deadline（现在共 **22 个包**注入，仅 `creative-nature` 无网络请求不注入）。
+- **`creative-nature` 不套 3.x UI**：它是交互式 layout 演示插件，`nature.feature` 为自定义 `layout` 根节点（非音乐平台页结构）；保持作者原样，仅版本号对齐 3.0.0；无 `net.request` 不注入 P1，无须加白名单。
+- **打包与指纹**：重打 3 个 slp 并刷新 sha256 —— sp `708076e8e170d488…`、yt `a1b604c966150bf6c…`、nature `e66019ee02dca16b…`；`repo.json` 新增条目（sp / yt 插在 `platform-am.slp` 之后，nature 追加末尾），`src/README.md` 新增 3 行。
+- **验证**：`node --check` 3/3；`verify_v3_ui.cjs` 扩到 **9 包全 PASS**（sp / yt：首页前两块恰为 `*.brand,*.quick`、block id ⊆ 白名单、新增动作 ⊆ 作者动作集、库页快捷入口 columns=2、`wrapped=true`；yt 永不 settle 时 10s 收敛，sp 无账号态直接返回 brand/quick）；真实接口冒烟 sp 首两块 `sp.brand,sp.quick`、creative-nature 返回 `nature.feature`；yt 在本机因代理 502 不可达 → P1 首页 10s 兜底为空态（预期行为，非插件逻辑问题）；本地 CI 等价校验 PASS（25 slp / 25 条目逐字节一致、无 UNLISTED）。版本分布：**21 个 3.0.0 + 4 个 3.0.1**。

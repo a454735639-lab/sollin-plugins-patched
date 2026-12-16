@@ -1,7 +1,7 @@
 {
   "name": "Extension Registry",
   "description": "Extension package index.",
-  "updatedAt": "2026-12-16T08:29:34.000Z",
+  "updatedAt": "2026-12-16T08:39:10.000Z",
   "plugins": [
     {
       "id": "sollin.plugin.lx_loader",
@@ -101,6 +101,28 @@
       "sha256": "46dd137301ac93307385d386c78342626b1c4c57fc57ec492e433f10c87fc41b",
       "minApiVersion": 1,
       "slpUrl": "platform-am.slp"
+    },
+    {
+      "id": "sollin.plugin.platform_yt",
+      "name": "YouTube Music (YT)",
+      "version": "3.0.0",
+      "category": "音乐平台 SDK",
+      "description": "YouTube Music 曲库与播放扩展：支持网页与 Cookie 登录、个人资料库、首页与榜单、聚合搜索与联想、时间轴歌词、自适应音频流、红心同步与播放/观看时长上报（含失效检测）。",
+      "author": "Community",
+      "sha256": "a1b604c966150bf6fd86871f073a17f793fb9d06da6449070f99754ab4a45418",
+      "minApiVersion": 1,
+      "slpUrl": "platform-yt.slp"
+    },
+    {
+      "id": "sollin.plugin.platform_sp",
+      "name": "Spotify (SP)",
+      "version": "3.0.0",
+      "category": "音乐平台 SDK",
+      "description": "Spotify 曲库与资料库扩展：支持 OAuth PKCE / Refresh Token 登录与自动续期、个人歌单与收藏专辑、每日推荐、关注歌手新碟、私人漫游 FM、搜索与同步歌词。",
+      "author": "Community",
+      "sha256": "708076e8e170d4888dc48ed8b2a6a722fc0b0f4018d5ff97e0503b5e37b0e24e",
+      "minApiVersion": 1,
+      "slpUrl": "platform-sp.slp"
     },
     {
       "id": "sollin.plugin.platform_bili",
@@ -243,6 +265,17 @@
       "sha256": "a7ffe13f599b6cf78216d1c9165583f7aa0bc129de5e08a4b6b440b02c059f01",
       "minApiVersion": 2,
       "slpUrl": "bili33333-merged.slp"
+    },
+    {
+      "id": "sollin.demo.nature",
+      "name": "微观放映室",
+      "version": "3.0.0",
+      "category": "视频与互动",
+      "description": "点击封面打开自然短片选集，体验可交互的图文网格、列表和视频面板。",
+      "author": "Community",
+      "sha256": "e66019ee02dca16bcbb0a0b106418924afc52576d9eaba554cf10217153a1ffd",
+      "minApiVersion": 2,
+      "slpUrl": "creative-nature.slp"
     }
   ]
 }

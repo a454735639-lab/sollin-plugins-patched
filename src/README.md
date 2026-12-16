@@ -30,6 +30,9 @@
 | `platform-applepodcast/` | `sollin.plugin.applepodcast` | 3.0.0 | Apple Podcasts | `platform-applepodcast.slp` | `README.md`, `icon.png`, `main.js`, `manifest.json` |
 | `platform-fanshu/` | `sollin.plugin.platform_fanshu` | 3.0.0 | 帆书（樊登读书） | `platform-fanshu.slp` | `README.md`, `icon.png`, `main.js`, `manifest.json` |
 | `bili33333-merged/` | `sollin.plugin.bili33333` | 3.0.0 | 哔哩哔哩音乐 (BILI) 合并版 | `bili33333-merged.slp` | `README.md`, `icon.png`, `main.js`, `manifest.json` |
+| `platform-sp/` | `sollin.plugin.platform_sp` | 3.0.0 | Spotify (SP) | `platform-sp.slp` | `main.js`, `manifest.json` |
+| `platform-yt/` | `sollin.plugin.platform_yt` | 3.0.0 | YouTube Music (YT) | `platform-yt.slp` | `main.js`, `manifest.json` |
+| `creative-nature/` | `sollin.demo.nature` | 3.0.0 | 微观放映室 | `creative-nature.slp` | `main.js`, `manifest.json` |
 
 ## 与指纹的关系
 
