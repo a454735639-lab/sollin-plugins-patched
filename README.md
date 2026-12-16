@@ -333,4 +333,4 @@ https://raw.githubusercontent.com/<你的用户名>/<仓库名>/main/repo.json
 
 **repo.json 重建**：8 个条目的版本标签按包内 manifest 同步——wy/tx 1.6.2→1.6.9、kw 1.4.1→1.4.4、kg 1.6.0→1.6.4、mg 1.4.1→1.4.4、sd 1.0.1→1.0.3、bili 1.2.6→1.2.8、ximalaya 2.1.1→2.4.4；`sha256` 全部按实际文件重算。线上逐文件核对 20/20 一致。
 
-**随包上传但未登记**：`platform-fanshu.slp`（0.3.1）、`bili33333-merged.slp`（3.4.81）——与上传包内的 repo.json 保持一致，未加条目。
+**新增登记 2 个**（压缩包里带了包但 repo.json 没有条目）：`platform-fanshu.slp`（帆书 0.3.1，有声书平台 SDK）、`bili33333-merged.slp`（bili33333 合并版 3.4.81，音乐平台 SDK）。仓库现共 **22 个插件**，`verify-sha256` CI 通过。
