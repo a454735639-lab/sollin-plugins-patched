@@ -1,0 +1,99 @@
+{
+  "id": "sollin.plugin.provider_webdav",
+  "name": "WebDAV 云盘音乐",
+  "version": "1.0.1",
+  "apiVersion": 1,
+  "description": "WebDAV 云盘扩展，支持目录浏览、同步与同目录歌词",
+  "author": "Community",
+  "entry": "main.js",
+  "supportedSources": [
+    "webdav"
+  ],
+  "capabilities": [
+    "catalog",
+    "librarySource",
+    "mediaResolver",
+    "lyricProvider",
+    "search",
+    "uiExtension"
+  ],
+  "permissions": [
+    "network:any",
+    "storage:kv",
+    "storage:secret",
+    "library:sync",
+    "stream:proxy",
+    "ui:mount"
+  ],
+  "settingsSchema": [
+    {
+      "key": "baseUrl",
+      "type": "url",
+      "label": "WebDAV 服务器地址",
+      "placeholder": "https://nas.example.com:5006/dav",
+      "helperText": "支持 Alist / 群晖 / Nextcloud / 标准 WebDAV 服务",
+      "required": true,
+      "secret": false
+    },
+    {
+      "key": "rootPath",
+      "type": "text",
+      "label": "音乐根目录",
+      "placeholder": "/Music",
+      "required": false,
+      "secret": false,
+      "defaultValue": "/"
+    },
+    {
+      "key": "username",
+      "type": "text",
+      "label": "用户名",
+      "placeholder": "admin",
+      "required": false,
+      "secret": false
+    },
+    {
+      "key": "password",
+      "type": "password",
+      "label": "密码 / Bearer Token",
+      "placeholder": "加密保存至系统 Keychain / Keystore",
+      "required": false,
+      "secret": true
+    },
+    {
+      "key": "authMode",
+      "type": "segmented",
+      "label": "鉴权方式",
+      "required": false,
+      "secret": false,
+      "options": [
+        "Basic",
+        "Bearer",
+        "None"
+      ],
+      "defaultValue": "Basic"
+    },
+    {
+      "key": "syncDepth",
+      "type": "segmented",
+      "label": "同步递归深度",
+      "required": false,
+      "secret": false,
+      "options": [
+        "1",
+        "2",
+        "3"
+      ],
+      "defaultValue": "2"
+    }
+  ],
+  "ui": {
+    "libraryTab": {
+      "title": "WebDAV",
+      "icon": "folder"
+    },
+    "homeSections": [
+      "webdav_recent"
+    ]
+  }
+}

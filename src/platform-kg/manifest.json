@@ -1,0 +1,61 @@
+{
+  "id": "sollin.plugin.platform_kg",
+  "name": "酷狗音乐 (KG)",
+  "version": "1.6.4",
+  "apiVersion": 1,
+  "description": "酷狗曲库扩展，支持账号登录、推荐、歌单、榜单与歌词",
+  "author": "Community",
+  "entry": "main.js",
+  "supportedSources": [
+    "kg"
+  ],
+  "capabilities": [
+    "catalog",
+    "search",
+    "lyricProvider",
+    "librarySource",
+    "uiExtension",
+    "accountProvider"
+  ],
+  "permissions": [
+    "network:any",
+    "storage:kv",
+    "storage:secret",
+    "ui:mount",
+    "ui:authDialog"
+  ],
+  "settingsSchema": [
+    {
+      "key": "renewBeforeHours",
+      "type": "number",
+      "label": "提前续期小时数（1~72）",
+      "placeholder": "24",
+      "required": false,
+      "secret": false,
+      "defaultValue": "24"
+    }
+  ],
+  "ui": {
+    "libraryTab": {
+      "title": "酷狗音乐",
+      "icon": "music_note"
+    },
+    "homeSections": [
+      "kg.brand",
+      "kg.quick",
+      "kg.daily",
+      "kg.recommend_playlists",
+      "kg.new_songs",
+      "kg.songlist",
+      "kg.toplist"
+    ]
+  },
+  "account": {
+    "supportsRenewal": true,
+    "defaultRenewBeforeHours": 24,
+    "loginMethods": [
+      "phone_sms",
+      "cookie"
+    ]
+  }
+}

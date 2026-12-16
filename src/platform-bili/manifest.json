@@ -1,0 +1,97 @@
+{
+  "id": "sollin.plugin.platform_bili",
+  "name": "哔哩哔哩音乐 (BILI)",
+  "version": "1.2.8",
+  "apiVersion": 1,
+  "description": "哔哩哔哩音乐（合并版）：保留 1.1.0 原版界面，并整合社区修订版 3.0.89 的增量能力——字幕歌词、视频评论页、收藏夹/订阅（宿主歌单）、热搜与搜索建议、视频流(MV)播放。设置与登录态沿用原 B 站插件，无需重新登录。",
+  "author": "Community",
+  "icon": "icon.png",
+  "entry": "main.js",
+  "supportedSources": [
+    "bili"
+  ],
+  "capabilities": [
+    "catalog",
+    "search",
+    "mediaResolver",
+    "librarySource",
+    "uiExtension",
+    "accountProvider",
+    "lyricProvider",
+    "playerContext",
+    "scrobbler"
+  ],
+  "permissions": [
+    "network:any",
+    "storage:kv",
+    "storage:secret",
+    "stream:proxy",
+    "ui:mount",
+    "ui:authDialog",
+    "player:read",
+    "library:read"
+  ],
+  "settingsSchema": [
+    {
+      "key": "cookie",
+      "type": "password",
+      "label": "B 站 Cookie（可选）",
+      "placeholder": "SESSDATA=...",
+      "helperText": "填入后可解锁更高音质、会员内容与更稳定的搜索；仅加密保存在本机。",
+      "required": false,
+      "secret": true
+    },
+    {
+      "key": "searchOrder",
+      "type": "segmented",
+      "label": "搜索排序",
+      "options": [
+        "综合排序",
+        "最多播放",
+        "最新发布"
+      ],
+      "defaultValue": "综合排序"
+    },
+    {
+      "key": "musicOnly",
+      "type": "toggle",
+      "label": "只搜索音乐区",
+      "helperText": "开启后搜索结果限定在 B 站音乐区，关闭则搜索全站视频。",
+      "defaultValue": true
+    },
+    {
+      "key": "delegateOnly",
+      "type": "toggle",
+      "label": "只输出 ID，交给外部音源",
+      "helperText": "开启后本插件不再内置解析，BV 号会交给 LX 音源或自定义解析插件播放。",
+      "defaultValue": false
+    },
+    {
+      "key": "compatMp4",
+      "type": "toggle",
+      "label": "兼容模式（MP4 音轨）",
+      "helperText": "部分设备无法播放 DASH 纯音频流时开启，会改用 HTML5 MP4 流，流量更大但兼容性更好。",
+      "defaultValue": false
+    }
+  ],
+  "ui": {
+    "libraryTab": {
+      "title": "B站音乐",
+      "icon": "music_note"
+    },
+    "homeSections": [
+      "bili.home.hero",
+      "bili.home.quick",
+      "bili.home.rank",
+      "bili.home.latest"
+    ]
+  },
+  "account": {
+    "supportsRenewal": false,
+    "defaultRenewBeforeHours": 24,
+    "loginMethods": [
+      "qr",
+      "cookie"
+    ]
+  }
+}

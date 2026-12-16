@@ -1,0 +1,85 @@
+{
+  "id": "sollin.plugin.platform_ximalaya",
+  "name": "喜马拉雅听书",
+  "version": "2.4.8",
+  "apiVersion": 2,
+  "description": "喜马拉雅听书改版（基于 1.2.5）：账号信息置顶首页，已登录时收起为小图标按钮、点开再展开；首页「发现分类」提供最热/免费/付费/最近更新四类官方榜单；内嵌搜索、专辑 ID 直开、按集数范围跳转（一次铺 20 段）、章节列表逐集在醒目位置标注免费/付费与明确的返回上一级。VIP 权益由账号本身决定，插件不绕过付费。",
+  "author": "Community",
+  "icon": "icon.png",
+  "entry": "main.js",
+  "supportedSources": [
+    "ximalaya"
+  ],
+  "capabilities": [
+    "catalog",
+    "search",
+    "mediaResolver",
+    "librarySource",
+    "uiExtension",
+    "accountProvider",
+    "playerContext",
+    "interactive"
+  ],
+  "permissions": [
+    "network:any",
+    "storage:kv",
+    "storage:secret",
+    "stream:proxy",
+    "player:read",
+    "player:control",
+    "ui:mount",
+    "ui:layout",
+    "ui:authDialog",
+    "ui:sheet",
+    "library:read",
+    "library:write",
+    "library:sync"
+  ],
+  "settingsSchema": [
+    {
+      "key": "quality",
+      "type": "select",
+      "label": "默认音质",
+      "helperText": "账号有权限的前提下优先使用对应码率；未登录或权益不足时自动降级。",
+      "defaultValue": "64k",
+      "options": [
+        {
+          "value": "128k",
+          "label": "128K 高品质"
+        },
+        {
+          "value": "64k",
+          "label": "64K 标准"
+        },
+        {
+          "value": "24k",
+          "label": "24K 省流"
+        }
+      ]
+    }
+  ],
+  "ui": {
+    "libraryTab": {
+      "title": "喜马拉雅听书",
+      "icon": "headphones"
+    },
+    "homeSections": [
+      "xm.home.account",
+      "xm.home.quick",
+      "xm.home.search",
+      "xm.home.continue",
+      "xm.home.shelf",
+      "xm.home.featured",
+      "xm.home.discover",
+      "xm.home.channels"
+    ]
+  },
+  "account": {
+    "supportsRenewal": false,
+    "defaultRenewBeforeHours": 24,
+    "loginMethods": [
+      "qr",
+      "cookie"
+    ]
+  }
+}

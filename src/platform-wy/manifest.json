@@ -1,0 +1,61 @@
+{
+  "id": "sollin.plugin.platform_wy",
+  "name": "网易云音乐 (WY)",
+  "version": "1.6.9",
+  "apiVersion": 1,
+  "description": "网易云曲库扩展，支持账号登录、个性推荐、歌单、榜单与歌词（社区修复版：API 全链路 HTTPS）",
+  "author": "Community",
+  "entry": "main.js",
+  "supportedSources": [
+    "wy"
+  ],
+  "capabilities": [
+    "catalog",
+    "search",
+    "lyricProvider",
+    "librarySource",
+    "uiExtension",
+    "accountProvider",
+    "scrobbler"
+  ],
+  "permissions": [
+    "network:any",
+    "storage:kv",
+    "storage:secret",
+    "ui:mount",
+    "ui:authDialog"
+  ],
+  "settingsSchema": [
+    {
+      "key": "cookie",
+      "type": "password",
+      "label": "网易云 Cookie（可选，加密存储）",
+      "placeholder": "MUSIC_U=...",
+      "required": false,
+      "secret": true
+    }
+  ],
+  "ui": {
+    "libraryTab": {
+      "title": "网易云",
+      "icon": "music_note"
+    },
+    "homeSections": [
+      "wy.brand",
+      "wy.quick",
+      "wy.daily",
+      "wy.recommend_playlists",
+      "wy.songlist",
+      "wy.toplist"
+    ]
+  },
+  "account": {
+    "supportsRenewal": false,
+    "defaultRenewBeforeHours": 24,
+    "loginMethods": [
+      "qr",
+      "web",
+      "cookie"
+    ]
+  }
+}

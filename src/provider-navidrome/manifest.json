@@ -1,0 +1,91 @@
+{
+  "id": "sollin.plugin.provider_navidrome",
+  "name": "Navidrome / OpenSubsonic",
+  "version": "1.1.0",
+  "apiVersion": 1,
+  "description": "Navidrome / OpenSubsonic 私有库扩展，支持同步与歌词",
+  "author": "Community",
+  "entry": "main.js",
+  "supportedSources": [
+    "navidrome"
+  ],
+  "capabilities": [
+    "catalog",
+    "librarySource",
+    "mediaResolver",
+    "lyricProvider",
+    "search",
+    "uiExtension",
+    "scrobbler"
+  ],
+  "permissions": [
+    "network:any",
+    "storage:kv",
+    "storage:secret",
+    "library:sync",
+    "stream:proxy",
+    "ui:mount"
+  ],
+  "settingsSchema": [
+    {
+      "key": "serverUrl",
+      "type": "url",
+      "label": "Navidrome 服务器地址",
+      "placeholder": "https://music.example.com",
+      "helperText": "支持 Navidrome / Gonic / OpenSubsonic v1.16.1",
+      "required": true,
+      "secret": false
+    },
+    {
+      "key": "username",
+      "type": "text",
+      "label": "用户名",
+      "placeholder": "admin",
+      "required": true,
+      "secret": false
+    },
+    {
+      "key": "password",
+      "type": "password",
+      "label": "密码",
+      "placeholder": "仅在本地计算 md5(password+salt) 令牌",
+      "required": true,
+      "secret": true
+    },
+    {
+      "key": "transcodeFormat",
+      "type": "segmented",
+      "label": "串流格式",
+      "required": false,
+      "secret": false,
+      "options": [
+        "raw",
+        "flac",
+        "mp3"
+      ],
+      "defaultValue": "raw"
+    },
+    {
+      "key": "maxBitRate",
+      "type": "segmented",
+      "label": "码率上限 (kbps)",
+      "required": false,
+      "secret": false,
+      "options": [
+        "0",
+        "320",
+        "192"
+      ],
+      "defaultValue": "0"
+    }
+  ],
+  "ui": {
+    "libraryTab": {
+      "title": "Navidrome",
+      "icon": "music_albums"
+    },
+    "homeSections": [
+      "navidrome_albums"
+    ]
+  }
+}

@@ -1,0 +1,54 @@
+{
+  "id": "sollin.plugin.autoeq_studio",
+  "name": "AutoEQ 耳机调音工坊（实验性）",
+  "version": "1.0.0",
+  "apiVersion": 2,
+  "description": "耳机均衡器预设扩展，支持型号检索与频响配置",
+  "author": "Community",
+  "homepage": "https://github.com/jaakkopasanen/AutoEq",
+  "entry": "main.js",
+  "capabilities": [
+    "audioDsp",
+    "librarySource",
+    "playerContext",
+    "automation"
+  ],
+  "permissions": [
+    "audio:eq",
+    "player:read",
+    "storage:kv",
+    "ui:mount"
+  ],
+  "settingsSchema": [
+    {
+      "key": "nightGuardEnabled",
+      "type": "toggle",
+      "label": "深夜护耳自动调音（23:00–06:00）",
+      "helperText": "在深夜切歌时自动切换为柔和护耳曲线，降低高频刺耳感",
+      "required": false,
+      "secret": false,
+      "defaultValue": false
+    },
+    {
+      "key": "defaultCategory",
+      "type": "segmented",
+      "label": "默认分类",
+      "required": false,
+      "secret": false,
+      "options": [
+        "all",
+        "tws",
+        "overear",
+        "iem",
+        "mood"
+      ],
+      "defaultValue": "all"
+    }
+  ],
+  "ui": {
+    "libraryTab": {
+      "title": "AutoEQ",
+      "icon": "slider"
+    }
+  }
+}

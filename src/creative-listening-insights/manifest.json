@@ -1,0 +1,33 @@
+{
+  "id": "sollin.plugin.listening_insights",
+  "name": "听歌洞察 & 元数据刮削官（实验性）",
+  "version": "1.0.0",
+  "apiVersion": 2,
+  "description": "本地播放统计与元数据补全扩展",
+  "author": "Community",
+  "entry": "main.js",
+  "capabilities": [
+    "interactive",
+    "librarySource",
+    "uiExtension",
+    "metadataScraper",
+    "playerContext"
+  ],
+  "permissions": [
+    "stats:read",
+    "library:read",
+    "library:write",
+    "network:any",
+    "storage:kv",
+    "ui:mount"
+  ],
+  "ui": {
+    "libraryTab": {
+      "title": "洞察刮削",
+      "icon": "radar"
+    },
+    "homeSections": [
+      "listening_mbti_card"
+    ]
+  }
+}

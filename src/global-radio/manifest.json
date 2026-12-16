@@ -1,0 +1,66 @@
+{
+  "id": "sollin.plugin.global_radio",
+  "name": "全球电台（实验性）",
+  "version": "1.0.0",
+  "apiVersion": 1,
+  "description": "全球网络电台扩展，支持按地区与风格浏览、检索与收藏",
+  "author": "Community",
+  "homepage": "https://www.radio-browser.info",
+  "entry": "main.js",
+  "supportedSources": [
+    "radio"
+  ],
+  "capabilities": [
+    "catalog",
+    "search",
+    "mediaResolver",
+    "librarySource",
+    "uiExtension"
+  ],
+  "permissions": [
+    "network:any",
+    "storage:kv",
+    "ui:mount"
+  ],
+  "settingsSchema": [
+    {
+      "key": "defaultRegion",
+      "type": "segmented",
+      "label": "首页电台偏好",
+      "required": false,
+      "secret": false,
+      "options": [
+        "global",
+        "cn",
+        "jp",
+        "us"
+      ],
+      "defaultValue": "global"
+    },
+    {
+      "key": "customServerUrl",
+      "type": "url",
+      "label": "自定义电台目录镜像（可选）",
+      "placeholder": "https://de1.api.radio-browser.info",
+      "required": false,
+      "secret": false
+    },
+    {
+      "key": "hideBroken",
+      "type": "toggle",
+      "label": "过滤离线失效电台",
+      "required": false,
+      "secret": false,
+      "defaultValue": true
+    }
+  ],
+  "ui": {
+    "libraryTab": {
+      "title": "全球电台",
+      "icon": "radio"
+    },
+    "homeSections": [
+      "global_radio_featured"
+    ]
+  }
+}

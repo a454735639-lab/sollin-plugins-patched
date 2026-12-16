@@ -1,0 +1,52 @@
+{
+  "id": "sollin.plugin.platform_jo",
+  "name": "JOOX 音乐 (JO)",
+  "version": "1.0.1",
+  "apiVersion": 1,
+  "description": "JOOX 曲库扩展，支持多地区切换、榜单、歌单、搜索与歌词",
+  "author": "Community",
+  "entry": "main.js",
+  "supportedSources": [
+    "jo",
+    "joox"
+  ],
+  "capabilities": [
+    "catalog",
+    "search",
+    "lyricProvider",
+    "artworkAndMeta",
+    "librarySource",
+    "uiExtension"
+  ],
+  "permissions": [
+    "network:any",
+    "storage:kv",
+    "ui:mount"
+  ],
+  "settingsSchema": [
+    {
+      "key": "country",
+      "type": "segmented",
+      "label": "JOOX 曲库地区",
+      "helperText": "切换不同国家/地区的 JOOX 官方排行榜与曲库推荐",
+      "options": [
+        "hk",
+        "my",
+        "sg",
+        "th",
+        "id"
+      ],
+      "defaultValue": "hk"
+    }
+  ],
+  "ui": {
+    "libraryTab": {
+      "title": "JOOX",
+      "icon": "music_note"
+    },
+    "homeSections": [
+      "jo.charts",
+      "jo.playlists"
+    ]
+  }
+}

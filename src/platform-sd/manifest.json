@@ -1,0 +1,61 @@
+{
+  "id": "sollin.plugin.platform_sd",
+  "name": "汽水音乐 (SD)",
+  "version": "1.0.3",
+  "apiVersion": 1,
+  "description": "汽水曲库扩展，支持扫码登录、推荐漫游、歌单、搜索与歌词",
+  "author": "Community",
+  "entry": "main.js",
+  "supportedSources": [
+    "sd",
+    "qs"
+  ],
+  "capabilities": [
+    "catalog",
+    "search",
+    "lyricProvider",
+    "artworkAndMeta",
+    "mediaResolver",
+    "librarySource",
+    "uiExtension",
+    "accountProvider"
+  ],
+  "permissions": [
+    "network:any",
+    "storage:kv",
+    "storage:secret",
+    "stream:proxy",
+    "ui:mount",
+    "ui:authDialog"
+  ],
+  "settingsSchema": [
+    {
+      "key": "renewBeforeHours",
+      "type": "number",
+      "label": "提前自动续期小时数（1~24）",
+      "placeholder": "2",
+      "required": false,
+      "secret": false,
+      "defaultValue": "2"
+    }
+  ],
+  "ui": {
+    "libraryTab": {
+      "title": "汽水音乐",
+      "icon": "music_note"
+    },
+    "homeSections": [
+      "sd.brand",
+      "sd.quick",
+      "sd.feed",
+      "sd.playlists"
+    ]
+  },
+  "account": {
+    "supportsRenewal": true,
+    "defaultRenewBeforeHours": 2,
+    "loginMethods": [
+      "qr"
+    ]
+  }
+}

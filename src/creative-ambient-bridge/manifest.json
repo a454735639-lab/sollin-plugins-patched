@@ -1,0 +1,79 @@
+{
+  "id": "sollin.plugin.ambient_bridge",
+  "name": "氛围灯 & 智能联动桥（实验性）",
+  "version": "1.0.0",
+  "apiVersion": 2,
+  "description": "外部状态联动扩展，支持 Home Assistant 与 Webhook 推送",
+  "author": "Community",
+  "entry": "main.js",
+  "capabilities": [
+    "automation",
+    "playerContext",
+    "librarySource"
+  ],
+  "permissions": [
+    "network:any",
+    "player:read",
+    "audio:eq",
+    "storage:kv",
+    "storage:secret",
+    "ui:mount"
+  ],
+  "settingsSchema": [
+    {
+      "key": "haUrl",
+      "type": "url",
+      "label": "Home Assistant 地址（可选）",
+      "placeholder": "http://homeassistant.local:8123",
+      "helperText": "配置后切歌时自动将专辑封面主色调同步给指定氛围灯",
+      "required": false,
+      "secret": false
+    },
+    {
+      "key": "haToken",
+      "type": "password",
+      "label": "Home Assistant 长期访问令牌",
+      "required": false,
+      "secret": true
+    },
+    {
+      "key": "haLightEntity",
+      "type": "text",
+      "label": "灯光实体 ID",
+      "placeholder": "light.desk_ambient",
+      "required": false,
+      "secret": false
+    },
+    {
+      "key": "haBrightnessPct",
+      "type": "number",
+      "label": "氛围灯亮度百分比（10–100）",
+      "required": false,
+      "secret": false,
+      "defaultValue": 75
+    },
+    {
+      "key": "webhookUrl",
+      "type": "url",
+      "label": "通用 Webhook / OBS 推送地址（可选）",
+      "placeholder": "http://127.0.0.1:8787/now-playing",
+      "helperText": "切歌或播放/暂停状态变化时以 POST JSON 推送当前歌名、歌手、封面与色板",
+      "required": false,
+      "secret": false
+    },
+    {
+      "key": "autoSyncOnTrackChange",
+      "type": "toggle",
+      "label": "切歌时自动触发联动",
+      "required": false,
+      "secret": false,
+      "defaultValue": true
+    }
+  ],
+  "ui": {
+    "libraryTab": {
+      "title": "智能联动",
+      "icon": "radar"
+    }
+  }
+}

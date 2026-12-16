@@ -1,0 +1,73 @@
+{
+  "id": "sollin.plugin.ai_companion",
+  "name": "AI 音乐副驾驶 & 歌词工坊（实验性）",
+  "version": "1.0.0",
+  "apiVersion": 2,
+  "description": "AI 对话与歌词辅助扩展，支持自定义 OpenAI 兼容接口",
+  "author": "Community",
+  "entry": "main.js",
+  "capabilities": [
+    "playerContext",
+    "lyricEnhancer",
+    "interactive",
+    "librarySource"
+  ],
+  "permissions": [
+    "network:any",
+    "storage:kv",
+    "storage:secret",
+    "library:read",
+    "player:read",
+    "player:control",
+    "ui:mount"
+  ],
+  "settingsSchema": [
+    {
+      "key": "apiBaseUrl",
+      "type": "url",
+      "label": "OpenAI 兼容接口地址（可选）",
+      "placeholder": "https://api.deepseek.com/v1",
+      "helperText": "留空则启用离线智能模式；支持 OpenAI / DeepSeek / SiliconFlow / Ollama",
+      "required": false,
+      "secret": false
+    },
+    {
+      "key": "apiKey",
+      "type": "password",
+      "label": "API Key（加密存储）",
+      "required": false,
+      "secret": true
+    },
+    {
+      "key": "model",
+      "type": "text",
+      "label": "模型名称",
+      "required": false,
+      "secret": false,
+      "defaultValue": "deepseek-chat"
+    },
+    {
+      "key": "enableLyricTranslate",
+      "type": "toggle",
+      "label": "无译文外语歌词自动 AI 翻译",
+      "helperText": "仅在已配置 API Key 且歌词不含中文译文时触发，结果自动本地缓存",
+      "required": false,
+      "secret": false,
+      "defaultValue": false
+    },
+    {
+      "key": "enableLyricCleanup",
+      "type": "toggle",
+      "label": "自动净化歌词广告/制作人员杂项行",
+      "required": false,
+      "secret": false,
+      "defaultValue": true
+    }
+  ],
+  "ui": {
+    "libraryTab": {
+      "title": "AI 副驾驶",
+      "icon": "sparkles"
+    }
+  }
+}

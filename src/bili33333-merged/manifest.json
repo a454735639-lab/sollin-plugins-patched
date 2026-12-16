@@ -1,0 +1,120 @@
+{
+  "id": "sollin.plugin.bili33333",
+  "name": "哔哩哔哩音乐 (BILI)",
+  "version": "3.4.81",
+  "apiVersion": 2,
+  "description": "哔哩哔哩音乐合并版：基于官方 1.1.0 界面，整合社区 3.4.79 修订能力（多P选P、软件收藏夹、收藏到指定收藏夹、内嵌评论区点赞、视频详情页 layout、WBI 限流退避）与 1.2.6 的多P连续播放队列（查看分P/选集 + 从所选集连播）。可与官方原版同时保留，登录 Cookie 由设置页管理。",
+  "author": "Community",
+  "icon": "icon.png",
+  "entry": "main.js",
+  "supportedSources": [
+    "bili"
+  ],
+  "capabilities": [
+    "catalog",
+    "search",
+    "mediaResolver",
+    "librarySource",
+    "uiExtension",
+    "accountProvider",
+    "lyricProvider",
+    "playerContext",
+    "interactive",
+    "scrobbler"
+  ],
+  "permissions": [
+    "network:any",
+    "storage:kv",
+    "storage:secret",
+    "stream:proxy",
+    "player:read",
+    "ui:mount",
+    "ui:layout",
+    "ui:authDialog",
+    "library:read",
+    "library:write",
+    "library:sync",
+    "ui:sheet",
+    "media:video",
+    "player:control"
+  ],
+  "settingsSchema": [
+    {
+      "key": "cookie",
+      "type": "password",
+      "label": "B 站 Cookie（可选）",
+      "placeholder": "SESSDATA=...",
+      "helperText": "填入后可解锁更高音质、会员内容与更稳定的搜索；仅加密保存在本机。",
+      "required": false,
+      "secret": true
+    },
+    {
+      "key": "searchOrder",
+      "type": "segmented",
+      "label": "搜索排序",
+      "options": [
+        "综合排序",
+        "最多播放",
+        "最新发布"
+      ],
+      "defaultValue": "综合排序"
+    },
+    {
+      "key": "musicOnly",
+      "type": "toggle",
+      "label": "只搜索音乐区",
+      "helperText": "开启后搜索结果限定在 B 站音乐区，关闭则搜索全站视频。",
+      "defaultValue": true
+    },
+    {
+      "key": "delegateOnly",
+      "type": "toggle",
+      "label": "只输出 ID，交给外部音源",
+      "helperText": "开启后本插件不再内置解析，BV 号会交给 LX 音源或自定义解析插件播放；显式分P（本P收藏/分P队列）仍走内置解析，避免 cid 丢失。",
+      "defaultValue": false
+    },
+    {
+      "key": "compatMp4",
+      "type": "toggle",
+      "label": "兼容模式（MP4 音轨）",
+      "helperText": "部分设备无法播放 DASH 纯音频流时开启，会改用 HTML5 MP4 流，流量更大但兼容性更好。",
+      "defaultValue": false
+    },
+    {
+      "key": "openDetailOnClick",
+      "type": "toggle",
+      "label": "点击歌曲打开视频详情页",
+      "helperText": "开启后，点击 B 站歌曲会先进入视频详情页并开始播放；关闭后直接播放。默认关闭。",
+      "defaultValue": false
+    },
+    {
+      "key": "hideInvalid",
+      "type": "toggle",
+      "label": "隐藏失效视频",
+      "helperText": "开启后，B 站收藏夹和订阅中的失效视频会被隐藏；关闭时照常显示。默认关闭。",
+      "defaultValue": false
+    }
+  ],
+  "ui": {
+    "libraryTab": {
+      "title": "哔哩哔哩音乐",
+      "icon": "music_note"
+    },
+    "homeSections": [
+      "bili.home.hero",
+      "bili.home.quick",
+      "bili.home.rank",
+      "bili.home.latest",
+      "bili.home.fav",
+      "bili.home.collected"
+    ]
+  },
+  "account": {
+    "supportsRenewal": false,
+    "defaultRenewBeforeHours": 24,
+    "loginMethods": [
+      "qr",
+      "cookie"
+    ]
+  }
+}

@@ -364,3 +364,9 @@ https://raw.githubusercontent.com/<你的用户名>/<仓库名>/main/repo.json
 - **版本号用 2.4.8 而非退回 2.4.4**：已安装 2.4.7 的 App 按版本号比较更新，降版本不会触发升级，故用递增版本号承载原版内容以确保覆盖。sha256：`7eafc814e647ba6f4719dd13413cf484feed11a8383e6407b6828ab010614de2`
 - **蜻蜓FM 清理**：删除 `platform-qingting.slp` 与 `repo.json` 中 `sollin.plugin.platform_qingting` 条目，订阅里不再出现该插件（否则 CI 会报 UNLISTED）。仓库插件数回到 22。
 - 本地模拟 CI 指纹校验 PASS（22 条目 / 22 个 slp，无 MISMATCH / MISSING / UNLISTED）。历史变更记录 5.27–5.29 保留作为审计。
+
+### 5.31 增加 `src/` 解包源码目录（2026-12-16）
+- 与镜像仓库 `sollin-plugins-mirror` 对齐：把根目录 22 个 `.slp` 逐个解包到 **`src/<包名>/`**，内容逐字节取自对应 slp、未做改写，便于直接阅读 / diff / 审计。
+- 结构：17 个插件仅 `main.js` + `manifest.json`；`platform-bili` 另有 `icon.png`；`platform-ximalaya` / `platform-applepodcast` / `platform-fanshu` / `bili33333-merged` 另有 `README.md` + `icon.png`。
+- `src/README.md` 为索引表（目录 ↔ 插件 id / 版本 / 名称 / 源包 / 解包文件），并注明本仓库是改版/修复版插件库，与上游客隆仓库的原版源码不同。
+- `src/` 不参与 CI 指纹校验（`repo.json` 的 sha256 针对根目录 slp 包）；`verify-sha256.yml` 的 `on.push.paths` 只监听 `repo.json` / `*.slp`，故本次提交不触发 CI，本地模拟校验 PASS。发布新版本需同时更新 slp、`repo.json` 与 `src/` 三处。

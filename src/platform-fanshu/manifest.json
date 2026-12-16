@@ -1,0 +1,57 @@
+{
+  "id": "sollin.plugin.platform_fanshu",
+  "name": "帆书（樊登读书）",
+  "version": "0.3.1",
+  "apiVersion": 2,
+  "description": "帆书（樊登读书）插件：官方 App 风格首页（频道 tab / 今日推荐 / 快捷入口 / 新书三列网格 / 分类 / TOP10 榜单），书目与课程列表自动补查并标注「免费」；支持手机号短信验证码登录、手机号密码登录与网页 Token 备用登录；浏览樊登讲书 / 非凡精读馆 / 李蕾讲经典 / 课程，权益逐项标注免费 / 试听 / 完整版 / 需购买；音频直连播放，不返回自定义请求头、不绕过付费；暂不支持全局搜索。",
+  "author": "Community",
+  "icon": "icon.png",
+  "entry": "main.js",
+  "supportedSources": [
+    "fanshu",
+    "fs"
+  ],
+  "capabilities": [
+    "catalog",
+    "mediaResolver",
+    "librarySource",
+    "uiExtension",
+    "accountProvider",
+    "interactive"
+  ],
+  "permissions": [
+    "network:any",
+    "storage:kv",
+    "storage:secret",
+    "stream:proxy",
+    "ui:mount",
+    "ui:layout",
+    "ui:authDialog",
+    "ui:sheet",
+    "library:read",
+    "library:write"
+  ],
+  "ui": {
+    "libraryTab": {
+      "title": "帆书",
+      "icon": "book"
+    },
+    "homeSections": [
+      "fs.home.channels",
+      "fs.home.hero",
+      "fs.home.account",
+      "fs.home.quick",
+      "fs.home.new",
+      "fs.home.cates",
+      "fs.home.hot",
+      "fs.home.more"
+    ]
+  },
+  "account": {
+    "supportsRenewal": false,
+    "defaultRenewBeforeHours": 24,
+    "loginMethods": [
+      "cookie"
+    ]
+  }
+}

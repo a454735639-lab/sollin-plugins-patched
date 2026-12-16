@@ -1,0 +1,128 @@
+{
+  "id": "sollin.plugin.lx_loader",
+  "name": "LX 音源加载器",
+  "version": "2.2.1",
+  "apiVersion": 1,
+  "description": "多脚本自定义解析源管理与加载扩展，支持脚本批量导入、平台路由映射与音质降级切换",
+  "author": "Community",
+  "entry": "main.js",
+  "supportedSources": [
+    "kw",
+    "kg",
+    "tx",
+    "wy",
+    "mg",
+    "*"
+  ],
+  "capabilities": [
+    "mediaResolver",
+    "lyricProvider",
+    "librarySource",
+    "uiExtension"
+  ],
+  "permissions": [
+    "network:any",
+    "storage:kv",
+    "stream:proxy",
+    "ui:mount",
+    "runtime:subSandbox"
+  ],
+  "settingsSchema": [
+    {
+      "key": "preferredQuality",
+      "type": "segmented",
+      "label": "默认优先音质",
+      "helperText": "未在平台单独指定时生效；也可在 LX 音源页按各平台脚本自声明音质分别配置",
+      "required": false,
+      "secret": false,
+      "options": [
+        "master",
+        "atmos_plus",
+        "atmos",
+        "flac24bit",
+        "hires",
+        "flac",
+        "320k",
+        "128k"
+      ],
+      "defaultValue": "flac"
+    },
+    {
+      "key": "qualityFallbackMode",
+      "type": "segmented",
+      "label": "自动降级音质模式",
+      "helperText": "step_by_step：按脚本声明音质逐级降级；direct_128k：目标音质失败后直接降到 128k；off：关闭音质降级",
+      "required": false,
+      "secret": false,
+      "options": [
+        "step_by_step",
+        "direct_128k",
+        "off"
+      ],
+      "defaultValue": "step_by_step"
+    },
+    {
+      "key": "autoQualityFallback",
+      "type": "toggle",
+      "label": "音质不可播放时自动降级",
+      "helperText": "当前音质解析失败或链接不可播时自动触发降级重试（与上方降级模式联动）",
+      "required": false,
+      "secret": false,
+      "defaultValue": true
+    },
+    {
+      "key": "autoScriptFallback",
+      "type": "toggle",
+      "label": "不可播放时自动跨脚本换源",
+      "helperText": "已启用多个 LX 脚本时，按脚本优先级顺序自动切换以找到可播放音源",
+      "required": false,
+      "secret": false,
+      "defaultValue": true
+    },
+    {
+      "key": "rememberSwitchResult",
+      "type": "toggle",
+      "label": "保留换源结果（按平台记忆成功音源）",
+      "helperText": "开启后，换源成功时记住该平台的可用音源脚本，下次播放此平台歌曲直接优先使用",
+      "required": false,
+      "secret": false,
+      "defaultValue": false
+    },
+    {
+      "key": "fallbackStrategy",
+      "type": "segmented",
+      "label": "智能换源策略",
+      "helperText": "downgrade_then_script：当前脚本先降级音质再跨脚本；script_then_downgrade：优先跨脚本保高音质再降级",
+      "required": false,
+      "secret": false,
+      "options": [
+        "downgrade_then_script",
+        "script_then_downgrade"
+      ],
+      "defaultValue": "downgrade_then_script"
+    },
+    {
+      "key": "verifyStreamPlayable",
+      "type": "toggle",
+      "label": "解析后校验音频链接可播放性",
+      "helperText": "仅拉取前 2KB 校验状态码与音频头，自动拦截 403/404/错误页/空文件并触发降级或换源",
+      "required": false,
+      "secret": false,
+      "defaultValue": true
+    },
+    {
+      "key": "scriptImportUrl",
+      "type": "url",
+      "label": "从直链 URL 导入 LX .js 音源脚本",
+      "placeholder": "https://example.com/lx-music-source.js",
+      "required": false,
+      "secret": false
+    }
+  ],
+  "ui": {
+    "libraryTab": {
+      "title": "LX 音源",
+      "icon": "bolt"
+    }
+  }
+}

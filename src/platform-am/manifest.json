@@ -1,0 +1,80 @@
+{
+  "id": "sollin.plugin.platform_am",
+  "name": "Apple Music (AM)",
+  "version": "1.2.1",
+  "apiVersion": 1,
+  "description": "Apple 曲库扩展，支持多地区切换、榜单、歌单、搜索与歌词（社区修复版：移除默认第三方音源）",
+  "author": "Community",
+  "entry": "main.js",
+  "supportedSources": [
+    "am"
+  ],
+  "capabilities": [
+    "catalog",
+    "search",
+    "lyricProvider",
+    "artworkAndMeta",
+    "mediaResolver",
+    "librarySource",
+    "uiExtension"
+  ],
+  "permissions": [
+    "network:any",
+    "storage:kv",
+    "storage:secret",
+    "stream:proxy",
+    "ui:mount"
+  ],
+  "settingsSchema": [
+    {
+      "key": "storefront",
+      "type": "segmented",
+      "label": "Apple Music 曲库地区 (Storefront)",
+      "helperText": "切换不同国家/地区的 Apple Music 曲库、歌单广场与官方排行榜",
+      "options": [
+        "cn",
+        "hk",
+        "tw",
+        "us",
+        "jp",
+        "kr",
+        "sg",
+        "gb",
+        "ca",
+        "au",
+        "de",
+        "fr"
+      ],
+      "defaultValue": "cn"
+    },
+    {
+      "key": "apiOrigin",
+      "type": "url",
+      "label": "可选：自定义解析与歌词服务地址",
+      "placeholder": "https://source.shiqianjiang.cn",
+      "required": false,
+      "secret": false,
+      "defaultValue": "",
+      "helperText": "留空则不使用外部解析（默认）。如需歌词/换源，填入你的 LX 解析服务地址（示例：https://source.shiqianjiang.cn 为社区自建服务，也可自建同名接口）。"
+    },
+    {
+      "key": "apiKey",
+      "type": "password",
+      "label": "可选：API Key",
+      "placeholder": "留空则使用 LX 音源加载器或跨平台换源播放",
+      "required": false,
+      "secret": true,
+      "helperText": "需与上面的服务地址配套使用，仅加密保存在本机。留空则本插件只用 Apple 官方 API。"
+    }
+  ],
+  "ui": {
+    "libraryTab": {
+      "title": "Apple Music",
+      "icon": "music_note"
+    },
+    "homeSections": [
+      "am.playlists",
+      "am.charts"
+    ]
+  }
+}
