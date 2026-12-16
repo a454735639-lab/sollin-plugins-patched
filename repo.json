@@ -1,7 +1,7 @@
 {
   "name": "Extension Registry",
   "description": "Extension package index.",
-  "updatedAt": "2026-12-16T00:52:39.725Z",
+  "updatedAt": "2026-12-16T01:23:17.309Z",
   "plugins": [
     {
       "id": "sollin.plugin.lx_loader",
@@ -243,6 +243,17 @@
       "sha256": "267d88667e654e57e1bde1c343e187c350880c597f3a694aacda5535c79919d9",
       "minApiVersion": 2,
       "slpUrl": "bili33333-merged.slp"
+    },
+    {
+      "id": "sollin.plugin.platform_qingting",
+      "name": "蜻蜓FM",
+      "version": "0.1.0",
+      "category": "有声平台 SDK",
+      "description": "蜻蜓FM 插件骨架版：分类浏览（播客/小说/脱口秀/头条等 27 类）、专辑节目列表（最新/最早排序、分页）、关键词搜索、本机收藏与收听历史；音频走网页签名接口取直连 m4a，不返回自定义请求头，是否可听完全由蜻蜓服务端判定，不绕过付费。暂不支持直播电台与账号登录。",
+      "author": "Community",
+      "sha256": "031d06c942e21db2cd011ef70930170fa9cc24523eb877756758885ab7601f1e",
+      "minApiVersion": 2,
+      "slpUrl": "platform-qingting.slp"
     }
   ]
 }

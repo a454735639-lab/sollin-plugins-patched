@@ -341,3 +341,9 @@ https://raw.githubusercontent.com/<你的用户名>/<仓库名>/main/repo.json
 - manifest 版本 2.4.5、`ui.homeSections` 增补 `xm.home.news` / `xm.home.news.more`；插件 id 不变（不丢 Cookie / 书架 / 历史）
 - 验证：`node --check`；VM 全链路（首页区块 / 三组切换 / `/news` 直达 / 进专辑 30 集 / 取流 m4a 直链）通过；新 sha256：`42eddf3104187034ccf5e9efc474973778f070d98b059d956aa21b15e1c1795b`
 
+### 5.27 新增蜻蜓FM 0.1.0 骨架版（2026-12-16）
+- **接口实测**：分类 `capi/neo-recommend/attrs`（27 类）、分类专辑 `capi/neo-channel-filter`、专辑信息 `capi/channel/<cid>` 含版本 `v`、节目列表 `capi/channel/<cid>/programs/<v>`、搜索 `search.qingting.fm/v3/search`、音频 `audio.qtfm.cn/audiostream/redirect/<cid>/<pid>`（网页内置密钥 HMAC-MD5 签名 → 302 到 qtfm.cn m4a）
+- **能力**：首页分类 + 三组热门、分类翻页、专辑节目列表（排序 / 分页）、搜索、本机收藏 / 历史、取流直连 m4a；不返回自定义请求头；权益由服务端判定，不绕过付费；未做直播 / 账号登录
+- **验证**：`node --check`；VM 全链路（首页 / 分类 900 张 45 页 / 专辑 6379 集 / 节目 20 集 / 搜索 28 条 / 取流 m4a 206 分段）通过
+- 新 sha256：`031d06c942e21db2cd011ef70930170fa9cc24523eb877756758885ab7601f1e`
+
