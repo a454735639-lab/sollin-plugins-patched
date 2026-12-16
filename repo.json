@@ -1,16 +1,16 @@
 {
   "name": "Extension Registry",
   "description": "Extension package index.",
-  "updatedAt": "2026-12-16T23:20:14.000Z",
+  "updatedAt": "2026-12-16T23:36:08.000Z",
   "plugins": [
     {
       "id": "sollin.plugin.lx_loader",
       "name": "LX 音源加载器",
-      "version": "3.0.1",
+      "version": "3.0.2",
       "category": "音源加载器",
       "description": "多脚本自定义解析源管理与加载扩展，支持脚本批量导入、平台路由映射与音质降级切换",
       "author": "Community",
-      "sha256": "8c2a28977d2cfe4a1cbb4a848ca0250e14c8e708773505ed1e067ff635ffe766",
+      "sha256": "cfc83b12e14b6d01677bdcc69cef0638fa24b1a9a0395feb76686f11f2de7559",
       "minApiVersion": 1,
       "slpUrl": "lx-source-loader.slp"
     },

@@ -510,6 +510,11 @@
   function isRateLimitError(errText) {
     const text = String(errText || '');
     if (!text) return false;
+    // 有些脚本把“播放地址无效/音源无结果”错误包装成 [HTTP 429]，
+    // 但它并非真正的频控。若文本明确是这类非频控语义，只按普通失败处理，
+    // 避免误触发全局 30s 熔断、连累后续无关歌曲。
+    const NON_RATE_LIMIT = /(?:无效的?播放地址|播放地址无效|地址无效|链接无效|无效的?链接|音源无效|无有效地址|invalid\s*(?:play(?:back)?\s*)?(?:url|address|link)|no\s+valid\s*(?:url|address|link))/i;
+    if (NON_RATE_LIMIT.test(text)) return false;
     return /(?:\[HTTP\s*429\]|\bHTTP\s*429\b|\bstatus(?:Code)?\s*[:=]\s*429\b|\bcode\s*[:=]\s*429\b|\b429\b|too\s+many\s+requests|rate[\s-]*limit|请求过于频繁|请求太频繁|访问过于频繁|操作过于频繁|频率限制|触发频控|频控|限流)/i.test(text);
   }
 
@@ -3240,7 +3245,13 @@
   var seq = 0;
 
   function log(msg) {
-    try { if (h && typeof h.log === 'function') h.log('[LX-CACHE] ' + msg); } catch (_) {}
+    try {
+      if (h && typeof h.log === 'function') {
+        // 与加载器内部 log(level, message, tag) 保持一致，确保导出日志可见
+        try { h.log('INFO', '[LX-CACHE] ' + msg, 'lx_cache'); }
+        catch (_) { h.log('[LX-CACHE] ' + msg); }
+      }
+    } catch (_) {}
   }
   function clean(v) {
     if (v === null || typeof v !== 'object') return v;
