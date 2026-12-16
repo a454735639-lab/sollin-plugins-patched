@@ -3225,3 +3225,106 @@
   };
   try { p.__sollinHomeDeadline = true; } catch (e) { /* frozen export */ }
 })();
+;/* LX-RESOLVE-CACHE: resolveStream() 短时结果缓存（纯内存、有界、可失效）。
+   同一首歌 + 同一目标音质在 TTL 内直接命中，跳过脚本握手重试与流探测。
+   换源(excludeAttempts)/后台预取/强制刷新均绕过；登录态与脚本变更自动清空。 */
+(function () {
+  var p = (typeof globalThis !== 'undefined' && globalThis.sollinPlugin) ||
+          (typeof sollinPlugin !== 'undefined' && sollinPlugin);
+  if (!p || typeof p.resolveStream !== 'function' || p.__sollinResolveCache) return;
+  var TTL = 5 * 60 * 1000;           // 5 分钟：足够覆盖一次播放会话，又不至于缓存过期链接
+  var MAX = 64;                       // 有界，防止长时间运行内存增长
+  var cache = new Map();              // key -> { v, exp }
+  var h = (typeof host !== 'undefined' && host) ||
+          (typeof globalThis !== 'undefined' && globalThis.host);
+  var seq = 0;
+
+  function log(msg) {
+    try { if (h && typeof h.log === 'function') h.log('[LX-CACHE] ' + msg); } catch (_) {}
+  }
+  function clean(v) {
+    if (v === null || typeof v !== 'object') return v;
+    try { return JSON.parse(JSON.stringify(v)); } catch (_) { return v; }
+  }
+  function hashKey(str) {
+    var x = 5381, i;
+    for (i = 0; i < str.length; i++) x = ((x << 5) + x + str.charCodeAt(i)) | 0;
+    return (x >>> 0).toString(36);
+  }
+  function trackId(t) {
+    if (!t || typeof t !== 'object') return '';
+    return String(t.songId || t.id || t.songmid || t.mid || '') ||
+           (String(t.title || '') + '|' + String(t.artist || ''));
+  }
+  function bypass(args) {
+    if (!args) return false;
+    if (args.force || args.noCache || args.refresh) return true;
+    if (Array.isArray(args.excludeAttempts) && args.excludeAttempts.length) return true;   // 换源：必须重新解析
+    return false;
+  }
+  function makeKey(args) {
+    var t = args && args.track;
+    var src = String((t && t.sourceId) || args.sourceId || '').toLowerCase();
+    var q = String((args && args.quality) || '');
+    var pref = '';
+    try { pref = String((h && h.storage && h.storage.kvGet('preferredQuality')) || ''); } catch (_) {}
+    var platPref = '';
+    try { platPref = String((h && h.storage && h.storage.kvGet('lx_platform_quality_' + src)) || ''); } catch (_) {}
+    return hashKey(src + '|' + trackId(t) + '|' + q + '|' + pref + '|' + platPref);
+  }
+  function get(key) {
+    var e = cache.get(key);
+    if (!e) return null;
+    if (e.exp <= Date.now()) { cache.delete(key); return null; }
+    return e.v;
+  }
+  function put(key, value) {
+    if (cache.has(key)) cache.delete(key);          // 重新插到末尾，实现 LRU
+    while (cache.size >= MAX) {
+      var first = cache.keys().next().value;
+      if (first === undefined) break;
+      cache.delete(first);
+    }
+    cache.set(key, { v: clean(value), exp: Date.now() + TTL });
+  }
+  function clear() { cache.clear(); log('缓存已清空（登录态/脚本/设置变更）'); }
+
+  // 账号变动、脚本增删改、换源设置、音质设置变化 -> 清空，避免拿到失效链接或旧音质
+  var rawInvoke = p.invokeAction;
+  if (typeof rawInvoke === 'function' && !p.__sollinCacheInvoke) {
+    p.invokeAction = function (args) {
+      var res = rawInvoke.apply(p, arguments);
+      var id = String((args && (args.actionId || args.id)) || '');
+      var willClear = /login|logout|switchAccount|accountChanged|import|toggleScript|setAllScripts|deleteScript|removeScript|clearScripts|updateScript|setPreferredQuality|setQuality|setFallback|setPlatformQuality|setRoute/i.test(id);
+      if (willClear) clear();
+      if (res && typeof res.then === 'function') {
+        return res.then(function (r) {
+          if (r && (r.accountChanged || r.scriptsChanged || r.refreshView)) clear();
+          return r;
+        });
+      }
+      return res;
+    };
+    p.__sollinCacheInvoke = true;
+  }
+
+  var rawResolve = p.resolveStream.bind(p);
+  p.resolveStream = function (args) {
+    if (bypass(args)) return rawResolve(args);
+    var t = args && args.track;
+    if (!t || !t.sourceId) return rawResolve(args);
+    var key = makeKey(args);
+    var hit = get(key);
+    if (hit) { log('命中缓存 ' + String(t.sourceId).toUpperCase() + ' 「' + String(t.title || '') + '」'); return Promise.resolve(clean(hit)); }
+    var started = Date.now();
+    return Promise.resolve(rawResolve(args)).then(function (r) {
+      // 只缓存成功拿到可播放链接的结果；失败/限流/取消一律不缓存
+      if (r && typeof r === 'object' && r.url && !r.__sollinRateLimited && !r.rateLimited) {
+        put(key, r);
+        log('已缓存 ' + String(t.sourceId).toUpperCase() + ' 「' + String(t.title || '') + '」(' + (Date.now() - started) + 'ms)');
+      }
+      return r;
+    });
+  };
+  p.__sollinResolveCache = true;
+})();

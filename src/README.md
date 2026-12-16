@@ -8,7 +8,7 @@
 
 | 目录 | 插件 id | 版本 | 名称 | 源包 | 解包文件 |
 | --- | --- | --- | --- | --- | --- |
-| `lx-source-loader/` | `sollin.plugin.lx_loader` | 3.0.0 | LX 音源加载器 | `lx-source-loader.slp` | `main.js`, `manifest.json` |
+| `lx-source-loader/` | `sollin.plugin.lx_loader` | 3.0.1 | LX 音源加载器 | `lx-source-loader.slp` | `main.js`, `manifest.json` |
 | `platform-wy/` | `sollin.plugin.platform_wy` | 3.0.3 | 网易云音乐 (WY) | `platform-wy.slp` | `main.js`, `manifest.json` |
 | `platform-tx/` | `sollin.plugin.platform_tx` | 3.0.3 | QQ 音乐 (TX) | `platform-tx.slp` | `main.js`, `manifest.json` |
 | `platform-kw/` | `sollin.plugin.platform_kw` | 3.0.3 | 酷我音乐 (KW) | `platform-kw.slp` | `main.js`, `manifest.json` |
