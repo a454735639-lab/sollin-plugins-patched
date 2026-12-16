@@ -17,7 +17,7 @@
     'Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36';
 
   const YIDUN_TOUCH_PATCH =
-    '(function(){if(window.__extNeteaseLoginTouchPatch)return true;window.__extNeteaseLoginTouchPatch=true;' +
+    '(function(){if(window.__sollinNeteaseLoginTouchPatch)return true;window.__sollinNeteaseLoginTouchPatch=true;' +
     'var orig=EventTarget.prototype.addEventListener;' +
     'EventTarget.prototype.addEventListener=function(type,listener,options){' +
     'var cap=options===true||!!(options&&options.capture);' +
@@ -33,9 +33,43 @@
 
   const LOGIN_METHODS = [
     { id: 'qr', label: '扫码登录', kind: 'qr', subtitle: '使用网易云音乐 App 扫码授权' },
+    { id: 'phone_sms', label: '手机号短信登录', kind: 'form', subtitle: '输入手机号与短信验证码登录' },
     { id: 'web', label: '网页登录', kind: 'web', subtitle: '通过官方移动端网页完成登录' },
     { id: 'cookie', label: '粘贴 Cookie', kind: 'cookie', subtitle: '导入 MUSIC_U 或完整 Cookie' }
   ];
+
+  const DEVICE_ID_KV_KEY = 'wy_device_id_v1';
+  const EAPI_UA = 'NeteaseMusic 9.0.90/5038 (iPhone; iOS 16.2; zh_CN)';
+  const SAFARI_UA = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15';
+  const LOG_UA = 'Mozilla/5.0 (Windows NT 10.0; WOW64) AppleWebKit/537.36 (KHTML, like Gecko) Safari/537.36 Chrome/91.0.4472.164 NeteaseMusicDesktop/3.1.25.205293';
+  const smsSessions = {};
+  let cachedCloudQuota = null;
+
+  function getOrCreateDeviceId() {
+    try {
+      const existing = host.storage.kvGet(DEVICE_ID_KV_KEY);
+      if (existing && existing.length === 52) return existing;
+    } catch (_) {}
+    const bytes = host.utils.crypto.randomBytes(26);
+    const id = host.utils.buffer.bufToString(bytes, 'hex').toUpperCase().slice(0, 52);
+    try { host.storage.kvSet(DEVICE_ID_KV_KEY, id); } catch (_) {}
+    return id;
+  }
+
+  function formatWyDate(ms) {
+    const n = Number(ms) || 0;
+    if (n <= 0) return '';
+    const d = new Date(n < 1e12 ? n * 1000 : n);
+    return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+  }
+
+  function formatBytesWy(bytes) {
+    const n = Number(bytes) || 0;
+    if (n <= 0) return '0 B';
+    if (n >= 1024 * 1024 * 1024) return (n / (1024 * 1024 * 1024)).toFixed(2) + ' GB';
+    if (n >= 1024 * 1024) return (n / (1024 * 1024)).toFixed(1) + ' MB';
+    return Math.round(n / 1024) + ' KB';
+  }
 
   const COOKIE_ATTRS = {
     path: true,
@@ -157,28 +191,6 @@
     }
   ];
 
-  // 统一网络层：所有 host.net.request 都走这里，缺省 15s 超时兜底，
-  // 慢网/接口挂起时快速失败走既有 catch 分支，不再无限挂起。
-  function netReq(opts) {
-    const o = opts || {};
-    if (o.timeoutMs == null) o.timeoutMs = 15000;
-    const method = String(o.method || 'GET').toUpperCase();
-    if (method !== 'GET') return host.net.request(o);
-    // 合并同一时刻完全相同的只读请求；不缓存响应，结束后立即释放。
-    const key = JSON.stringify([o.url || '', o.headers || {}, o.timeoutMs]);
-    if (netReq._inflight[key]) return netReq._inflight[key];
-    let request;
-    try { request = Promise.resolve(host.net.request(o)); }
-    catch (error) { return Promise.reject(error); }
-    netReq._inflight[key] = request;
-    request.then(
-      function () { if (netReq._inflight[key] === request) delete netReq._inflight[key]; },
-      function () { if (netReq._inflight[key] === request) delete netReq._inflight[key]; }
-    );
-    return request;
-  }
-  netReq._inflight = Object.create(null);
-
   let cachedTags = null;
   const cachedPlaylistMeta = {};
   const cachedPlaylistPages = {};
@@ -222,8 +234,10 @@
     else url = url.replace(/^http:\/\//i, 'https://');
     const base = url.split('?')[0];
     if (/music\.126\.net\//i.test(base)) {
-      const sz = size || 400;
-      return base + '?param=' + sz + 'y' + sz;
+      if (size && size < 400) {
+        return base + '?param=' + size + 'y' + size;
+      }
+      return base;
     }
     return url;
   }
@@ -379,8 +393,8 @@
       return {
         loggedIn: false,
         status: 'loggedOut',
-        description: '登录网易云账号后可查看个人歌单、我喜欢的音乐与每日推荐',
-        supportsRenewal: false,
+        description: '登录网易云账号后可查看个人歌单、我喜欢的音乐、每日推荐与听歌上报',
+        supportsRenewal: true,
         canRenew: false,
         renewBeforeHours: 24,
         revision: revision || '',
@@ -389,21 +403,23 @@
     }
     const details = {};
     if (cred.uid) details['账号 UID'] = maskId(cred.uid) || String(cred.uid);
+    if (cred.vipLabel) details['会员状态'] = cred.vipLabel + (cred.vipExpire ? '（至 ' + cred.vipExpire + '）' : '');
+    if (cred.level) details['等级 / 听歌'] = 'Lv.' + cred.level + (cred.listenSongs ? ' · ' + cred.listenSongs + ' 首' : '');
     if (cred.failReason) details['状态说明'] = cred.failReason;
-    details['登录态维护'] = '自动健康检查（网易云不提供静默续期）';
+    details['登录态维护'] = '支持每日令牌刷新与健康检查';
     return {
       loggedIn: true,
       status: cred.status || 'degraded',
       accountIdMasked: cred.uid ? maskId(cred.uid) : ('MUSIC_U ' + cred.musicU.slice(0, 6) + '…'),
       nickname: cred.nickname || '网易云用户',
       avatarUrl: cred.avatarUrl || null,
-      description: cred.failReason || (cred.status === 'healthy' ? '登录态正常，可访问私人歌单与日推' : '已保存登录凭证'),
+      description: cred.failReason || (cred.vipLabel ? ('当前会员：' + cred.vipLabel) : (cred.status === 'healthy' ? '登录态正常，可访问私人歌单与日推' : '已保存登录凭证')),
       details,
-      supportsRenewal: false,
-      canRenew: false,
+      supportsRenewal: true,
+      canRenew: true,
       expiresAt: null,
       lastVerifiedAt: cred.lastVerifiedAt || null,
-      lastRenewedAt: null,
+      lastRenewedAt: cred.lastRenewedAt || null,
       renewBeforeHours: 24,
       revision: revision || '',
       loginMethods: LOGIN_METHODS
@@ -464,9 +480,76 @@
     return headers;
   }
 
+  async function eapiAuthedRequest(path, payload, credOverride) {
+    const cred = credOverride || (await loadAccountWithRev()).cred;
+    const cookies = parseCookieString((cred && cred.cookie) || '');
+    const now = Date.now();
+    const deviceId = getOrCreateDeviceId();
+    const header = {
+      os: 'pc',
+      appver: '3.1.17.204416',
+      osver: 'Microsoft-Windows-10-Professional-build-19045-64bit',
+      deviceId,
+      versioncode: '140',
+      mobilename: '',
+      buildver: String(Math.floor(now / 1000)),
+      resolution: '1920x1080',
+      channel: 'netease',
+      requestId: now + '_' + String(Math.floor(Math.random() * 10000)).padStart(4, '0'),
+      __csrf: cookies.__csrf || ''
+    };
+    if (cookies.MUSIC_U) header.MUSIC_U = cookies.MUSIC_U;
+    if (cookies.NMTID) header.NMTID = cookies.NMTID;
+    const bodyPayload = Object.assign({}, payload || {}, { header, e_r: false });
+    const cookieHeaderMap = Object.assign({}, header, cookies);
+    const resp = await host.net.request({
+      url: 'https://interface.music.163.com/eapi' + path,
+      method: 'POST',
+      headers: {
+        'User-Agent': EAPI_UA,
+        Referer: 'https://music.163.com',
+        Cookie: serializeCookieMap(cookieHeaderMap)
+      },
+      form: eapiParams('/api' + path, bodyPayload)
+    });
+    return resp;
+  }
+
+  async function enrichWyVipAndStats(cred) {
+    if (!cred || !cred.musicU || !cred.uid) return;
+    try {
+      const vipResp = await eapiAuthedRequest('/music-vip-membership/client/vip/info', { userId: String(cred.uid) }, cred);
+      const d = vipResp && vipResp.body && vipResp.body.data;
+      if (d && typeof d === 'object') {
+        const now = Date.now();
+        if (d.redplus && Number(d.redplus.expireTime) > now) {
+          cred.vipLabel = '黑胶 SVIP';
+          cred.vipExpire = formatWyDate(d.redplus.expireTime);
+        } else if (d.associator && Number(d.associator.expireTime) > now) {
+          cred.vipLabel = '黑胶 VIP';
+          cred.vipExpire = formatWyDate(d.associator.expireTime);
+        } else if (d.musicPackage && Number(d.musicPackage.expireTime) > now) {
+          cred.vipLabel = '音乐包';
+          cred.vipExpire = formatWyDate(d.musicPackage.expireTime);
+        } else {
+          cred.vipLabel = '非会员';
+          cred.vipExpire = '';
+        }
+      }
+    } catch (_) {}
+    try {
+      const detResp = await eapiAuthedRequest('/v1/user/detail/' + encodeURIComponent(String(cred.uid)), {}, cred);
+      const b = detResp && detResp.body;
+      if (b && Number(b.code) === 200) {
+        if (b.level) cred.level = Number(b.level);
+        if (b.listenSongs) cred.listenSongs = Number(b.listenSongs);
+      }
+    } catch (_) {}
+  }
+
   async function eapiPost(endpoint, apiPath, payload) {
     const headers = await buildHeaders();
-    const resp = await netReq({
+    const resp = await host.net.request({
       url: endpoint,
       method: 'POST',
       headers,
@@ -480,7 +563,7 @@
       ? opts.cookie
       : undefined;
     const headers = await buildHeaders(cookieOverride);
-    const resp = await netReq({
+    const resp = await host.net.request({
       url,
       method: 'POST',
       headers,
@@ -611,7 +694,7 @@
     types.push({ type: '128k', size: '' });
     _types['128k'] = { size: '' };
 
-    const coverUrl = normalizeCover(al.picUrl || item.picUrl, 500);
+    const coverUrl = normalizeCover(al.picUrl || item.picUrl, 400);
     const topQuality = _types.flac24bit ? 'flac24bit' : (_types.flac ? 'flac' : (_types['320k'] ? '320k' : '128k'));
     return {
       id: 'wy:' + String(item.id),
@@ -697,7 +780,7 @@
     if (!body) {
       try {
         const headers = await buildHeaders();
-        const resp = await netReq({
+        const resp = await host.net.request({
           url: 'https://music.163.com/api/linux/forward',
           method: 'POST',
           headers,
@@ -715,7 +798,7 @@
 
     if (!body) {
       const headers = await buildHeaders();
-      const resp = await netReq({
+      const resp = await host.net.request({
         url: 'https://music.163.com/api/v6/playlist/detail?id=' + encodeURIComponent(idStr) + '&n=1000',
         method: 'GET',
         headers
@@ -868,7 +951,7 @@
 
     if (!body) {
       const headers = await buildHeaders();
-      const resp = await netReq({
+      const resp = await host.net.request({
         url: 'https://music.163.com/api/playlist/list?cat=' + encodeURIComponent(tId || '全部') +
           '&order=' + encodeURIComponent(sId) + '&limit=' + limit + '&offset=' + (limit * (pg - 1)) + '&total=true',
         method: 'GET',
@@ -883,7 +966,7 @@
       name: item.name || '未命名歌单',
       author: (item.creator && item.creator.nickname) || '',
       playCount: formatPlayCount(item.playCount),
-      coverUrl: normalizeCover(item.coverImgUrl, 500),
+      coverUrl: normalizeCover(item.coverImgUrl, 400),
       total: Number(item.trackCount || 0)
     }));
     const result = {
@@ -951,7 +1034,7 @@
         name: pl.name || '未命名歌单',
         author: (pl.creator && pl.creator.nickname) || '',
         playCount: formatPlayCount(pl.playCount),
-        coverUrl: normalizeCover(pl.coverImgUrl, 500),
+        coverUrl: normalizeCover(pl.coverImgUrl, 400),
         total: Number(pl.trackCount || 0),
         specialType: Number(pl.specialType || 0)
       };
@@ -1005,7 +1088,7 @@
       name: String(item.name || '推荐歌单'),
       author: String(creator.nickname || item.copywriter || ''),
       playCount: formatPlayCount(item.playcount != null ? item.playcount : item.playCount),
-      coverUrl: normalizeCover(item.picUrl || item.coverImgUrl, 500),
+      coverUrl: normalizeCover(item.picUrl || item.coverImgUrl, 400),
       total: Number(item.trackCount || 0),
       desc: String(item.copywriter || item.description || '')
     };
@@ -1091,7 +1174,7 @@
                   name: name || '私人雷达',
                   author: '网易云专属雷达',
                   playCount: formatPlayCount(ext.playCount),
-                  coverUrl: normalizeCover(ui.image && ui.image.imageUrl, 500),
+                  coverUrl: normalizeCover(ui.image && ui.image.imageUrl, 400),
                   total: Number(ext.songCount || 0)
                 });
               }
@@ -1366,9 +1449,12 @@
     if (!cred) return [];
     const body = await weapiPost(
       'https://music.163.com/weapi/v1/cloud/get',
-      { limit: 100, offset: 0, csrf_token: cred.csrf || '' },
+      { limit: 1000, offset: 0, csrf_token: cred.csrf || '' },
       { cookie: cred.cookie }
     );
+    if (body && (body.size !== undefined || body.maxSize !== undefined)) {
+      cachedCloudQuota = { size: Number(body.size || 0), maxSize: Number(body.maxSize || 0) };
+    }
     const rows = (body && Array.isArray(body.data)) ? body.data : [];
     cachedCloudSongs = rows
       .map(row => {
@@ -1387,18 +1473,29 @@
     if (!force && cachedSubArtists && cachedSubArtists.length) return cachedSubArtists;
     const { cred } = await loadAccountWithRev();
     if (!cred) return [];
-    const body = await weapiPost(
-      'https://music.163.com/weapi/artist/sublist',
-      { limit: 100, offset: 0, total: true, csrf_token: cred.csrf || '' },
-      { cookie: cred.cookie }
-    );
-    const rows = (body && Array.isArray(body.data)) ? body.data : [];
-    cachedSubArtists = rows.map(a => ({
-      id: String(a.id),
-      name: String(a.name || '歌手'),
-      subtitle: a.musicSize ? (a.musicSize + ' 首歌曲') : '网易云歌手',
-      coverUrl: normalizeCover(a.picUrl || a.img1v1Url, 500)
-    })).filter(a => a.id);
+    const all = [];
+    const seen = new Set();
+    for (let offset = 0; offset < 2000; offset += 200) {
+      const body = await weapiPost(
+        'https://music.163.com/weapi/artist/sublist',
+        { limit: 200, offset, total: true, csrf_token: cred.csrf || '' },
+        { cookie: cred.cookie }
+      );
+      const rows = (body && Array.isArray(body.data)) ? body.data : [];
+      for (const a of rows) {
+        const id = String(a.id || '');
+        if (!id || seen.has(id)) continue;
+        seen.add(id);
+        all.push({
+          id,
+          name: String(a.name || '歌手'),
+          subtitle: a.musicSize ? (a.musicSize + ' 首歌曲') : '网易云歌手',
+          coverUrl: normalizeCover(a.picUrl || a.img1v1Url, 400)
+        });
+      }
+      if (!body || !body.hasMore || rows.length < 200) break;
+    }
+    cachedSubArtists = all;
     return cachedSubArtists;
   }
 
@@ -1406,7 +1503,7 @@
     const idStr = String(artistId);
     if (cachedArtistSongs[idStr] && cachedArtistSongs[idStr].length) return cachedArtistSongs[idStr];
     const headers = await buildHeaders();
-    const resp = await netReq({
+    const resp = await host.net.request({
       url: 'https://music.163.com/api/artist/top/song?id=' + encodeURIComponent(idStr),
       method: 'GET',
       headers
@@ -1421,21 +1518,30 @@
     if (!force && cachedSubAlbums && cachedSubAlbums.length) return cachedSubAlbums;
     const { cred } = await loadAccountWithRev();
     if (!cred) return [];
-    const body = await weapiPost(
-      'https://music.163.com/weapi/album/sublist',
-      { limit: 100, offset: 0, total: true, csrf_token: cred.csrf || '' },
-      { cookie: cred.cookie }
-    );
-    const rows = (body && Array.isArray(body.data)) ? body.data : [];
-    cachedSubAlbums = rows.map(al => {
-      const artists = Array.isArray(al.artists) ? al.artists.map(a => a.name).filter(Boolean).join('、') : '';
-      return {
-        id: String(al.id),
-        name: String(al.name || '专辑'),
-        subtitle: (artists ? artists + ' · ' : '') + (al.size ? al.size + '首' : ''),
-        coverUrl: normalizeCover(al.picUrl, 500)
-      };
-    }).filter(a => a.id);
+    const all = [];
+    const seen = new Set();
+    for (let offset = 0; offset < 2000; offset += 200) {
+      const body = await weapiPost(
+        'https://music.163.com/weapi/album/sublist',
+        { limit: 200, offset, total: true, csrf_token: cred.csrf || '' },
+        { cookie: cred.cookie }
+      );
+      const rows = (body && Array.isArray(body.data)) ? body.data : [];
+      for (const al of rows) {
+        const id = String(al.id || '');
+        if (!id || seen.has(id)) continue;
+        seen.add(id);
+        const artists = Array.isArray(al.artists) ? al.artists.map(a => a.name).filter(Boolean).join('、') : '';
+        all.push({
+          id,
+          name: String(al.name || '专辑'),
+          subtitle: (artists ? artists + ' · ' : '') + (al.size ? al.size + '首' : ''),
+          coverUrl: normalizeCover(al.picUrl, 400)
+        });
+      }
+      if (!body || !body.hasMore || rows.length < 200) break;
+    }
+    cachedSubAlbums = all;
     return cachedSubAlbums;
   }
 
@@ -1443,7 +1549,7 @@
     const idStr = String(albumId);
     if (cachedAlbumDetail[idStr] && cachedAlbumDetail[idStr].tracks.length) return cachedAlbumDetail[idStr];
     const headers = await buildHeaders();
-    const resp = await netReq({
+    const resp = await host.net.request({
       url: 'https://music.163.com/api/v1/album/' + encodeURIComponent(idStr),
       method: 'GET',
       headers
@@ -1453,7 +1559,7 @@
     const detail = {
       name: String(al.name || '专辑'),
       artist: (al.artist && al.artist.name) || '',
-      coverUrl: normalizeCover(al.picUrl, 500),
+      coverUrl: normalizeCover(al.picUrl, 400),
       tracks: songs.map(s => mapSong(s))
     };
     if (detail.tracks.length) cachedAlbumDetail[idStr] = detail;
@@ -1473,7 +1579,7 @@
         id: String(al.id),
         name: String(al.name || '未知专辑'),
         artist: (al.artist && al.artist.name) || '',
-        coverUrl: normalizeCover(al.picUrl, 500),
+        coverUrl: normalizeCover(al.picUrl, 400),
         songCount: Number(al.size || 0) || 0,
         publishTime: al.publishTime || null
       })).filter(a => a.id);
@@ -1485,7 +1591,7 @@
   async function cloudSearch(q, typeNum, page, limit) {
     try {
       const body = await eapiPost(
-        'https://interface.music.163.com/eapi/batch',
+        'http://interface.music.163.com/eapi/batch',
         '/api/cloudsearch/pc',
         {
           s: q,
@@ -1498,7 +1604,7 @@
       if (body && body.code === 200 && body.result) return body.result;
     } catch (_) {}
     const headers = await buildHeaders();
-    const fallback = await netReq({
+    const fallback = await host.net.request({
       url: 'https://music.163.com/api/cloudsearch/pc',
       method: 'POST',
       headers,
@@ -1634,7 +1740,7 @@
           id: 'wy_pub_rec_pls',
           type: 'dial_grid',
           title: '推荐歌单',
-          columns: 3,
+          columns: 2,
           items: recPlaylists.slice(0, 12).map(pl => ({
             id: 'pl_' + pl.id,
             title: pl.name,
@@ -1776,8 +1882,7 @@
     if (radarPlaylists.length > 1) {
       blocks.push({
         id: 'wy_rec_radars_shelf',
-        type: 'dial_grid',
-        columns: 3,
+        type: 'horizontal_shelf',
         title: '你的专属雷达歌单',
         items: radarPlaylists.slice(0, 10).map(pl => ({
           id: 'radar_' + pl.id,
@@ -1796,7 +1901,7 @@
         id: 'wy_rec_playlists_grid',
         type: 'dial_grid',
         title: '每日推荐歌单（' + recPlaylists.length + '）',
-        columns: 3,
+        columns: 2,
         items: recPlaylists.slice(0, 12).map(pl => ({
           id: 'pl_' + pl.id,
           title: pl.name,
@@ -1812,7 +1917,7 @@
     if (newSongs.length) {
       blocks.push({
         id: 'wy_rec_newsongs_shelf',
-        type: 'media_list',
+        type: 'horizontal_shelf',
         title: '新歌速递',
         items: newSongs.slice(0, 12).map((t, i) => ({
           id: t.id,
@@ -1941,7 +2046,7 @@
         id: 'wy_mine_created',
         type: 'dial_grid',
         title: '自建歌单（' + mine.created.length + '）',
-        columns: 3,
+        columns: 2,
         items: mine.created.map(pl => ({
           id: 'pl_' + pl.id,
           title: pl.name,
@@ -1959,7 +2064,7 @@
         id: 'wy_mine_collected',
         type: 'dial_grid',
         title: '收藏歌单（' + mine.collected.length + '）',
-        columns: 3,
+        columns: 2,
         items: mine.collected.map(pl => ({
           id: 'pl_' + pl.id,
           title: pl.name,
@@ -2049,7 +2154,7 @@
               id: id + '_grid',
               type: 'dial_grid',
               title: title + '（共 ' + playlists.length + ' 个）',
-              columns: 3,
+              columns: 2,
               items: playlists.map(pl => ({
                 id: 'pl_' + pl.id,
                 title: pl.name,
@@ -2112,7 +2217,7 @@
     );
   }
 
-  function buildSquarePage(sortId, tagId, page, squareData, tagData, loadError) {
+  function buildSquarePage(sortId, tagId, page, squareData, tagData) {
     squareState = { sortId: sortId || 'hot', tagId: tagId || '', page: page || 1 };
     const hotTags = (tagData && tagData.hotTag) || DEFAULT_HOT_TAGS;
     const tagChips = [
@@ -2180,7 +2285,7 @@
         id: 'wy_square_grid',
         type: 'dial_grid',
         title: (squareState.tagId || '全部') + ' · 歌单广场（第 ' + squareState.page + ' 页）',
-        columns: 3,
+        columns: 2,
         items: list.map(pl => ({
           id: 'pl_' + pl.id,
           title: pl.name,
@@ -2220,30 +2325,12 @@
         });
       }
       blocks.push({ id: 'wy_pager', type: 'chips_bar', chips: pagerChips });
-    } else if (loadError) {
-      blocks.push({
-        id: 'wy_square_load_error',
-        type: 'empty_state',
-        title: '歌单加载失败',
-        subtitle: '接口请求未成功，可能是网络波动或平台暂时不可用。点击下方重试。'
-      });
-      blocks.push({
-        id: 'wy_square_retry',
-        type: 'chips_bar',
-        chips: [{
-          id: 'wy_square_retry_action',
-          label: '重新加载',
-          selected: false,
-          actionId: 'openSquare',
-          payload: { sortId: squareState.sortId, tagId: squareState.tagId, page: squareState.page }
-        }]
-      });
     } else {
       blocks.push({
         id: 'wy_square_empty',
         type: 'empty_state',
-        title: '这里暂时没有歌单',
-        subtitle: '当前分类没有返回歌单，可以切换分类或稍后再看。'
+        title: '歌单广场加载受限',
+        subtitle: '请检查网络后下拉刷新或切换分类重试'
       });
     }
 
@@ -2374,6 +2461,7 @@
             id: 'hero_' + info.id,
             title: info.name || '网易云歌单',
             subtitle: info.desc || metaParts.join(' · '),
+            coverUrl: info.coverUrl,
             actionId: tracks.length ? 'playPlaylistTrack' : undefined,
             payload: { playlistId: info.id, page, index: 0 },
             presentation: {
@@ -2519,7 +2607,9 @@
       if (!unikey) {
         return { toast: '获取网易云登录二维码失败，请稍后重试' };
       }
-      qrSessions[sid] = { unikey: String(unikey), createdAt: nowSec() };
+      const qrJar = {};
+      applySetCookies(qrJar, resp.setCookies);
+      qrSessions[sid] = { unikey: String(unikey), jar: qrJar, createdAt: nowSec() };
       return {
         qrAuth: {
           sessionId: sid,
@@ -2527,6 +2617,27 @@
           subtitle: '请打开网易云音乐 App 扫一扫确认授权',
           qrData: 'https://music.163.com/login?codekey=' + encodeURIComponent(String(unikey)),
           pollActionId: 'account.pollLogin'
+        }
+      };
+    }
+    if (m === 'phone_sms') {
+      smsSessions[sid] = { jar: { os: 'pc' }, createdAt: nowSec() };
+      return {
+        formAuth: {
+          sessionId: sid,
+          title: '网易云手机号短信登录',
+          subtitle: '输入手机号并点击「发送验证码」，收到短信后填写登录',
+          helperText: '如触发网易云风控拦截（-460/-462），请切换使用「扫码登录」或「网页登录」。',
+          submitActionId: 'submitWySmsLogin',
+          submitLabel: '确认登录',
+          extraActions: [
+            { id: 'send_wy_sms', label: '发送验证码', actionId: 'sendWySmsCode', isPrimary: false }
+          ],
+          fields: [
+            { key: 'countryCode', label: '国家区号', placeholder: '86', defaultValue: '86', keyboardType: 'number' },
+            { key: 'phone', label: '手机号', placeholder: '请输入手机号', keyboardType: 'phone' },
+            { key: 'captcha', label: '短信验证码', placeholder: '请输入收到的短信验证码', keyboardType: 'number' }
+          ]
         }
       };
     }
@@ -2590,8 +2701,9 @@
       const resp = await weapiRequest(
         'https://music.163.com/weapi/login/qrcode/client/login',
         { key: unikey, type: 3 },
-        { cookie: '' }
+        { cookie: session && session.jar ? serializeCookieMap(session.jar) : '' }
       );
+      if (session && session.jar) applySetCookies(session.jar, resp.setCookies);
       const body = resp.body || {};
       const code = Number(body.code || 0);
       if (code === 800) {
@@ -2658,6 +2770,9 @@
           lastVerifiedAt: verdict.lastVerifiedAt || cred.lastVerifiedAt,
           failReason: verdict.failReason
         });
+        if (verdict.status === 'healthy') {
+          await enrichWyVipAndStats(nextCred);
+        }
         const cas = await host.storage.secretCas(ACCOUNT_SECRET_KEY, revision, JSON.stringify(nextCred));
         if (!cas || !cas.ok) {
           return { outcome: 'stale', message: '账号凭证已变更，已忽略旧检查结果' };
@@ -2687,7 +2802,52 @@
       }
     },
 
+    async renew() {
+      const { cred, revision } = await loadAccountWithRev();
+      if (!cred || !cred.musicU) {
+        return { outcome: 'unavailable', message: '尚未登录网易云音乐账号', summary: buildSummary(null, '') };
+      }
+      const ts = nowSec();
+      try {
+        const resp = await eapiAuthedRequest('/login/token/refresh', {}, cred);
+        const body = resp.body || {};
+        const code = Number(body.code || 0);
+        if (code === 301 || code === 302) {
+          const expiredCred = Object.assign({}, cred, { status: 'expired', failReason: '登录态已失效，请重新登录' });
+          const cas = await host.storage.secretCas(ACCOUNT_SECRET_KEY, revision, JSON.stringify(expiredCred));
+          return { outcome: 'needsLogin', message: '网易云登录态已失效，请重新登录', summary: buildSummary(expiredCred, (cas && cas.revision) || revision) };
+        }
+        if (code !== 200) {
+          return { outcome: 'failed', message: String(body.message || body.msg || '刷新失败（code=' + code + '）'), summary: buildSummary(cred, revision) };
+        }
+        const mergedMap = parseCookieString(cred.cookie);
+        applySetCookies(mergedMap, resp.setCookies);
+        const nextCred = Object.assign({}, cred, {
+          cookie: serializeCookieMap(mergedMap),
+          musicU: mergedMap.MUSIC_U || cred.musicU,
+          csrf: mergedMap.__csrf || cred.csrf,
+          status: 'healthy',
+          lastRenewedAt: ts,
+          lastVerifiedAt: ts,
+          failReason: ''
+        });
+        await enrichWyVipAndStats(nextCred);
+        const cas = await host.storage.secretCas(ACCOUNT_SECRET_KEY, revision, JSON.stringify(nextCred));
+        if (!cas || !cas.ok) return { outcome: 'stale', message: '账号凭证已变更，已忽略旧刷新结果' };
+        if (nextCred.cookie !== cred.cookie) {
+          try { await host.storage.secretSet(LEGACY_COOKIE_KEY, nextCred.cookie); } catch (_) {}
+        }
+        return { outcome: 'renewed', message: '网易云登录令牌刷新成功', retryAfterSec: 24 * 3600, summary: buildSummary(nextCred, cas.revision) };
+      } catch (e) {
+        return { outcome: 'failed', message: '刷新异常：' + String(e), summary: buildSummary(cred, revision) };
+      }
+    },
+
     async logout() {
+      const { cred } = await loadAccountWithRev();
+      if (cred && cred.musicU) {
+        try { await eapiAuthedRequest('/logout', {}, cred); } catch (_) {}
+      }
       await host.storage.secretDelete(ACCOUNT_SECRET_KEY);
       try { await host.storage.secretDelete(LEGACY_COOKIE_KEY); } catch (_) {}
       clearPersonalCaches();
@@ -2695,8 +2855,375 @@
     }
   };
 
+  // ---------------------------------------------------------------------------
+  // NCBL Play-History Scrobble Reporting (ChaCha20 + RSA + Zstd Raw Frame)
+  // ---------------------------------------------------------------------------
+  function ncblLe16(v) { return new Uint8Array([v & 255, (v >>> 8) & 255]); }
+  function ncblLe32(v) { return new Uint8Array([v & 255, (v >>> 8) & 255, (v >>> 16) & 255, (v >>> 24) & 255]); }
+  function ncblRead32(b, o) { return (b[o] | (b[o + 1] << 8) | (b[o + 2] << 16) | (b[o + 3] << 24)) >>> 0; }
+  function ncblConcat(parts) {
+    let total = 0;
+    for (const p of parts) total += p.length;
+    const out = new Uint8Array(total);
+    let off = 0;
+    for (const p of parts) { out.set(p, off); off += p.length; }
+    return out;
+  }
+  function ncblSortedJson(obj) {
+    const keys = Object.keys(obj).sort();
+    const out = {};
+    for (const k of keys) out[k] = obj[k];
+    return JSON.stringify(out);
+  }
+  function ncblChaCha20(data, key, nonce, counter) {
+    const out = new Uint8Array(data.length);
+    const state = new Uint32Array(16);
+    const work = new Uint32Array(16);
+    const rot = (v, n) => ((v << n) | (v >>> (32 - n))) >>> 0;
+    function q(s, a, b, c, d) {
+      s[a] = s[a] + s[b]; s[d] = rot(s[d] ^ s[a], 16);
+      s[c] = s[c] + s[d]; s[b] = rot(s[b] ^ s[c], 12);
+      s[a] = s[a] + s[b]; s[d] = rot(s[d] ^ s[a], 8);
+      s[c] = s[c] + s[d]; s[b] = rot(s[b] ^ s[c], 7);
+    }
+    for (let offset = 0; offset < data.length; offset += 64) {
+      state[0] = 0x61707865; state[1] = 0x3320646e; state[2] = 0x79622d32; state[3] = 0x6b206574;
+      for (let i = 0; i < 8; i++) state[4 + i] = ncblRead32(key, i * 4);
+      state[12] = (counter + offset / 64) >>> 0;
+      state[13] = ncblRead32(nonce, 0); state[14] = ncblRead32(nonce, 4); state[15] = ncblRead32(nonce, 8);
+      work.set(state);
+      for (let r = 0; r < 10; r++) {
+        q(work, 0, 4, 8, 12); q(work, 1, 5, 9, 13); q(work, 2, 6, 10, 14); q(work, 3, 7, 11, 15);
+        q(work, 0, 5, 10, 15); q(work, 1, 6, 11, 12); q(work, 2, 7, 8, 13); q(work, 3, 4, 9, 14);
+      }
+      const end = Math.min(64, data.length - offset);
+      for (let i = 0; i < end; i++) {
+        const w = (work[i >> 2] + state[i >> 2]) >>> 0;
+        out[offset + i] = data[offset + i] ^ ((w >>> ((i & 3) * 8)) & 255);
+      }
+    }
+    return out;
+  }
+  const NCBL_MOD = BigInt('0xfd90bd466ff9bc8a3fec2fbcf263b90d5c564879fa5d7aab89b31c1d5cb4139d');
+  function ncblRsaWrap(keyBytes) {
+    let base = BigInt('0x' + host.utils.buffer.bufToString(keyBytes, 'hex')) % NCBL_MOD;
+    let exp = 65537n;
+    let res = 1n;
+    while (exp > 0n) {
+      if (exp & 1n) res = (res * base) % NCBL_MOD;
+      base = (base * base) % NCBL_MOD;
+      exp >>= 1n;
+    }
+    return host.utils.buffer.from(res.toString(16).padStart(64, '0'), 'hex');
+  }
+  function ncblZstdRaw(data) {
+    const parts = [new Uint8Array([0x28, 0xb5, 0x2f, 0xfd, 0xa0]), ncblLe32(data.length)];
+    let offset = 0;
+    do {
+      const count = Math.min(128 * 1024, data.length - offset);
+      const last = offset + count === data.length;
+      const blk = (count << 3) | (last ? 1 : 0);
+      parts.push(new Uint8Array([blk & 255, (blk >>> 8) & 255, (blk >>> 16) & 255]));
+      parts.push(data.subarray(offset, offset + count));
+      offset += count;
+      if (last) break;
+    } while (offset < data.length);
+    return ncblConcat(parts);
+  }
+  async function uploadWyScrobble(cred, track, submission) {
+    const songId = String((track && track.pluginExtra && track.pluginExtra.songmid) || (track && track.id) || '').replace(/^wy:/, '');
+    if (!/^\d+$/.test(songId)) return false;
+    const cookies = parseCookieString(cred.cookie || '');
+    if (!cookies.MUSIC_U) return false;
+    const now = Date.now();
+    const device = getOrCreateDeviceId();
+    const durationSec = Math.max(0, Math.round(Number(track.durationMs || 0) / 1000));
+    const metadata = {
+      'JSESSIONID-WYYY': cookies['JSESSIONID-WYYY'] || '',
+      MUSIC_U: cookies.MUSIC_U,
+      __csrf: cookies.__csrf || '',
+      NMTID: cookies.NMTID || '',
+      WEVNSM: '1.0.0',
+      WNMCID: cookies.WNMCID || (device.slice(0, 6).toLowerCase() + '.' + now + '.01.0'),
+      _iuqxldmzr_: '33',
+      _ntes_nnid: cookies._ntes_nnid || ',',
+      _ntes_nuid: cookies._ntes_nuid || '',
+      appver: '3.1.25.205293',
+      channel: 'netease',
+      clientSign: cookies.clientSign || '',
+      deviceId: device,
+      mode: '',
+      ntes_kaola_ad: '1',
+      os: 'pc',
+      osver: 'Microsoft-Windows-10-Professional-build-19045-64bit'
+    };
+    const event = submission ? '_pld' : '_plv';
+    const fields = {
+      mode: 'circulation', download: 0, alg: '', status: 'front', id: songId, type: 'song', is_listentogether: 0,
+      source: 'list', is_heart: 0, resource_ratio: '', resource_time: durationSec, musiceffect_id: '',
+      app_mode: submission ? 1 : 2, vipType: cookies.vipType || '', fee: 0, file: 4, rightSource: 0,
+      sourceId: '', sourcetype: 'track', libra_abt: '', channel: 'netease', curStartChannel: ''
+    };
+    if (submission) {
+      fields.time = durationSec;
+      fields.realtime = durationSec;
+      fields.end = 'playend';
+    }
+    const metaBytes = host.utils.buffer.from(ncblSortedJson(metadata), 'utf8');
+    const recBytes = host.utils.buffer.from(Math.floor(now / 1000) + '\u0001' + event + '\u0001' + ncblSortedJson(fields), 'utf8');
+    const key = host.utils.crypto.randomBytes(32);
+    if (key[0] >= 0xa3) key[0] = 0xa2;
+    const identifier = host.utils.crypto.randomBytes(16);
+    identifier[6] = (identifier[6] & 0x0f) | 0x40;
+    identifier[8] = (identifier[8] & 0x3f) | 0x80;
+    const base = ncblRead32(host.utils.crypto.randomBytes(4), 0) & 0xffff;
+    const wrapped = ncblRsaWrap(key);
+    const counter = ncblRead32(identifier, 12) >>> 2;
+    const nonce = identifier.subarray(0, 12);
+    const encMeta = ncblChaCha20(metaBytes, wrapped, nonce, counter);
+    const comp = ncblZstdRaw(recBytes);
+    const frames = [];
+    let count = 0;
+    for (let off = 0; off < comp.length; off += 0x8000) {
+      const cipher = ncblChaCha20(comp.subarray(off, Math.min(off + 0x8000, comp.length)), key, nonce, counter);
+      frames.push(ncblLe16(cipher.length), ncblLe32(base + count), cipher);
+      count++;
+    }
+    const frameBytes = ncblConcat(frames);
+    const packet = ncblConcat([
+      host.utils.buffer.from('NCBL', 'utf8'), ncblLe32(3), ncblLe16(74 + metaBytes.length), identifier, wrapped,
+      ncblLe32(base), ncblLe32(base + count - 1), ncblLe32(frameBytes.length), ncblLe16(0x4343), ncblLe16(encMeta.length),
+      encMeta, frameBytes
+    ]);
+    const filename = 'op_' + (10000 + Math.floor(Math.random() * 90000)) + '_0_' + (1 + Math.floor(Math.random() * 4294967294));
+    const boundary = host.utils.buffer.bufToString(host.utils.crypto.randomBytes(16), 'hex');
+    const multipart = ncblConcat([
+      host.utils.buffer.from('--' + boundary + '\r\nContent-Disposition: form-data; name="file"; filename="' + filename + '"\r\nContent-Type: multipart/form-data\r\n\r\n', 'utf8'),
+      packet,
+      host.utils.buffer.from('\r\n--' + boundary + '--\r\n', 'utf8')
+    ]);
+    const headerCookies = Object.assign({}, metadata, { __remember_me: 'true' });
+    const reqOpts = {
+      method: 'POST',
+      timeoutMs: 12000,
+      headers: {
+        'User-Agent': LOG_UA,
+        'Content-Type': 'multipart/form-data; boundary=' + boundary,
+        Referer: 'https://music.163.com/di',
+        Cookie: Object.keys(headerCookies).sort().map(k => k + '=' + headerCookies[k]).join('; ')
+      },
+      bodyBase64: host.utils.buffer.bufToString(multipart, 'base64')
+    };
+    try {
+      await host.net.request(Object.assign({ url: 'https://clientlog3.music.163.com/api/clientlog/encrypt/upload?multiupload=true' }, reqOpts));
+    } catch (_) {
+      await host.net.request(Object.assign({ url: 'https://music.163.com/api/clientlog/encrypt/upload?multiupload=true' }, reqOpts));
+    }
+    return true;
+  }
+
+  const WY_WEBLOG_URL = 'https://clientlog.music.163.com/eapi/feedback/weblog';
+  const WY_WEBLOG_API_PATH = '/api/feedback/weblog';
+  const WY_WEBLOG_MAC_UA = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36';
+  let lastWyScrobbleAuthCheckAt = 0;
+
+  async function markWyCredExpired(cred, reason) {
+    try {
+      const next = Object.assign({}, cred, {
+        status: 'expired',
+        failReason: reason || '网易云 Cookie 已失效，请重新登录',
+        lastCheckedAt: nowSec()
+      });
+      await saveAccountCredential(next);
+    } catch (_) {}
+  }
+
+  async function verifyWyCookieFreshIfNeeded(cred) {
+    if (!cred || !cred.musicU) return { ok: false, expired: false };
+    if (cred.status === 'expired') {
+      return { ok: false, expired: true, message: '网易云音乐 Cookie 已失效，播放记录无法回传，请重新登录' };
+    }
+    const now = Date.now();
+    const lastVerifiedMs = Number(cred.lastVerifiedAt || 0) * 1000;
+    const stale = now - lastWyScrobbleAuthCheckAt > 30 * 60 * 1000 &&
+      (lastVerifiedMs === 0 || now - lastVerifiedMs > 30 * 60 * 1000);
+    if (!stale) return { ok: true, expired: false };
+    lastWyScrobbleAuthCheckAt = now;
+    try {
+      const resp = await weapiRequest(
+        'https://music.163.com/weapi/nuser/account/get',
+        { csrf_token: cred.csrf || '' },
+        { cookie: cred.cookie }
+      );
+      const verdict = evaluateHealthResponse(resp.body, nowSec());
+      if (verdict.outcome === 'needsLogin') {
+        await markWyCredExpired(cred, verdict.failReason);
+        return { ok: false, expired: true, message: '网易云音乐 Cookie 已失效，播放记录无法回传，请重新登录' };
+      }
+      if (verdict.status === 'healthy') {
+        try {
+          await saveAccountCredential(Object.assign({}, cred, {
+            status: 'healthy',
+            lastVerifiedAt: nowSec(),
+            lastCheckedAt: nowSec(),
+            failReason: null
+          }));
+        } catch (_) {}
+      }
+    } catch (_) {
+      // Transient network error: do not falsely mark cookie expired.
+    }
+    return { ok: true, expired: false };
+  }
+
+  async function sendWyWeblog(cred, action, fields) {
+    const cookies = parseCookieString(cred.cookie || '');
+    const musicU = cookies.MUSIC_U || cred.musicU || '';
+    if (!musicU) return { ok: false, expired: false };
+    const deviceId = cookies.deviceId || getOrCreateDeviceId();
+    const header = {
+      osver: '10.15.7',
+      deviceId: deviceId,
+      os: 'osx',
+      appver: '3.1.10.5100',
+      versioncode: '140',
+      mobilename: '',
+      buildver: String(Math.floor(Date.now() / 1000)),
+      resolution: '1920x1080',
+      __csrf: cookies.__csrf || cred.csrf || '',
+      channel: 'netease',
+      requestId: String(Date.now()) + String(1000 + Math.floor(Math.random() * 9000)),
+      MUSIC_U: musicU
+    };
+    if (cookies.MUSIC_A) header.MUSIC_A = cookies.MUSIC_A;
+    const payload = {
+      logs: JSON.stringify([{ action: action, json: fields }]),
+      e_r: false,
+      header: header
+    };
+    const headerCookie = Object.keys(header)
+      .map(k => encodeURIComponent(k) + '=' + encodeURIComponent(String(header[k])))
+      .join('; ');
+    const resp = await host.net.request({
+      url: WY_WEBLOG_URL,
+      method: 'POST',
+      timeoutMs: 12000,
+      headers: {
+        'User-Agent': WY_WEBLOG_MAC_UA,
+        Referer: 'https://music.163.com/',
+        Cookie: headerCookie
+      },
+      form: eapiParams(WY_WEBLOG_API_PATH, payload)
+    });
+    const body = resp && resp.body && typeof resp.body === 'object' ? resp.body : {};
+    const code = Number(body.code || resp.statusCode || 0);
+    if (code === 301 || resp.statusCode === 401) {
+      await markWyCredExpired(cred, '网易云播放上报返回未登录（301）');
+      return { ok: false, expired: true, message: '网易云音乐 Cookie 已失效，播放记录无法回传，请重新登录' };
+    }
+    return { ok: resp.statusCode >= 200 && resp.statusCode < 400 && (code === 0 || code === 200), expired: false };
+  }
+
   globalThis.sollinPlugin = {
     account: accountApi,
+
+    async onScrobble(args) {
+      const { cred } = await loadAccountWithRev();
+      if (!cred || !cred.musicU || !args || !args.track) return null;
+      const track = args.track;
+      const songId = String((track.pluginExtra && track.pluginExtra.songmid) || track.id || '').replace(/^wy:/, '');
+      if (!/^\d+$/.test(songId)) return null;
+
+      const event = args.event ? String(args.event).toLowerCase() : '';
+      if (event === 'progress') {
+        return { ok: true, skipped: true };
+      }
+
+      const authCheck = await verifyWyCookieFreshIfNeeded(cred);
+      if (authCheck.expired) {
+        return { ok: false, cookieExpired: true, message: authCheck.message };
+      }
+
+      const reason = String(args.reason || '').toLowerCase();
+      const durationMs = Math.max(0, Number(args.durationMs || track.durationMs || 0));
+      const playedMs = Math.max(0, Number(args.playedMs || 0));
+
+      try {
+        if (event === 'start') {
+          const res = await sendWyWeblog(cred, 'startplay', {
+            id: songId,
+            type: 'song',
+            mainsite: '1',
+            mainsiteWeb: '1',
+            content: 'id='
+          });
+          if (res.expired) return { ok: false, cookieExpired: true, message: res.message };
+          return { ok: res.ok };
+        }
+
+        if (event === 'end') {
+          const substantial = reason === 'finished' || (durationMs > 0 && playedMs >= Math.floor(durationMs * 4 / 5));
+          if (!substantial) {
+            return { ok: true, skipped: true };
+          }
+          const playedSec = Math.max(1, Math.floor((playedMs || durationMs) / 1000));
+          const res = await sendWyWeblog(cred, 'play', {
+            download: 0,
+            end: reason === 'finished' ? 'playend' : 'interrupt',
+            id: songId,
+            sourceId: '',
+            time: playedSec,
+            type: 'song',
+            wifi: 0,
+            source: 'list',
+            mainsite: '1',
+            mainsiteWeb: '1',
+            content: 'id='
+          });
+          if (res.expired) return { ok: false, cookieExpired: true, message: res.message };
+          if (!res.ok) {
+            const fallbackOk = await uploadWyScrobble(cred, track, true).catch(() => false);
+            return { ok: fallbackOk };
+          }
+          return { ok: true };
+        }
+
+        // Legacy call without explicit `event`: send weblog + fallback to NCBL.
+        const isSub = Boolean(args.submission);
+        const res = isSub
+          ? await sendWyWeblog(cred, 'play', {
+              download: 0,
+              end: 'playend',
+              id: songId,
+              sourceId: '',
+              time: Math.max(1, Math.floor((playedMs || durationMs || 1000) / 1000)),
+              type: 'song',
+              wifi: 0,
+              source: 'list',
+              mainsite: '1',
+              mainsiteWeb: '1',
+              content: 'id='
+            })
+          : await sendWyWeblog(cred, 'startplay', {
+              id: songId,
+              type: 'song',
+              mainsite: '1',
+              mainsiteWeb: '1',
+              content: 'id='
+            });
+        if (res.expired) return { ok: false, cookieExpired: true, message: res.message };
+        if (res.ok) return { ok: true };
+        const ok = await uploadWyScrobble(cred, track, isSub);
+        return { ok };
+      } catch (_) {
+        try {
+          const ok = await uploadWyScrobble(cred, track, event === 'end' || Boolean(args.submission));
+          return { ok };
+        } catch (__) {
+          return { ok: false };
+        }
+      }
+    },
 
     async onSettingsChanged(values) {
       if (!values || !Object.prototype.hasOwnProperty.call(values, LEGACY_COOKIE_KEY)) return;
@@ -2710,29 +3237,116 @@
     },
 
     async onToggleFavorite(args) {
-      const { cred } = await loadAccountWithRev();
-      if (!cred) return null;
-      const track = args && args.track;
-      const songmid =
-        (track && track.pluginExtra && track.pluginExtra.songmid) ||
-        String((track && track.id) || '').replace(/^wy:/, '');
-      if (!songmid) return null;
-      const body = await weapiPost(
-        'https://music.163.com/weapi/song/like',
-        {
-          alg: 'itembased',
-          trackId: songmid,
-          like: Boolean(args && args.isFavorite),
-          time: 3,
-          csrf_token: cred.csrf || ''
-        },
-        { cookie: cred.cookie }
-      );
-      if (body && body.code === 200) {
-        clearPersonalCaches();
-        return { ok: true };
+      const { cred: rawCred } = await loadAccountWithRev();
+      if (!rawCred || !rawCred.musicU) return null;
+      if (rawCred.status === 'expired') {
+        return { ok: false, cookieExpired: true, message: '网易云音乐 Cookie 已失效，无法同步收藏，请重新登录' };
       }
-      return { ok: false };
+      const track = args && args.track;
+      const songmid = String(
+        (track && track.pluginExtra && track.pluginExtra.songmid) ||
+        String((track && track.id) || '').replace(/^wy:/, '')
+      ).trim();
+      if (!/^\d+$/.test(songmid)) return { ok: false, message: '缺少网易云歌曲 ID' };
+
+      const isFav = Boolean(args && args.isFavorite);
+      const cred = (await ensureAccountProfile(rawCred).catch(() => null)) || rawCred;
+      const uid = Number(cred.uid || 0) || 0;
+      const cookies = parseCookieString(cred.cookie || '');
+      const musicU = cookies.MUSIC_U || cred.musicU || '';
+      const now = Date.now();
+      const iosHeader = {
+        osver: '16.2',
+        deviceId: cookies.deviceId || getOrCreateDeviceId(),
+        os: 'iphone',
+        appver: '9.0.90',
+        versioncode: '140',
+        mobilename: '',
+        buildver: String(Math.floor(now / 1000)),
+        resolution: '1920x1080',
+        __csrf: cookies.__csrf || cred.csrf || '',
+        channel: 'distribution',
+        requestId: String(now),
+        MUSIC_U: musicU
+      };
+      if (cookies.MUSIC_A) iosHeader.MUSIC_A = cookies.MUSIC_A;
+      if (cookies.NMTID) iosHeader.NMTID = cookies.NMTID;
+      if (cookies.__remember_me) iosHeader.__remember_me = cookies.__remember_me;
+
+      const SONG_LIKE_IOS_UA = 'NeteaseMusic 9.0.90/5038 (iPhone; iOS 16.2; zh_CN)';
+
+      async function sendIosEapi(path, payloadObj) {
+        const bodyPayload = Object.assign({}, payloadObj, { e_r: false, header: iosHeader });
+        return host.net.request({
+          url: 'https://interface.music.163.com/eapi' + path,
+          method: 'POST',
+          timeoutMs: 12000,
+          headers: {
+            'User-Agent': SONG_LIKE_IOS_UA,
+            Referer: 'https://music.163.com/',
+            Cookie: cred.cookie || ('MUSIC_U=' + musicU + '; __remember_me=true')
+          },
+          form: eapiParams('/api' + path, bodyPayload)
+        });
+      }
+
+      try {
+        // Primary: mobile EAPI /eapi/song/like (avoids Web /weapi/song/like risk control "环境异常").
+        const resp = await sendIosEapi('/song/like', {
+          trackId: songmid,
+          userid: uid,
+          like: isFav
+        });
+        const body = (resp && resp.body && typeof resp.body === 'object') ? resp.body : {};
+        const code = Number(body.code || resp.statusCode || 0);
+        if (code === 301 || resp.statusCode === 301 || resp.statusCode === 401) {
+          await markWyCredExpired(cred, '网易云收藏同步返回未登录（301）');
+          return { ok: false, cookieExpired: true, message: '网易云音乐 Cookie 已失效，无法同步收藏，请重新登录' };
+        }
+        if (code === 200) {
+          clearPersonalCaches();
+          return { ok: true };
+        }
+
+        const primaryMsg = String(body.message || body.msg || ('网易云收藏接口返回 code=' + code));
+        const isRiskOrReject =
+          code === 405 ||
+          code === -462 ||
+          code === 400 ||
+          code === 403 ||
+          /环境异常|风控|频繁|操作异常|风险/.test(primaryMsg);
+
+        // Fallback: manipulate the user's liked playlist directly via EAPI /eapi/playlist/manipulate/tracks.
+        if (isRiskOrReject && uid > 0) {
+          try {
+            const mine = await fetchMineData(false);
+            const likedPid = mine && mine.liked && mine.liked.id;
+            if (likedPid) {
+              const fbResp = await sendIosEapi('/playlist/manipulate/tracks', {
+                op: isFav ? 'add' : 'del',
+                pid: String(likedPid),
+                trackIds: '[' + songmid + ']',
+                imme: 'true'
+              });
+              const fbBody = (fbResp && fbResp.body && typeof fbResp.body === 'object') ? fbResp.body : {};
+              const fbCode = Number(fbBody.code || fbResp.statusCode || 0);
+              if (fbCode === 301 || fbResp.statusCode === 301 || fbResp.statusCode === 401) {
+                await markWyCredExpired(cred, '网易云收藏同步返回未登录（301）');
+                return { ok: false, cookieExpired: true, message: '网易云音乐 Cookie 已失效，无法同步收藏，请重新登录' };
+              }
+              if (fbCode === 200 || (isFav && fbCode === 502)) {
+                clearPersonalCaches();
+                return { ok: true };
+              }
+              return { ok: false, message: String(fbBody.message || fbBody.msg || primaryMsg) };
+            }
+          } catch (_) {}
+        }
+
+        return { ok: false, message: primaryMsg };
+      } catch (e) {
+        return { ok: false, message: '网易云收藏同步失败：' + String((e && e.message) || e) };
+      }
     },
 
     async search(args) {
@@ -2749,7 +3363,7 @@
           id: String(item.id || ''),
           sourceId: 'wy',
           name: String(item.name || '未知歌手'),
-          coverUrl: normalizeCover(item.picUrl || item.img1v1Url, 500),
+          coverUrl: normalizeCover(item.picUrl || item.img1v1Url, 400),
           alias: Array.isArray(item.alias) ? item.alias.map(String) : [],
           songCount: Number(item.musicSize || 0) || null,
           albumCount: Number(item.albumSize || 0) || null,
@@ -2757,7 +3371,7 @@
           actionPayload: {
             artistId: String(item.id || ''),
             name: String(item.name || ''),
-            coverUrl: normalizeCover(item.picUrl || item.img1v1Url, 500)
+            coverUrl: normalizeCover(item.picUrl || item.img1v1Url, 400)
           }
         })).filter(a => a.id);
         const total = Number(result.artistCount || 0) || null;
@@ -2774,14 +3388,14 @@
           name: String(item.name || '未知专辑'),
           artist: (item.artist && item.artist.name) || (Array.isArray(item.artists) ? item.artists.map(a => a.name).join('、') : ''),
           artistId: item.artist && item.artist.id ? String(item.artist.id) : null,
-          coverUrl: normalizeCover(item.picUrl, 500),
+          coverUrl: normalizeCover(item.picUrl, 400),
           songCount: Number(item.size || 0) || null,
           publishTime: item.publishTime || null,
           actionId: 'openAlbum',
           actionPayload: {
             albumId: String(item.id || ''),
             name: String(item.name || ''),
-            coverUrl: normalizeCover(item.picUrl, 500)
+            coverUrl: normalizeCover(item.picUrl, 400)
           }
         })).filter(a => a.id);
         const total = Number(result.albumCount || 0) || null;
@@ -2797,7 +3411,7 @@
           sourceId: 'wy',
           name: String(item.name || '未知歌单'),
           author: (item.creator && item.creator.nickname) || '',
-          coverUrl: normalizeCover(item.coverImgUrl, 500),
+          coverUrl: normalizeCover(item.coverImgUrl, 400),
           playCount: item.playCount ? formatPlayCount(item.playCount) : null,
           trackCount: Number(item.trackCount || 0) || null,
           description: item.description ? String(item.description) : null,
@@ -2805,7 +3419,7 @@
           actionPayload: {
             playlistId: String(item.id || ''),
             name: String(item.name || ''),
-            coverUrl: normalizeCover(item.coverImgUrl, 500)
+            coverUrl: normalizeCover(item.coverImgUrl, 400)
           }
         })).filter(p => p.id);
         const total = Number(result.playlistCount || 0) || null;
@@ -2846,7 +3460,7 @@
 
       try {
         const body = await eapiPost(
-          'https://interface.music.163.com/eapi/batch',
+          'http://interface.music.163.com/eapi/batch',
           '/api/search/song/list/page',
           {
             keyword: q,
@@ -2936,60 +3550,66 @@
     async getHomeSections() {
       const sections = [];
       const { cred } = await loadAccountWithRev();
-      const loggedIn = Boolean(cred && cred.musicU);
-
-      // 顶部品牌位：模仿网易云「发现」页头图，点击进官方歌单广场。
-      sections.push({
-        id: 'wy.brand',
-        type: 'hero_banner',
-        items: [
-          {
-            id: 'wy_brand_item',
-            title: '网易云音乐 · 发现好音乐',
-            subtitle: loggedIn ? '私人 FM · 每日推荐 · 专属歌单' : '歌单广场与热歌榜免登录可逛',
-            actionId: 'openSquare',
-            payload: { sortId: 1, tagId: '', page: 1 },
-            presentation: { badges: [{ text: '网易云音乐' }] }
-          }
-        ]
-      });
-
-      // 官方首页金刚区：常用入口一行直达，actionId 全部沿用现有能力。
-      sections.push({
-        id: 'wy.quick',
-        type: 'chips_bar',
-        chips: [
-          { id: 'wy_q_daily', label: '每日推荐', selected: false, actionId: 'openDailySongs', payload: {} },
-          { id: 'wy_q_fm', label: '私人FM', selected: false, actionId: 'startPersonalFm', payload: {} },
-          { id: 'wy_q_square', label: '歌单广场', selected: false, actionId: 'openSquare', payload: { sortId: 1, tagId: '', page: 1 } },
-          { id: 'wy_q_board', label: '排行榜', selected: false, actionId: 'selectBoard', payload: { boardId: '3778678' } }
-        ]
-      });
-
-      if (loggedIn) {
-        const [dailySongs, recPlaylists] = await Promise.all([
+      if (cred && cred.musicU) {
+        const [dailySongs, recPlaylists, radarPlaylists] = await Promise.all([
           fetchDailyRecommendTracks(false).catch(() => []),
-          fetchRecommendPlaylists(false).catch(() => [])
+          fetchRecommendPlaylists(false).catch(() => []),
+          fetchRadarPlaylists(false).catch(() => [])
         ]);
+        const privateRadar = radarPlaylists.find(p => p.name && p.name.indexOf('私人雷达') !== -1) || radarPlaylists[0] || null;
+        sections.push({
+          id: 'wy.radios',
+          type: 'grouped_cards',
+          title: '网易云 · 随心电台与私人雷达',
+          items: [
+            {
+              id: 'wy_home_fm',
+              title: '网易云 · 私人 FM',
+              subtitle: '点击即放，放完自动加载下一批',
+              coverUrl: (dailySongs[0] && dailySongs[0].coverUrl) || cred.avatarUrl || null,
+              actionId: 'startPersonalFm',
+              payload: {},
+              presentation: { badges: [{ text: '点击即放' }], trailingValue: 'play' }
+            },
+            {
+              id: 'wy_home_heartbeat',
+              title: '网易云 · 心动模式',
+              subtitle: '基于我喜欢的音乐无限智能续播',
+              coverUrl: (dailySongs[1] && dailySongs[1].coverUrl) || (dailySongs[0] && dailySongs[0].coverUrl) || null,
+              actionId: 'startHeartbeatMode',
+              payload: {},
+              presentation: { badges: [{ text: '点击即放' }], trailingValue: 'play' }
+            },
+            {
+              id: 'wy_home_radar',
+              title: '网易云 · 私人雷达',
+              subtitle: '为你实时更新的专属雷达歌单',
+              coverUrl: (privateRadar && privateRadar.coverUrl) || (dailySongs[2] && dailySongs[2].coverUrl) || null,
+              actionId: 'openPrivateRadar',
+              payload: { origin: 'recommend' },
+              presentation: { badges: [{ text: '私人雷达' }] }
+            }
+          ]
+        });
         if (dailySongs.length) {
           sections.push({
             id: 'wy.daily',
-            type: 'media_list',
-            title: '每日推荐 · 为你精选',
-            items: dailySongs.slice(0, 10).map((t, i) => ({
+            type: 'horizontal_shelf',
+            title: '网易云 · 每日推荐',
+            items: dailySongs.slice(0, 12).map((t, i) => ({
               id: t.id,
               title: t.title,
               subtitle: t.artist,
               coverUrl: t.coverUrl,
               actionId: 'playDailyTrack',
               payload: { index: i },
-              presentation: { badges: [{ text: '每日推荐' }] }
+              presentation: { badges: [{ text: 'WY 日推' }] }
             }))
           });
         }
         const mergedPlaylists = [];
         const seenPl = new Set();
-        for (const pl of recPlaylists) {
+        for (const pl of radarPlaylists.concat(recPlaylists)) {
           if (!pl || !pl.id || seenPl.has(pl.id)) continue;
           seenPl.add(pl.id);
           mergedPlaylists.push(pl);
@@ -2997,17 +3617,16 @@
         if (mergedPlaylists.length) {
           sections.push({
             id: 'wy.recommend_playlists',
-            type: 'dial_grid',
-            columns: 3,
-            title: '推荐歌单 · 每日更新',
-            items: mergedPlaylists.slice(0, 10).map(pl => ({
+            type: 'horizontal_shelf',
+            title: '网易云 · 每日推荐歌单',
+            items: mergedPlaylists.slice(0, 12).map(pl => ({
               id: 'pl_' + pl.id,
               title: pl.name,
               subtitle: pl.playCount ? '▶ ' + pl.playCount : pl.author,
               coverUrl: pl.coverUrl,
               actionId: 'openPlaylist',
               payload: { playlistId: pl.id, name: pl.name, coverUrl: pl.coverUrl, origin: 'recommend' },
-              presentation: { badges: [{ text: pl.name.indexOf('雷达') !== -1 ? '私人雷达' : '推荐歌单' }] }
+              presentation: { badges: [{ text: pl.name.indexOf('雷达') !== -1 ? 'WY 雷达' : 'WY 推荐' }] }
             }))
           });
         }
@@ -3019,9 +3638,8 @@
         if (sq.list && sq.list.length) {
           sections.push({
             id: 'wy.songlist',
-            type: 'dial_grid',
-            columns: 3,
-            title: '歌单广场 · 热门歌单',
+            type: 'horizontal_shelf',
+            title: '网易云 · 歌单精选',
             items: sq.list.slice(0, 10).map(pl => ({
               id: 'pl_' + pl.id,
               title: pl.name,
@@ -3029,7 +3647,7 @@
               coverUrl: pl.coverUrl,
               actionId: 'openPlaylist',
               payload: { playlistId: pl.id, name: pl.name, coverUrl: pl.coverUrl, origin: 'square' },
-              presentation: { badges: [{ text: '歌单广场' }] }
+              presentation: { badges: [{ text: 'WY 歌单' }] }
             }))
           });
         }
@@ -3040,8 +3658,8 @@
         if (tracks.length) {
           sections.push({
             id: 'wy.toplist',
-            type: 'media_list',
-            title: '官方排行榜 · 热歌榜',
+            type: 'horizontal_shelf',
+            title: '网易云 · 热歌速递',
             items: tracks.slice(0, 10).map((t, i) => ({
               id: t.id,
               title: t.title,
@@ -3049,7 +3667,7 @@
               coverUrl: t.coverUrl,
               actionId: 'playBoardTrack',
               payload: { boardId: '3778678', page: 1, index: i },
-              presentation: { badges: [{ text: '热歌榜 TOP ' + (i + 1) }] }
+              presentation: { badges: [{ text: 'WY' }] }
             }))
           });
         }
@@ -3087,7 +3705,7 @@
         ]);
         return buildSquarePage(squareState.sortId, squareState.tagId, squareState.page, squareData, tagData);
       } catch (_) {
-        return buildSquarePage(squareState.sortId, squareState.tagId, squareState.page, { list: [], hasMore: false }, null, true);
+        return buildSquarePage(squareState.sortId, squareState.tagId, squareState.page, { list: [], hasMore: false }, null);
       }
     },
 
@@ -3095,11 +3713,24 @@
       const track = args && args.track;
       const songmid = (track && track.pluginExtra && track.pluginExtra.songmid) || String((track && track.id) || '').replace(/^wy:/, '');
       if (!songmid) return null;
-      const body = await eapiPost(
-        'https://interface3.music.163.com/eapi/song/lyric/v1',
-        '/api/song/lyric/v1',
-        { id: songmid, cp: false, tv: 0, lv: 0, rv: 0, kv: 0, yv: 0, ytv: 0, yrv: 0 }
-      );
+      let body = null;
+      try {
+        body = await eapiPost(
+          'https://interface3.music.163.com/eapi/song/lyric/v1',
+          '/api/song/lyric/v1',
+          { id: songmid, cp: false, tv: 0, lv: 0, rv: 0, kv: 0, yv: 0, ytv: 0, yrv: 0 }
+        );
+      } catch (_) {}
+      if (!body || body.code !== 200 || (!(body.yrc && body.yrc.lyric) && !(body.lrc && body.lrc.lyric))) {
+        try {
+          const resp = await host.net.request({
+            url: 'https://music.163.com/api/song/lyric?id=' + encodeURIComponent(songmid) + '&lv=-1&kv=-1&tv=-1&rv=-1&yv=-1',
+            method: 'GET',
+            headers: { Referer: 'https://music.163.com/' }
+          });
+          if (resp.body && resp.body.code === 200) body = resp.body;
+        } catch (_) {}
+      }
       if (!body || body.code !== 200) return null;
       const rawYrc = (body.yrc && body.yrc.lyric) || '';
       const hasYrc = Boolean(rawYrc && rawYrc.trim());
@@ -3139,6 +3770,74 @@
           return { toast: saved.message || 'Cookie 无效，请检查是否包含 MUSIC_U' };
         }
         return { accountChanged: true, refreshView: true, toast: '网易云 Cookie 已验证并保存' };
+      }
+      if (actionId === 'sendWySmsCode') {
+        const sid = String(payload.sessionId || '');
+        const phone = String(payload.phone || '').trim();
+        const ctcode = String(payload.countryCode || '86').replace(/^\+/, '').trim() || '86';
+        if (!/^\d{5,15}$/.test(phone)) return { toast: '请输入有效的手机号' };
+        const sess = smsSessions[sid] || (smsSessions[sid] = { jar: { os: 'pc' }, createdAt: nowSec() });
+        try {
+          const resp = await host.net.request({
+            url: 'https://music.163.com/api/sms/captcha/sent',
+            method: 'POST',
+            headers: {
+              'User-Agent': SAFARI_UA,
+              Referer: 'https://music.163.com/',
+              Cookie: serializeCookieMap(sess.jar)
+            },
+            form: { ctcode, cellphone: phone, secrete: 'music_middleuser_pclogin' }
+          });
+          applySetCookies(sess.jar, resp.setCookies);
+          const body = resp.body || {};
+          const code = Number(body.code || 0);
+          if (code === 200) return { toast: '短信验证码已发送，请查收短信' };
+          if (code === -460 || code === -462) {
+            return { toast: '触发网易云风控（' + code + '），建议改用「扫码登录」或「网页登录」' };
+          }
+          return { toast: String(body.message || body.msg || '发送验证码失败（code=' + code + '）') };
+        } catch (e) {
+          return { toast: '发送验证码失败：' + String(e) };
+        }
+      }
+      if (actionId === 'submitWySmsLogin') {
+        const sid = String(payload.sessionId || '');
+        const phone = String(payload.phone || '').trim();
+        const ctcode = String(payload.countryCode || '86').replace(/^\+/, '').trim() || '86';
+        const captcha = String(payload.captcha || '').replace(/\s+/g, '');
+        if (!/^\d{5,15}$/.test(phone)) return { toast: '请输入有效的手机号' };
+        if (!captcha) return { toast: '请输入短信验证码' };
+        const sess = smsSessions[sid] || { jar: { os: 'pc' } };
+        try {
+          const resp = await host.net.request({
+            url: 'https://music.163.com/api/w/login/cellphone',
+            method: 'POST',
+            headers: {
+              'User-Agent': SAFARI_UA,
+              Referer: 'https://music.163.com/',
+              Cookie: serializeCookieMap(sess.jar)
+            },
+            form: { type: '1', https: 'true', phone, countrycode: ctcode, captcha, remember: 'true' }
+          });
+          applySetCookies(sess.jar, resp.setCookies);
+          const body = resp.body || {};
+          const code = Number(body.code || 0);
+          if (code === -460 || code === -462) {
+            return { toast: '触发网易云风控（' + code + '），请改用「扫码登录」或「网页登录」' };
+          }
+          if (code !== 200) {
+            return { toast: String(body.message || body.msg || '短信登录失败（code=' + code + '）') };
+          }
+          delete smsSessions[sid];
+          const saved = await verifyAndSaveCredential(body.cookie || serializeCookieMap(sess.jar), {
+            setCookies: resp.setCookies || [],
+            cookies: sess.jar
+          });
+          if (!saved.ok) return { toast: saved.message || '短信登录成功但未提取到有效 Cookie' };
+          return { accountChanged: true, refreshView: true, toast: '网易云手机号登录成功' };
+        } catch (e) {
+          return { toast: '手机号登录异常：' + String(e) };
+        }
       }
       if (actionId === 'openMine') {
         const mine = await fetchMineData(Boolean(payload.force));
@@ -3327,11 +4026,14 @@
       }
       if (actionId === 'openCloudDisk') {
         const tracks = await fetchCloudDiskSongs(Boolean(payload.force));
+        const quotaSub = cachedCloudQuota && cachedCloudQuota.maxSize > 0
+          ? ('已用 ' + formatBytesWy(cachedCloudQuota.size) + ' / ' + formatBytesWy(cachedCloudQuota.maxSize) + ' · 共 ' + tracks.length + ' 首')
+          : ('私人音乐云盘曲目 · 共 ' + tracks.length + ' 首');
         return {
           page: buildTrackCollectionPage(
             'wy_cloud_disk',
             '网易云 · 我的云盘',
-            '私人音乐云盘曲目',
+            quotaSub,
             tracks,
             'playCloudTrack'
           )
@@ -3488,15 +4190,11 @@
         const sortId = String(payload.sortId || 'hot');
         const tagId = String(payload.tagId || '');
         const page = Number(payload.page || 1);
-        try {
-          const [squareData, tagData] = await Promise.all([
-            fetchSongListSquare(sortId, tagId, page),
-            fetchTags()
-          ]);
-          return { page: buildSquarePage(sortId, tagId, page, squareData, tagData) };
-        } catch (_) {
-          return { page: buildSquarePage(sortId, tagId, page, { list: [], hasMore: false }, null, true) };
-        }
+        const [squareData, tagData] = await Promise.all([
+          fetchSongListSquare(sortId, tagId, page),
+          fetchTags()
+        ]);
+        return { page: buildSquarePage(sortId, tagId, page, squareData, tagData) };
       }
       if (actionId === 'openTags') {
         const tagData = await fetchTags();
@@ -3541,262 +4239,6 @@
       };
     }
   };
-})();
-
-// ---------------------------------------------------------------------------
-// 页内返回条：宿主页面头部没有渲染 headerActions 里的返回按钮，这里在由
-// invokeAction 返回的每个子页顶部插入一条「← 返回」chips_bar。
-// 返回目标由本插件内的小型页面栈决定；栈空时调用 getLibraryPage() 回到主页。
-// 不改动原有 actionId 与页面内容，只在 blocks 头部追加返回条。
-// ---------------------------------------------------------------------------
-;(function () {
-  var plugin = globalThis.sollinPlugin;
-  if (!plugin || typeof plugin.invokeAction !== 'function') return;
-  var PREFIX = 'wy';
-  var ROOT_PREFIXES = ["wy_recommend_page", "wy_recommend_guest", "wy_square_"];
-  var BACK_ACTION = PREFIX + '_navBack';
-  var rawInvoke = plugin.invokeAction.bind(plugin);
-  var rawLibrary = typeof plugin.getLibraryPage === 'function' ? plugin.getLibraryPage.bind(plugin) : null;
-  var stack = [];
-  var current = null;
-  var knownRoots = {};
-  var marked = typeof WeakSet !== 'undefined' ? new WeakSet() : null;
-  var depth = 0;
-
-  function keyOf(page) {
-    if (!page) return '';
-    return String(page.id || page.title || '');
-  }
-  function isRootPage(page) {
-    var k = keyOf(page);
-    if (!k) return false;
-    if (knownRoots[k]) return true;
-    for (var i = 0; i < ROOT_PREFIXES.length; i++) {
-      if (k.indexOf(ROOT_PREFIXES[i]) === 0) return true;
-    }
-    return false;
-  }
-  function alreadyHasBack(page) {
-    var blocks = page && Array.isArray(page.blocks) ? page.blocks : [];
-    for (var i = 0; i < blocks.length; i++) {
-      var b = blocks[i];
-      if (!b || b.type !== 'chips_bar' || !Array.isArray(b.chips)) continue;
-      if (/(^|[-_])back/i.test(String(b.id || ''))) return true;
-      for (var j = 0; j < b.chips.length; j++) {
-        var c = b.chips[j] || {};
-        var label = String(c.label || '');
-        if (label.indexOf('返回') !== -1 || label.indexOf('←') !== -1) return true;
-      }
-    }
-    return false;
-  }
-  function trimText(s, n) {
-    s = String(s || '').replace(/\s+/g, ' ').trim();
-    return s.length > n ? s.slice(0, n) + '…' : s;
-  }
-  function decorate(page) {
-    if (!page || typeof page !== 'object' || !Array.isArray(page.blocks)) return page;
-    if (marked && marked.has(page)) return page;
-    if (isRootPage(page) || alreadyHasBack(page)) return page;
-    var label = '返回首页';
-    if (stack.length) {
-      var prev = stack[stack.length - 1];
-      var t = trimText(prev && (prev.title || prev.id), 10);
-      label = t ? ('返回 ' + t) : '返回上一页';
-    }
-    try {
-      page.blocks.unshift({
-        id: PREFIX + '_back_bar',
-        type: 'chips_bar',
-        chips: [{
-          id: PREFIX + '_back_chip',
-          label: '← ' + label,
-          selected: false,
-          actionId: BACK_ACTION,
-          payload: {}
-        }]
-      });
-      if (marked) marked.add(page);
-    } catch (_) {}
-    return page;
-  }
-  async function homePage() {
-    if (!rawLibrary) return null;
-    try {
-      var p = await rawLibrary({});
-      if (p && typeof p === 'object' && Array.isArray(p.blocks)) {
-        knownRoots[keyOf(p)] = true;
-        return p;
-      }
-    } catch (_) {}
-    return null;
-  }
-
-  plugin.invokeAction = async function (args) {
-    var actionId = args && args.actionId;
-    if (actionId === BACK_ACTION) {
-      if (stack.length) {
-        current = stack.pop();
-        return { page: current, replacePage: true };
-      }
-      var home = await homePage();
-      if (home) {
-        current = home;
-        return { page: home, replacePage: true };
-      }
-      return { toast: '已到最上层' };
-    }
-    if (depth > 0) return rawInvoke(args);
-    depth++;
-    var res;
-    try {
-      res = await rawInvoke(args);
-    } finally {
-      depth--;
-    }
-    var page = res && res.page;
-    if (page && typeof page === 'object' && Array.isArray(page.blocks)) {
-      var k = keyOf(page);
-      var curKey = current ? keyOf(current) : '';
-      if (!current) {
-        current = page;
-      } else if (k && k === curKey) {
-        current = page;
-      } else if (isRootPage(page)) {
-        current = page;
-        stack.length = 0;
-      } else {
-        stack.push(current);
-        if (stack.length > 20) stack.shift();
-        current = page;
-      }
-      decorate(page);
-    }
-    return res;
-  };
-})();
-
-;/* V3 official-style home quick navigation: generated without changing platform APIs. */
-(function(){
- var p=globalThis.sollinPlugin; if(!p||typeof p.getLibraryPage!=="function") return;
- var original=p.getLibraryPage.bind(p); var actions=["openRecommend", "openDailySongs", "openPersonalFm", "openMine"]; var labels=["为你推荐", "每日推荐", "私人 FM", "我的音乐"]; var prefix="wy";
- p.getLibraryPage=async function(args){
-  var page=await original(args); if(!page||!Array.isArray(page.blocks)) return page;
-  var chip=args&&args.filterChipId!=null?String(args.filterChipId):"";
-  var isRoot=!chip||chip==="default";
-  if(!isRoot) return page;
-  if(page.blocks.some(function(b){return b&&b.id===prefix+"_v4_home_quick";})) return page;
-  page.blocks.forEach(function(b){
-   if(!b||typeof b!=="object") return;
-   
-   if(b.type==="grouped_cards") b.columns=2;
-  });
-  var items=actions.map(function(a,i){return {id:prefix+"_v4_quick_"+i,title:labels[i],subtitle:"快速进入",actionId:a,payload:{}};});
-  page.blocks.unshift({id:prefix+"_v4_home_quick",type:"grouped_cards",title:"快捷入口",columns:2,items:items});
-  return page;
- };
-})();
-
-;/* V7 album layout: album collections use a consistent three-column grid. */
-(function(){
- var p=globalThis.sollinPlugin; if(!p) return;
- function normalize(page){
-  if(!page||!Array.isArray(page.blocks)) return page;
-  page.blocks.forEach(function(b){
-   if(!b||typeof b!=="object") return;
-   var title=String(b.title||""); var id=String(b.id||"");
-   var items=Array.isArray(b.items)?b.items:[];
-   var albumLike=/专辑|album/i.test(title+" "+id) || items.some(function(it){return it&&(/openAlbum/i.test(String(it.actionId||"")) || /^al_/.test(String(it.id||"")));});
-   if(albumLike){
-    if(b.type==="horizontal_shelf") b.type="dial_grid";
-    if(b.type==="dial_grid") b.columns=3;
-   }
-  });
-  return page;
- }
- if(typeof p.getLibraryPage==="function"){
-  var get=p.getLibraryPage.bind(p);
-  p.getLibraryPage=async function(args){return normalize(await get(args));};
- }
- if(typeof p.invokeAction==="function"){
-  var invoke=p.invokeAction.bind(p);
-  p.invokeAction=async function(args){var result=await invoke(args); if(result&&result.page) result.page=normalize(result.page); return result;};
- }
-})();
-
-;/* V10 action error feedback: convert uncaught action failures into a safe user-facing toast. */
-(function(){
- var p=globalThis.sollinPlugin; if(!p||p.__v10ActionErrorFeedback||typeof p.invokeAction!=="function") return;
- p.__v10ActionErrorFeedback=true;
- var invoke=p.invokeAction.bind(p);
- p.invokeAction=async function(args){
-  try { return await invoke(args); }
-  catch(err) {
-   return {toast:"操作暂时失败，请检查网络连接或稍后重试。"};
-  }
- };
-})();
-
-;/* V16 page cache: short-lived, bounded, in-memory only. */
-(function(){
-  var p=globalThis.sollinPlugin;
-  if(!p||p.__v16PageCache||typeof p.getLibraryPage!=='function') return;
-  p.__v16PageCache=true;
-  var store=new Map(), totalBytes=0, MAX_ENTRIES=40, MAX_BYTES=4*1024*1024;
-  function stable(v){
-    if(v===null||typeof v!=='object') return JSON.stringify(v);
-    if(Array.isArray(v)) return '['+v.map(stable).join(',')+']';
-    return '{'+Object.keys(v).sort().map(function(k){return JSON.stringify(k)+':'+stable(v[k]);}).join(',')+'}';
-  }
-  function ttl(args, actionId){
-    var a=args||{}, q=String(a.query||a.q||a.keyword||a.searchQuery|| (a.payload&&(a.payload.query||a.payload.keyword)) || '').trim();
-    var path=String(a.path||'');
-    var act=String(actionId||a.actionId||'').toLowerCase();
-    if(a.force===true||(a.payload&&a.payload.force===true)||/refresh|reload|force|retry|clearcache/.test(act)) return 0;
-    if(q||/search/i.test(path)||/search/i.test(act)) return 60*1000;
-    if(/mine|history|recent|favorite|fav|starred|account|profile/i.test(path+' '+act)) return 90*1000;
-    if(/album|podcast|book|course|artist|playlist|detail/i.test(path+' '+act)) return 5*60*1000;
-    return 3*60*1000;
-  }
-  function read(key){
-    var x=store.get(key); if(!x) return null;
-    if(x.expires<=Date.now()){store.delete(key);totalBytes-=x.bytes;return null;}
-    store.delete(key);store.set(key,x);return x.value;
-  }
-  function write(key,value,life){
-    if(!life||!value) return;
-    var copy, raw;
-    try{raw=JSON.stringify(value);if(!raw||raw.length>MAX_BYTES)return;copy=JSON.parse(raw);}catch(_){return;}
-    var bytes=raw.length;
-    if(store.has(key)){totalBytes-=store.get(key).bytes;store.delete(key);}
-    while(store.size>=MAX_ENTRIES||totalBytes+bytes>MAX_BYTES){var first=store.keys().next().value;if(first===undefined)break;totalBytes-=store.get(first).bytes;store.delete(first);}
-    store.set(key,{value:copy,bytes:bytes,expires:Date.now()+life});totalBytes+=bytes;
-  }
-  function clear(){store.clear();totalBytes=0;}
-  function isMutation(action){return /^(?:toggle|like|unlike|favorite|unfavorite|collect|uncollect|save|delete|remove|add|create|edit|update|login|logout|complete|switch|follow|unfollow|subscribe|unsubscribe|mark|clear|renew|refresh|reload|retry)/i.test(String(action||''));}
-  var originalPage=p.getLibraryPage.bind(p);
-  p.getLibraryPage=async function(args){
-    var life=ttl(args,'');
-    if(!life)return await originalPage(args);
-    var key='library:'+stable(args||{}), cached=read(key);
-    if(cached)return cached;
-    var result=await originalPage(args);
-    write(key,result,life);
-    return result;
-  };
-  if(typeof p.invokeAction==='function'){
-    var originalAction=p.invokeAction.bind(p);
-    p.invokeAction=async function(args){
-      var action=String(args&&(args.actionId||args.id)||''), payload=(args&&args.payload)||{};
-      if(isMutation(action))clear();
-      var life=ttl(args,action), key='action:'+action+':'+stable(payload);
-      if(life){var cached=read(key);if(cached)return cached;}
-      var result=await originalAction(args);
-      if(result&&result.page&&life)write(key,result,life);
-      if(result&&(result.accountChanged||result.refreshView||result.refreshLibrary||result.invalidateCache))clear();
-      return result;
-    };
-  }
 })();
 
 ;/* P1 net deadline: race host.net.request against a JS timer.

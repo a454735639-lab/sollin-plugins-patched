@@ -397,3 +397,10 @@ https://raw.githubusercontent.com/<你的用户名>/<仓库名>/main/repo.json
 - 作者源订阅 `114514.goood.de5.net/repo.json` 于 `2026-12-16T06:56:35Z` 再次更新（仍为 21 个插件，无新增条目），4 个插件升版本：wy / tx / kg `1.9.0 → 1.10.0`，sd `1.3.0 → 1.4.0`；kw 1.6.0、mg 1.5.0、am 1.4.0、bili 1.2.0、navidrome 1.3.0 等保持不变。
 - patched 仓库按「版本号对齐作者」的约定同步这 4 个条目的 `repo.json` 与包内 `manifest.json` 版本标签，重打包并刷新 sha256；**代码基线未变**，仍是 official-home-v19 改版线 + 5.32 的 `withDeadline` / 帆书 `utils.crypto` 补丁。本次 4 个均为升级，无降级副作用。
 - 顺带核对作者 4 个新包（`platform-wy/tx/kg/sd.slp`，sha256 与索引一致）：均**仍无 JS 层 `withDeadline`**，`getHomeSections()` 依旧 await 网络；但 `secretGetWithRev` / `secretCas` 账号乐观锁已普遍使用（kg 6 处、tx 8 处、wy 4 处），`empty_state` / `hero_banner` 用法丰富——与 5.32 的借鉴结论一致，P1 超时竞速仍是 patched 独有优势。
+
+### 5.34 合并作者 4 个插件的最新代码（2026-12-16）
+- 按用户要求，把作者 `114514.goood.de5.net` 最新版 4 个包的**完整代码**（`main.js` + `manifest.json`，sha256 与作者索引逐一核对一致）合入 patched：`platform-wy/tx/kg` 1.10.0、`platform-sd` 1.4.0。版本号继续与作者对齐，不变。
+- **作者新版带来的功能**：扫码 / 短信 / 网页 / Cookie 多方式登录与令牌自动续期、`secretGetWithRev`/`secretCas` 账号乐观锁、官方播放上报（`scrobbler`）、VIP 与等级统计、登录失效检测、私人 FM / 心动模式 / 电台、云盘、收藏专辑 / 关注歌手、听歌排行等。
+- **保留 patched 优势**：作者新代码仍无 JS 层超时竞速（`withDeadline` / `Promise.race` / `AbortController` 均为 0，`timeoutMs` 只有统一网络层 3 处），故合并后重新注入 5.32 的 P1 补丁（网络层 `timeoutMs+2000` + 首页 10s 总 deadline）。验证：`node --check` 4/4；VM 用永不 settle 的 `host.net.request` 冒烟，4 个插件首页均 10s 内 settle 且 `wrapped=true`。
+- ⚠️ **改版 UI 随作者新版变化**：作者移除了品牌头图 / 金刚区（`wy.brand`/`wy.quick`、`tx.brand`/`tx.quick`、`kg.brand`/`kg.quick`、`sd.brand`/`sd.quick`），`ui.homeSections` 白名单改为 `wy.radios` / `tx.radios` 等；patched 的 V5「官方风格首页层」/ V10「动作错误兜底」/ V16「页面缓存」通用包装层也未随作者新代码带入（避免与新的播放上报、账号续期逻辑冲突）。如需恢复这些改版特性，须基于新基线单独重做。
+- 重打包 4 个 slp 并刷新 sha256：wy `0bf160c11926…`、tx `2cbc07a20cd1…`、kg `7046d554eda6…`、sd `ae37aa36723b…`；`repo.json` / 包内 manifest / `src/` 三者一致，本地 CI 等价校验 PASS。

@@ -3,7 +3,7 @@
   "name": "汽水音乐 (SD)",
   "version": "1.4.0",
   "apiVersion": 1,
-  "description": "汽水曲库扩展，支持扫码登录、推荐漫游、歌单、搜索与歌词",
+  "description": "汽水曲库扩展，支持扫码/网页/Cookie登录、自动续期、三通道播放上报、红心收藏回传、失效检测、官方榜单、歌单广场与歌词",
   "author": "Community",
   "entry": "main.js",
   "supportedSources": [
@@ -18,7 +18,8 @@
     "mediaResolver",
     "librarySource",
     "uiExtension",
-    "accountProvider"
+    "accountProvider",
+    "scrobbler"
   ],
   "permissions": [
     "network:any",
@@ -45,8 +46,6 @@
       "icon": "music_note"
     },
     "homeSections": [
-      "sd.brand",
-      "sd.quick",
       "sd.feed",
       "sd.playlists"
     ]
@@ -55,7 +54,9 @@
     "supportsRenewal": true,
     "defaultRenewBeforeHours": 2,
     "loginMethods": [
-      "qr"
+      "qr",
+      "web",
+      "cookie"
     ]
   }
 }

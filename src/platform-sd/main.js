@@ -1,4 +1,3 @@
-/// <reference path="../sdk-types/index.d.ts" />
 (function () {
   const SOURCE_ID = 'sd';
   const PREFIX = '/api/luna/v1/platform';
@@ -268,7 +267,7 @@
         return { session: null, revision: entry ? entry.revision : '' };
       }
       const parsed = JSON.parse(entry.value);
-      if (!parsed || typeof parsed !== 'object' || !parsed.ticket) {
+      if (!parsed || typeof parsed !== 'object' || (!parsed.ticket && !parsed.pcCookie)) {
         return { session: null, revision: entry.revision || '' };
       }
       return { session: parsed, revision: entry.revision || '' };
@@ -380,6 +379,30 @@
     throw new Error('汽水请求失败');
   }
 
+  async function platformCommand(path, body, explicitCred) {
+    const session = explicitCred !== undefined ? explicitCred : await ensureFreshSessionIfLoggedIn();
+    if (!session || !session.ticket || !session.guardKey || !session.guardCert || !session.guardTsSign) {
+      const err = new Error('请先扫码登录汽水音乐');
+      err.authRequired = true;
+      throw err;
+    }
+    const devId = session.deviceId || getDeviceId();
+    const url = buildApiUrl('open.douyin.com', PREFIX + path, {}, devId);
+    const payload = Object.assign({}, body || {}, {
+      common_params: session.userId ? { user_id: session.userId } : {}
+    });
+    const resp = await qishuiHttp(url, {
+      body: payload,
+      headers: guardHeaders(session, path)
+    });
+    if (!explicitCred && session.status === 'expired') {
+      try {
+        await saveSession(Object.assign({}, session, { status: 'healthy', lastVerifiedAt: nowSec() }));
+      } catch (_) {}
+    }
+    return resp.data && typeof resp.data.data === 'object' && resp.data.data !== null ? resp.data.data : {};
+  }
+
   function qrParams() {
     return {
       aid: '1128',
@@ -476,10 +499,11 @@
   async function ensureFreshSessionIfLoggedIn() {
     const { session } = await loadSessionWithRev();
     if (!session) return null;
-    // Match V2 QishuiService: only auto-renew when within 1 hour of actual
-    // expiry (Qishui issues ~2h access tickets, so a 2h window would renew on
-    // every single request immediately after login).
-    if (Number(session.expiresAtMs || 0) < Date.now() + 3600000) {
+    if (
+      session.ticket &&
+      session.accessCode &&
+      Number(session.expiresAtMs || 0) < Date.now() + 3600000
+    ) {
       try {
         const res = await accountApi.renew({ force: true });
         if (res && (res.outcome === 'renewed' || res.outcome === 'success')) {
@@ -668,20 +692,110 @@
     return modes;
   }
 
-  async function fetchFeedSongs(sceneId, first, count) {
+  const PC_API = 'https://api.qishui.com';
+  const APP_API = 'https://beta-luna.douyin.com';
+  const PC_UA = 'LunaPC/3.3.0(359450208)';
+  const WEB_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36';
+  const PC_CHART_QUERY = 'aid=386088&app_name=luna_pc&device_platform=windows&version_code=30030000&region=cn';
+  const FALLBACK_CHARTS = [
+    { id: '7036274230471712007', title: '热歌榜' },
+    { id: '7060812597884869927', title: '新歌榜' },
+    { id: '7061475546400005410', title: '欧美榜' },
+    { id: '7415959718721494311', title: '音乐人歌曲榜' }
+  ];
+  let activePrefMode = null;
+  const cachedSdExtras = Object.create(null);
+
+  async function pcApiRequest(method, url, bodyObj, pcCookie, customUa) {
+    const headers = {
+      Accept: 'application/json',
+      'User-Agent': customUa || PC_UA
+    };
+    const bodyStr = bodyObj !== undefined && bodyObj !== null ? JSON.stringify(bodyObj) : undefined;
+    if (bodyStr !== undefined) {
+      headers['Content-Type'] = 'application/json';
+      if (pcCookie) {
+        headers['X-SS-STUB'] = host.utils.crypto.md5(bodyStr).toUpperCase();
+      }
+    }
+    if (pcCookie) headers.Cookie = pcCookie;
+    const resp = await host.net.request({
+      url,
+      method: method || 'GET',
+      timeoutMs: 18000,
+      followRedirects: false,
+      headers,
+      body: bodyStr
+    });
+    if (resp.body && typeof resp.body === 'object') return resp.body;
+    try { return JSON.parse(resp.bodyText || '{}'); } catch (_) { return {}; }
+  }
+
+  function mapPcTrack(raw) {
+    if (!raw || typeof raw !== 'object') return null;
+    const t = raw.track || (raw.entity && raw.entity.track) || raw;
+    if (t.base_info || t.track_entity) return mapTrack(t);
+    const id = String(t.id || t.track_id || '').trim();
+    if (!id) return null;
+    const artists = Array.isArray(t.artists)
+      ? t.artists.map(a => a && a.name).filter(Boolean).join('、')
+      : String(t.artist || '未知歌手');
+    const albumObj = t.album || {};
+    const cover = qishuiImage(albumObj.url_cover || t.url_cover || t.cover);
+    const dur = Number(t.duration || 0);
+    return {
+      id: SOURCE_ID + ':' + id,
+      sourceId: SOURCE_ID,
+      title: String(t.name || '未知歌曲'),
+      artist: artists || '未知歌手',
+      album: String(albumObj.name || t.album_name || ''),
+      durationMs: dur > 10000 ? dur : dur * 1000,
+      coverUrl: cover,
+      quality: 'flac',
+      pluginExtra: {
+        id,
+        songmid: id,
+        songId: id,
+        trackId: id,
+        track_id: id,
+        albumId: String(albumObj.id || '')
+      }
+    };
+  }
+
+  function mapPcPlaylist(raw) {
+    if (!raw || typeof raw !== 'object') return null;
+    const pl = raw.playlist || (raw.entity && raw.entity.playlist) || raw;
+    const id = String(pl.id || pl.playlist_id || '').trim();
+    if (!id) return null;
+    const name = String(pl.title || pl.name || '汽水歌单');
+    const coverUrl = qishuiImage(pl.url_cover || pl.cover);
+    const author = String((pl.owner && pl.owner.nickname) || pl.author || '汽水音乐');
+    return {
+      id,
+      sourceId: SOURCE_ID,
+      name,
+      author,
+      coverUrl,
+      trackCount: Number(pl.count_tracks || pl.song_count || 0) || null,
+      description: String(pl.desc || pl.intro || ''),
+      actionId: 'openPlaylist',
+      actionPayload: { playlistId: id, ownerId: String((pl.owner && pl.owner.id) || ''), name, coverUrl, author }
+    };
+  }
+
+  async function fetchFeedSongs(sceneId, first, count, prefModeOverride) {
     const key = sceneId ? String(sceneId) : 'default';
+    const prefMode = prefModeOverride !== undefined ? prefModeOverride : activePrefMode;
     const prev = feedStates[key];
     const state =
       first || !prev || activeFeedKey !== key
         ? { count: 0, selectedAt: Date.now() }
         : prev;
-    // Match V2 QishuiService: /feed/song-tab/ authenticates with public
-    // client_token (NOT bd-ticket-guard), while platformPost automatically
-    // attaches deviceId + common_params.user_id when logged in.
     const data = await platformPost(
       '/feed/song-tab/',
       {
-        played_media: [],
+        played_media: getSodaPlayedMediaList(30),
         is_first_request: state.count === 0,
         with_client_cache: state.count !== 0,
         is_did_first_request: false,
@@ -689,7 +803,7 @@
         feed_preference: {
           scene_mode_id: sceneId ? Number(sceneId) : null,
           scene_mode_select_time: sceneId ? state.selectedAt : null,
-          preference_mode: null,
+          preference_mode: prefMode || null,
           total_request_count: ++feedRequests,
           preference_mode_request_count: state.count + 1,
           current_mode_request_count: state.count + 1
@@ -714,17 +828,201 @@
     if (cache.browsePlaylists && cache.browsePlaylists.expiresAt > Date.now()) {
       return cache.browsePlaylists.items;
     }
-    const res = await searchRaw('热门', 'playlist', 24, 0);
     const items = [];
     const seen = Object.create(null);
-    for (let i = 0; i < res.items.length; i++) {
-      const pl = mapPlaylist(res.items[i]);
-      if (!pl || seen[pl.id]) continue;
-      seen[pl.id] = true;
-      items.push(pl);
+    // Primary: real Qishui discovery mix endpoint (unauthenticated)
+    try {
+      const mix = await pcApiRequest('POST', APP_API + '/luna/discover/mix', { count: 30 }, null, 'Luna/19.1.0 Android');
+      const blocks = Array.isArray(mix && mix.inner_block) ? mix.inner_block : [];
+      for (const blk of blocks) {
+        const resources = Array.isArray(blk && blk.resources) ? blk.resources : [];
+        for (const r of resources) {
+          const pl = mapPcPlaylist(r);
+          if (!pl || seen[pl.id]) continue;
+          seen[pl.id] = true;
+          items.push(pl);
+        }
+      }
+    } catch (_) {}
+    if (!items.length) {
+      try {
+        const res = await searchRaw('热门', 'playlist', 24, 0);
+        for (let i = 0; i < res.items.length; i++) {
+          const pl = mapPlaylist(res.items[i]);
+          if (!pl || seen[pl.id]) continue;
+          seen[pl.id] = true;
+          items.push(pl);
+        }
+      } catch (_) {}
     }
-    cache.browsePlaylists = { items, expiresAt: Date.now() + 10 * 60 * 1000 };
+    if (items.length) cache.browsePlaylists = { items, expiresAt: Date.now() + 10 * 60 * 1000 };
     return items;
+  }
+
+  async function fetchOfficialCharts() {
+    if (cachedSdExtras.charts && cachedSdExtras.charts.expiresAt > Date.now()) {
+      return cachedSdExtras.charts.items;
+    }
+    const out = [];
+    const seen = Object.create(null);
+    try {
+      const data = await pcApiRequest('POST', PC_API + '/luna/pc/discover?' + PC_CHART_QUERY, {}, null, PC_UA);
+      const blocks = Array.isArray(data && data.blocks) ? data.blocks : [];
+      for (const b of blocks) {
+        if (!b || b.type !== 'discover_top_song_list') continue;
+        const inner = Array.isArray(b.inner_block) ? b.inner_block : [];
+        for (const ib of inner) {
+          if (!ib || ib.type !== 'discover_track_top_list') continue;
+          const id = String(ib.inner_block_id || '').trim();
+          if (!id || seen[id]) continue;
+          seen[id] = true;
+          const firstRes = Array.isArray(ib.resources) && ib.resources[0];
+          const firstTrack = firstRes && firstRes.entity && firstRes.entity.track;
+          out.push({
+            id,
+            title: String(ib.title || '汽水榜单'),
+            coverUrl: qishuiImage(firstTrack && firstTrack.album && firstTrack.album.url_cover)
+          });
+        }
+      }
+    } catch (_) {}
+    const finalList = out.length ? out : FALLBACK_CHARTS.map(c => ({ id: c.id, title: c.title, coverUrl: null }));
+    cachedSdExtras.charts = { items: finalList, expiresAt: Date.now() + 15 * 60 * 1000 };
+    return finalList;
+  }
+
+  async function fetchChartTracks(chartId) {
+    const idStr = String(chartId || '').trim();
+    const key = 'chart_' + idStr;
+    if (cachedSdExtras[key] && cachedSdExtras[key].expiresAt > Date.now()) {
+      return cachedSdExtras[key].data;
+    }
+    const data = await pcApiRequest('GET', PC_API + '/luna/pc/charts/' + encodeURIComponent(idStr) + '?' + PC_CHART_QUERY, null, null, PC_UA);
+    const chart = (data && data.chart) || {};
+    const ranks = Array.isArray(chart.track_ranks) ? chart.track_ranks : [];
+    const tracks = ranks.map(r => mapPcTrack(r && r.track)).filter(Boolean);
+    const out = {
+      id: idStr,
+      title: String(chart.title || '汽水排行榜'),
+      coverUrl: qishuiImage(chart.url_cover) || (tracks[0] ? tracks[0].coverUrl : null),
+      tracks
+    };
+    if (tracks.length) cachedSdExtras[key] = { data: out, expiresAt: Date.now() + 10 * 60 * 1000 };
+    return out;
+  }
+
+  async function fetchPcAlbumDetail(albumId, fallbackMeta) {
+    const idStr = String(albumId || '').trim();
+    const data = await pcApiRequest('GET', PC_API + '/luna/pc/albums/' + encodeURIComponent(idStr) + '?aid=386088', null, null, PC_UA);
+    const info = (data && data.album_info) || {};
+    const tracks = (Array.isArray(data && data.tracks) ? data.tracks : []).map(mapPcTrack).filter(Boolean);
+    const artists = Array.isArray(info.artists) ? info.artists.map(a => a && a.name).filter(Boolean).join('、') : ((fallbackMeta && fallbackMeta.artist) || '');
+    return {
+      id: idStr,
+      name: String(info.name || (fallbackMeta && fallbackMeta.name) || '汽水专辑'),
+      artist: artists || '汽水专辑',
+      coverUrl: qishuiImage(info.url_cover) || (fallbackMeta && fallbackMeta.coverUrl) || null,
+      tracks
+    };
+  }
+
+  async function fetchPcArtistDetail(artistId, fallbackMeta) {
+    const idStr = String(artistId || '').trim();
+    const data = await pcApiRequest('GET', PC_API + '/luna/pc/artists/' + encodeURIComponent(idStr) + '?aid=386088', null, null, PC_UA);
+    const info = (data && data.artist_info) || {};
+    const tracks = (Array.isArray(data && data.hot_tracks) ? data.hot_tracks : []).map(mapPcTrack).filter(Boolean);
+    return {
+      id: idStr,
+      name: String(info.name || (fallbackMeta && fallbackMeta.name) || '汽水歌手'),
+      coverUrl: qishuiImage(info.url_avatar) || (fallbackMeta && fallbackMeta.coverUrl) || null,
+      tracks
+    };
+  }
+
+  async function fetchCollectedAlbums() {
+    const session = await ensureFreshSessionIfLoggedIn();
+    if (!session) throw new Error('请先登录汽水音乐');
+    const out = [];
+    const seen = Object.create(null);
+    if (session.accessCode) {
+      try {
+        const data = await platformPost('/me/collection/mixed/', { count: 100, cursor: '', item_types: ['album'] }, true, session);
+        const rows = Array.isArray(data && data.mixed_collections) ? data.mixed_collections : [];
+        for (const r of rows) {
+          const al = r && (r.album || (r.entity && r.entity.album));
+          if (!al || !al.id || seen[al.id]) continue;
+          seen[al.id] = true;
+          out.push({
+            id: String(al.id),
+            name: String(al.name || '未知专辑'),
+            artist: Array.isArray(al.artists) ? al.artists.map(a => a && a.name).filter(Boolean).join('、') : '',
+            coverUrl: qishuiImage(al.url_cover)
+          });
+        }
+      } catch (_) {}
+    }
+    if (!out.length && session.pcCookie) {
+      try {
+        const data = await pcApiRequest('GET', PC_API + '/luna/me/collection/mixed?' + PC_CHART_QUERY + '&cursor=&count=100&item_types=album', null, session.pcCookie, PC_UA);
+        const rows = Array.isArray(data && data.mixed_collections) ? data.mixed_collections : [];
+        for (const r of rows) {
+          const al = r && (r.album || (r.entity && r.entity.album));
+          if (!al || !al.id || seen[al.id]) continue;
+          seen[al.id] = true;
+          out.push({
+            id: String(al.id),
+            name: String(al.name || '未知专辑'),
+            artist: Array.isArray(al.artists) ? al.artists.map(a => a && a.name).filter(Boolean).join('、') : '',
+            coverUrl: qishuiImage(al.url_cover)
+          });
+        }
+      } catch (_) {}
+    }
+    return out;
+  }
+
+  async function fetchFollowedArtists() {
+    const { session } = await loadSessionWithRev();
+    if (!session || !session.pcCookie) return [];
+    const data = await pcApiRequest('GET', PC_API + '/luna/me/collection/artist?' + PC_CHART_QUERY + '&cursor=&count=100', null, session.pcCookie, PC_UA);
+    const rows = Array.isArray(data && data.artists) ? data.artists : (Array.isArray(data && data.artist_collections) ? data.artist_collections : []);
+    return rows.map(raw => {
+      const a = (raw && raw.artist) || raw || {};
+      return {
+        id: String(a.id || ''),
+        name: String(a.name || '汽水歌手'),
+        coverUrl: qishuiImage(a.url_avatar || a.avatar)
+      };
+    }).filter(a => a.id);
+  }
+
+  async function fetchWebTrackLyricFallback(songId) {
+    const urls = [
+      PC_API + '/luna/pc/track_v2?track_id=' + encodeURIComponent(songId) + '&media_type=track&aid=386088&device_platform=web&channel=pc_web',
+      APP_API + '/luna/h5/seo_track?track_id=' + encodeURIComponent(songId) + '&device_platform=web'
+    ];
+    for (const url of urls) {
+      try {
+        const body = await pcApiRequest('GET', url, null, null, WEB_UA);
+        const lyr = (body && body.lyric) || (body && body.seo_track && body.seo_track.lyric) || (body && body.track && body.track.lyric);
+        if (!lyr || !lyr.content) continue;
+        const rawContent = String(lyr.content || '').trim();
+        const isKrc = /\[\d+,\d+\]\s*<\d+,\d+(?:,\d+)?>/.test(rawContent);
+        const lrc = isKrc ? convertKrcToLrc(rawContent) : rawContent;
+        const tlyric = String(
+          (lyr.translations && lyr.translations.cn) ||
+          (lyr.lang_translations && lyr.lang_translations.CHINESE && lyr.lang_translations.CHINESE.content) || ''
+        ).trim();
+        if (lrc || rawContent) {
+          return {
+            lyric: lrc || rawContent,
+            ...(tlyric ? { tlyric } : {}),
+            ...(isKrc ? { lxlyric: rawContent } : {})
+          };
+        }
+      } catch (_) {}
+    }
+    return null;
   }
 
   async function fetchPlaylistDetail(playlistId, ownerHint, metaHint) {
@@ -919,6 +1217,7 @@
 
   function qualityRankFromBitrate(bitrate, codecStr, defStr) {
     const lower = String(codecStr || '').toLowerCase() + ' ' + String(defStr || '').toLowerCase();
+    if (lower.includes('spatial') || lower.includes('atmos')) return { wire: 'sky', rank: 820 };
     if (lower.includes('hires') || lower.includes('hi_res')) return { wire: 'hires', rank: 750 };
     if (lower.includes('flac') || lower.includes('lossless') || Number(bitrate) >= 600000) {
       return { wire: 'flac', rank: 600 };
@@ -931,6 +1230,7 @@
 
   function targetRankForQuality(q) {
     const lower = String(q || 'flac').toLowerCase();
+    if (lower.includes('sky') || lower.includes('atmos') || lower.includes('spatial')) return 830;
     if (lower.includes('hires') || lower.includes('24bit') || lower.includes('master')) return 760;
     if (lower.includes('flac')) return 600;
     if (lower.includes('320')) return 400;
@@ -985,6 +1285,10 @@
       const codec = item.codec_type || item.Codec || '';
       const def = item.definition || item.Definition || item.quality || '';
       const qInfo = qualityRankFromBitrate(bitrate, codec, def);
+      const rawDur = Number(item.duration || item.Duration || 0);
+      const itemDurMs = rawDur > 0 ? (rawDur > 10000 ? rawDur : rawDur * 1000) : 0;
+      const trackDurMs = Number(track.durationMs || (detail.base_info && detail.base_info.duration) || 0);
+      const isPreview = itemDurMs > 0 && trackDurMs > 45000 && itemDurMs < trackDurMs - 5000;
       candidates.push({
         url,
         bitrate,
@@ -992,7 +1296,8 @@
         rank: qInfo.rank,
         encrypted: encryptedFlag,
         spadeA: encryptedFlag ? spadeA : '',
-        keyId: encInfo.kid ? String(encInfo.kid) : ''
+        keyId: encInfo.kid ? String(encInfo.kid) : '',
+        isPreview
       });
     }
 
@@ -1039,10 +1344,12 @@
     );
     const available = candidates.filter((c) => !excludeUrls.has(c.url));
     if (!available.length) return null;
+    const fullOnly = available.filter((c) => !c.isPreview);
+    const pool = fullOnly.length ? fullOnly : available;
 
     // Sort: prefer highest rank <= targetRank (preferring unencrypted on tie),
     // otherwise closest available quality.
-    available.sort((a, b) => {
+    pool.sort((a, b) => {
       const aOk = a.rank <= targetRank ? 1 : 0;
       const bOk = b.rank <= targetRank ? 1 : 0;
       if (aOk !== bOk) return bOk - aOk;
@@ -1051,7 +1358,7 @@
       return b.bitrate - a.bitrate;
     });
 
-    const chosen = available[0];
+    const chosen = pool[0];
     const out = {
       url: chosen.url,
       quality: chosen.quality,
@@ -1088,6 +1395,18 @@
         label: '抖音扫码登录',
         kind: 'qr',
         subtitle: '使用抖音 App 扫码授权汽水音乐并支持自动续期'
+      },
+      {
+        id: 'web',
+        label: '汽水网页登录 (Cookie)',
+        kind: 'web',
+        subtitle: '可选补充网页会话 Cookie，支持关注歌手与播放上报'
+      },
+      {
+        id: 'cookie',
+        label: '手动导入 Cookie',
+        kind: 'cookie',
+        subtitle: '粘贴含 sessionid 的汽水网页 Cookie'
       }
     ];
     if (!session) {
@@ -1114,7 +1433,7 @@
       avatarUrl: user.avatar || null,
       description: user.isVip ? '汽水音乐 VIP 会员' : '汽水音乐已登录',
       details: {
-        '登录方式': '抖音扫码',
+        '登录方式': '抖音扫码 (自动续期)',
         '会员状态': user.isVip ? 'VIP' : '普通用户',
         '续期能力': canRenew ? '支持自动续期（提前 ' + renewBeforeHours + ' 小时）' : '请重新扫码登录'
       },
@@ -1135,7 +1454,38 @@
       return buildAccountSummary(session, revision);
     },
 
-    async startLogin() {
+    async startLogin(args) {
+      const m = String((args && args.method) || 'qr').toLowerCase();
+      if (m === 'web') {
+        return {
+          webAuth: {
+            sessionId: 'sd_web_' + Date.now(),
+            title: '汽水音乐网页登录',
+            url: 'https://music.douyin.com/',
+            userAgent: WEB_UA,
+            desktopMode: true,
+            captureDomains: ['https://music.douyin.com/', 'https://api.qishui.com/', 'https://www.qishui.com/'],
+            requiredCookies: ['sessionid', 'sessionid_ss'],
+            completeActionId: 'completePcWebLogin',
+            helperText: '请在汽水音乐网页版完成登录后点击右上角「完成登录」'
+          }
+        };
+      }
+      if (m === 'cookie') {
+        return {
+          formAuth: {
+            sessionId: 'sd_cookie_' + Date.now(),
+            title: '导入汽水音乐网页 Cookie',
+            subtitle: '粘贴包含 sessionid / sessionid_ss 的汽水网页 Cookie',
+            allowPasteFieldKey: 'cookie',
+            submitActionId: 'completePcCookieLogin',
+            submitLabel: '验证并保存',
+            fields: [
+              { key: 'cookie', label: '汽水网页 Cookie', placeholder: 'sessionid=...; sid_tt=...', multiline: true }
+            ]
+          }
+        };
+      }
       const url = 'https://open.douyin.com/oauth/get_qrcode/?' + buildQuery(qrParams());
       const resp = await qishuiHttp(url);
       const data = (resp.data && resp.data.data) || {};
@@ -1417,6 +1767,7 @@
             id: id + '_hero_item',
             title,
             subtitle: meta.description || subtitle,
+            coverUrl: meta.coverUrl || (tracks[0] ? tracks[0].coverUrl : null),
             actionId: tracks.length ? playActionId : undefined,
             payload: Object.assign({ index: 0 }, basePayload || {})
           }
@@ -1467,7 +1818,7 @@
         id: 'sd_account_banner',
         type: 'hero_banner',
         title: session.user.nickname + (session.user.isVip ? ' · VIP' : ''),
-        subtitle: '已登录汽水账号，支持自动续期与同步',
+        subtitle: '已登录汽水音乐，支持自动续期与高品质播放',
         items: [
           {
             id: 'sd_account_hero',
@@ -1518,6 +1869,22 @@
             actionId: 'openRecent',
             payload: {},
             presentation: { badges: [{ text: '历史' }] }
+          },
+          {
+            id: 'sd_charts_btn',
+            title: '官方排行榜',
+            subtitle: '热歌榜/新歌榜/欧美榜',
+            actionId: 'openCharts',
+            payload: {},
+            presentation: { badges: [{ text: '榜单' }] }
+          },
+          {
+            id: 'sd_col_albums_btn',
+            title: '收藏专辑',
+            subtitle: '同步汽水收藏专辑',
+            actionId: 'openCollectedAlbums',
+            payload: {},
+            presentation: { badges: [{ text: '专辑' }] }
           }
         ]
       });
@@ -1561,6 +1928,14 @@
             actionId: 'startQrLogin',
             payload: {},
             presentation: { badges: [{ text: '登录' }] }
+          },
+          {
+            id: 'sd_charts_guest',
+            title: '官方排行榜',
+            subtitle: '热歌榜/新歌榜/欧美榜',
+            actionId: 'openCharts',
+            payload: {},
+            presentation: { badges: [{ text: '榜单' }] }
           }
         ]
       });
@@ -1591,6 +1966,17 @@
       chips: modeChips
     });
 
+    blocks.push({
+      id: 'sd_pref_modes',
+      type: 'chips_bar',
+      title: '漫游口味偏好',
+      chips: [
+        { id: 'pref_default', label: '均衡推荐', selected: !activePrefMode, actionId: 'selectPrefMode', payload: { prefMode: '' } },
+        { id: 'pref_familiar', label: '熟悉口味', selected: activePrefMode === 'familiar', actionId: 'selectPrefMode', payload: { prefMode: 'familiar' } },
+        { id: 'pref_fresh', label: '发现新鲜', selected: activePrefMode === 'fresh', actionId: 'selectPrefMode', payload: { prefMode: 'fresh' } }
+      ]
+    });
+
     if (feedTracks && feedTracks.length) {
       blocks.push({
         id: 'sd_feed_tracks',
@@ -1606,10 +1992,9 @@
     if (playlists && playlists.length) {
       blocks.push({
         id: 'sd_hot_playlists',
-        type: 'dial_grid',
-        columns: 3,
+        type: 'horizontal_shelf',
         title: '热门歌单广场',
-        items: playlists.slice(0, 12).map((pl) => ({
+        items: playlists.slice(0, 18).map((pl) => ({
           id: 'pl_' + pl.id,
           title: pl.name,
           subtitle: pl.author || '汽水音乐',
@@ -1672,15 +2057,400 @@
   let lastFeedTracks = [];
   let lastSceneId = '';
 
+  const SODA_MCS_URL = 'https://mcs.zijieapi.com/v1/json';
+  const SODA_APPLOG_APP_ID = '386088';
+  const SODA_APPLOG_CALLER = 'luna.desktop.client';
+  const SODA_APPLOG_CHANNEL = 'official';
+  const SODA_APPLOG_VERSION = '3.8.0';
+  const SODA_PLAYED_MEDIA_MAX = 100;
+  const sodaPlayedMediaRecords = [];
+  let lastSdScrobbleAuthCheckAt = 0;
+
+  function recordSodaPlayedMedia(trackId, durationMs, playedMs) {
+    if (!trackId || playedMs <= 0) return;
+    const item = {
+      media_id: String(trackId),
+      type: 'track',
+      duration: Math.max(0, Math.floor(Number(durationMs || 0) / 1000)),
+      played_mills: Math.max(0, Math.floor(Number(playedMs || 0)))
+    };
+    const existingIdx = sodaPlayedMediaRecords.findIndex(r => r.media_id === item.media_id);
+    if (existingIdx >= 0) sodaPlayedMediaRecords.splice(existingIdx, 1);
+    sodaPlayedMediaRecords.unshift(item);
+    while (sodaPlayedMediaRecords.length > SODA_PLAYED_MEDIA_MAX) {
+      sodaPlayedMediaRecords.pop();
+    }
+  }
+
+  function getSodaPlayedMediaList(limit) {
+    const cap = Math.max(1, Number(limit) || 30);
+    return sodaPlayedMediaRecords.slice(0, cap);
+  }
+
+  function formatSodaSeconds(sec) {
+    if (!Number.isFinite(sec) || sec <= 0) return '0';
+    const rounded = Math.round(sec * 1000) / 1000;
+    return rounded % 1 === 0 ? String(Math.round(rounded)) : String(rounded);
+  }
+
+  function mapSodaEndReason(reason) {
+    switch (String(reason || '').toLowerCase()) {
+      case 'finished': return 'finished';
+      case 'pause': return 'pause';
+      case 'previous': return 'previous';
+      case 'change_queue': return 'change_queue';
+      default: return 'next';
+    }
+  }
+
+  function isSodaPcAuthExpired(body) {
+    if (!body || typeof body !== 'object') return false;
+    const statusInfo = body.status_info && typeof body.status_info === 'object' ? body.status_info : {};
+    const sc = Number(
+      body.status_code || body.code || body.error_code || statusInfo.status_code || 0
+    );
+    if (AUTH_ERROR_CODES.has(sc) || sc === 401 || sc === 10007 || sc === 10010 || sc === 20001 || sc === 1000003) {
+      return true;
+    }
+    const msg = String(body.message || body.status_msg || body.prompts || statusInfo.status_msg || '');
+    return /未登录|登录.*失效|登录.*过期|not\s*login|session.*expired|auth.*expired/i.test(msg);
+  }
+
+  async function markSodaSessionExpired(session) {
+    if (!session) return;
+    try {
+      await saveSession(Object.assign({}, session, { status: 'expired' }));
+    } catch (_) {}
+  }
+
+  async function sendSodaApplog(session, isPlaying, events) {
+    if (!Array.isArray(events) || !events.length) return false;
+    const deviceId = getDeviceId();
+    const userId = String((session && (session.userId || (session.user && session.user.id))) || '').trim();
+    const loggedIn = Boolean(userId);
+    const custom = JSON.stringify({
+      pc_channel: SODA_APPLOG_CHANNEL,
+      is_playing: isPlaying ? 1 : 0,
+      background_type: 'foreground',
+      user_login_status: loggedIn ? 1 : 0
+    });
+    const bodyStr = JSON.stringify({
+      caller: SODA_APPLOG_CALLER,
+      user: {
+        user_unique_id: deviceId,
+        user_type: 12,
+        user_id: userId,
+        user_is_auth: loggedIn,
+        user_is_login: loggedIn,
+        device_id: deviceId
+      },
+      header: {
+        app_id: SODA_APPLOG_APP_ID,
+        app_channel: SODA_APPLOG_CHANNEL,
+        channel: SODA_APPLOG_CHANNEL,
+        pc_channel: SODA_APPLOG_CHANNEL,
+        app_version: SODA_APPLOG_VERSION,
+        os_name: 'android',
+        os_version: '13',
+        ab_version: '',
+        resolution: '',
+        custom: custom
+      },
+      events: events
+    });
+    const resp = await host.net.request({
+      url: SODA_MCS_URL,
+      method: 'POST',
+      timeoutMs: 10000,
+      headers: {
+        'Content-Type': 'application/json',
+        'X-SS-STUB': host.utils.crypto.md5(bodyStr).toUpperCase(),
+        'User-Agent': WEB_UA
+      },
+      body: bodyStr
+    });
+    return resp.statusCode >= 200 && resp.statusCode < 400;
+  }
+
+  function makeSodaApplogEvent(name, paramsObj) {
+    return {
+      event: name,
+      params: JSON.stringify(paramsObj),
+      time: nowSec()
+    };
+  }
+
   globalThis.sollinPlugin = {
     account: accountApi,
+
+    async onToggleFavorite(args) {
+      if (!args || !args.track) return null;
+      const extra = args.track.pluginExtra || {};
+      const songId = String(extra.track_id || extra.trackId || extra.songId || args.track.id || '').replace(/^(sd|qs):/i, '').trim();
+      if (!/^\d+$/.test(songId)) return { ok: false, message: '缺少汽水音乐曲目 ID' };
+
+      const session = await ensureFreshSessionIfLoggedIn();
+      if (!session) return null;
+      if (session.status === 'expired') {
+        return { ok: false, cookieExpired: true, message: '汽水音乐登录态已失效，无法同步收藏，请重新登录' };
+      }
+
+      const isFav = Boolean(args.isFavorite);
+      const hasOpenSdkGuard = Boolean(
+        session.ticket && session.guardKey && session.guardCert && session.guardTsSign
+      );
+
+      if (hasOpenSdkGuard) {
+        try {
+          if (isFav) {
+            await platformCommand(
+              '/media/collect/',
+              { media: [{ id: songId, type: 'track' }], scene: '', collect_action: 1 },
+              session
+            );
+          } else {
+            await platformCommand(
+              '/media/cancel/collect/',
+              { media: [{ id: songId, type: 'track' }] },
+              session
+            );
+          }
+          cache.playlists = Object.create(null);
+          return { ok: true };
+        } catch (e) {
+          if (e && e.authRequired) {
+            await markSodaSessionExpired(session);
+            return { ok: false, cookieExpired: true, message: '汽水音乐登录授权已失效，无法同步收藏，请重新扫码登录' };
+          }
+          if (!session.pcCookie) {
+            return { ok: false, message: '汽水收藏同步失败：' + String((e && e.message) || e) };
+          }
+        }
+      }
+
+      if (!session.pcCookie) {
+        return { ok: false, cookieExpired: true, message: '汽水音乐登录凭证不完整，请重新扫码登录' };
+      }
+      const deviceId = getDeviceId();
+      const pcQuery = 'aid=386088&iid=' + encodeURIComponent(deviceId) + '&version_code=30030000&device_platform=windows';
+      const path = isFav ? '/luna/pc/me/collection/media' : '/luna/pc/me/collection/media/delete';
+      const payload = isFav
+        ? { scene: '', media: [{ id: songId, type: 'track' }] }
+        : { media: [{ id: songId, type: 'track' }] };
+      try {
+        const res = await pcApiRequest('POST', PC_API + path + '?' + pcQuery, payload, session.pcCookie, PC_UA);
+        if (isSodaPcAuthExpired(res)) {
+          await markSodaSessionExpired(session);
+          return { ok: false, cookieExpired: true, message: '汽水音乐 Cookie 已失效，无法同步收藏，请重新登录' };
+        }
+        const statusInfo = res && res.status_info && typeof res.status_info === 'object' ? res.status_info : {};
+        const sc = Number(
+          (res && (res.status_code !== undefined ? res.status_code : (res.code !== undefined ? res.code : statusInfo.status_code))) || 0
+        );
+        if (sc !== 0) {
+          return {
+            ok: false,
+            message: String((res && (res.message || res.status_msg)) || statusInfo.status_msg || ('汽水收藏接口返回错误（' + sc + '）'))
+          };
+        }
+        cache.playlists = Object.create(null);
+        return { ok: true };
+      } catch (e) {
+        return { ok: false, message: '汽水收藏同步失败：' + String((e && e.message) || e) };
+      }
+    },
+
+    async onScrobble(args) {
+      if (!args || !args.track) return null;
+      const extra = args.track.pluginExtra || {};
+      const songId = String(extra.track_id || extra.trackId || extra.songId || args.track.id || '').replace(/^(sd|qs):/i, '').trim();
+      if (!/^\d+$/.test(songId)) return null;
+
+      const session = await ensureFreshSessionIfLoggedIn();
+      if (session && session.status === 'expired') {
+        return { ok: false, cookieExpired: true, message: '汽水音乐登录态已失效，播放记录无法回传，请重新登录' };
+      }
+
+      const event = args.event ? String(args.event).toLowerCase() : '';
+      const durationMs = Math.max(0, Number(args.durationMs || args.track.durationMs || 0));
+      const positionMs = Math.max(0, Number(args.positionMs || 0));
+      const playedMs = Math.max(0, Number(args.playedMs || 0));
+      const deviceId = getDeviceId();
+      const pcQuery = 'aid=386088&iid=' + encodeURIComponent(deviceId) + '&version_code=30030000&device_platform=windows';
+
+      try {
+        if (event === 'progress') {
+          const ok = await sendSodaApplog(session, true, [
+            makeSodaApplogEvent('player_metrics', {
+              group_type: 'track',
+              group_id: songId,
+              media_type: 'track',
+              type: 'progressed',
+              extra_data: formatSodaSeconds(positionMs / 1000),
+              duration: Math.max(0, durationMs / 1000)
+            })
+          ]);
+          return { ok };
+        }
+
+        if (event === 'start') {
+          let pcOk = false;
+          if (session && session.pcCookie) {
+            const recentRes = await pcApiRequest(
+              'POST',
+              PC_API + '/luna/pc/me/recently-played-media?' + pcQuery,
+              { media: [{ id: songId, type: 'track' }] },
+              session.pcCookie,
+              PC_UA
+            ).catch(() => null);
+            if (isSodaPcAuthExpired(recentRes)) {
+              await markSodaSessionExpired(session);
+              return { ok: false, cookieExpired: true, message: '汽水音乐 Cookie 已失效，播放记录无法回传，请重新登录' };
+            }
+            const actionRes = await pcApiRequest(
+              'POST',
+              PC_API + '/luna/pc/action?' + pcQuery,
+              {
+                actions: [{
+                  action_type: 'play',
+                  item_type: 'track',
+                  item_id: songId,
+                  scene_name: '',
+                  queue_type: '',
+                  sub_queue_type: '',
+                  is_collected: false,
+                  need_report_feed: false,
+                  feed_request_id: '',
+                  is_listen_video: false
+                }]
+              },
+              session.pcCookie,
+              PC_UA
+            ).catch(() => null);
+            if (isSodaPcAuthExpired(actionRes)) {
+              await markSodaSessionExpired(session);
+              return { ok: false, cookieExpired: true, message: '汽水音乐 Cookie 已失效，播放记录无法回传，请重新登录' };
+            }
+            pcOk = Boolean(recentRes || actionRes);
+          } else if (session && Date.now() - lastSdScrobbleAuthCheckAt > 30 * 60 * 1000) {
+            lastSdScrobbleAuthCheckAt = Date.now();
+            const health = await accountApi.checkHealth().catch(() => null);
+            if (health && (health.outcome === 'needs_login' || health.outcome === 'needsLogin')) {
+              return { ok: false, cookieExpired: true, message: '汽水音乐登录授权已失效，请重新扫码登录' };
+            }
+          }
+          const logOk = await sendSodaApplog(session, true, [
+            makeSodaApplogEvent('audio_play', {
+              group_type: 'track',
+              group_id: songId,
+              media_type: 'track'
+            })
+          ]).catch(() => false);
+          return { ok: Boolean(pcOk || logOk) };
+        }
+
+        if (event === 'end') {
+          if (playedMs <= 0) return { ok: true, skipped: true };
+          recordSodaPlayedMedia(songId, durationMs, playedMs);
+          const status = mapSodaEndReason(args.reason);
+          const durSec = Math.max(0, durationMs / 1000);
+          const totalMs = Math.max(1, durSec * 1000);
+          const pct = Math.max(0, Math.min(1, playedMs / totalMs));
+          const events = [
+            makeSodaApplogEvent('audio_over', {
+              group_type: 'track',
+              group_id: songId,
+              media_type: 'track',
+              duration: playedMs,
+              duration_pct: pct,
+              audio_over_status: status
+            })
+          ];
+          if (status !== 'pause') {
+            events.push(
+              makeSodaApplogEvent('audio_finish', {
+                group_type: 'track',
+                group_id: songId,
+                media_type: 'track',
+                duration: playedMs,
+                duration_pct: pct,
+                audio_finish_status: status,
+                foreground_dur: playedMs,
+                background_dur: 0,
+                is_lyrics_move: 0,
+                is_progress_bar_move: 0
+              }),
+              makeSodaApplogEvent('player_metrics', {
+                group_type: 'track',
+                group_id: songId,
+                media_type: 'track',
+                type: 'finish',
+                engine_version: 'v4',
+                cost: playedMs,
+                duration: durSec,
+                extra_data: ''
+              })
+            );
+          }
+          const ok = await sendSodaApplog(session, false, events);
+          return { ok };
+        }
+
+        // Legacy submission call without explicit `event`.
+        if (!args.submission) return null;
+        if (session && session.pcCookie) {
+          const res = await pcApiRequest(
+            'POST',
+            PC_API + '/luna/pc/me/recently-played-media?' + pcQuery,
+            { media: [{ id: songId, type: 'track' }] },
+            session.pcCookie,
+            PC_UA
+          );
+          if (isSodaPcAuthExpired(res)) {
+            await markSodaSessionExpired(session);
+            return { ok: false, cookieExpired: true, message: '汽水音乐 Cookie 已失效，请重新登录' };
+          }
+          await pcApiRequest(
+            'POST',
+            PC_API + '/luna/pc/action?' + pcQuery,
+            {
+              actions: [{
+                action_type: 'play',
+                item_type: 'track',
+                item_id: songId,
+                scene_name: '',
+                queue_type: '',
+                sub_queue_type: '',
+                is_collected: false,
+                need_report_feed: false,
+                feed_request_id: '',
+                is_listen_video: false
+              }]
+            },
+            session.pcCookie,
+            PC_UA
+          ).catch(() => null);
+          return { ok: true };
+        }
+        const ok = await sendSodaApplog(session, true, [
+          makeSodaApplogEvent('audio_play', {
+            group_type: 'track',
+            group_id: songId,
+            media_type: 'track'
+          })
+        ]);
+        return { ok };
+      } catch (_) {
+        return { ok: false };
+      }
+    },
 
     async getSupportedQualities() {
       return {
         activeScriptName: '汽水原生',
         bySource: {
-          sd: ['hires', 'flac', '320k', '128k'],
-          qs: ['hires', 'flac', '320k', '128k']
+          sd: ['sky', 'hires', 'flac', '320k', '128k'],
+          qs: ['sky', 'hires', 'flac', '320k', '128k']
         }
       };
     },
@@ -1713,6 +2483,25 @@
 
     async getHotSearch() {
       try {
+        const body = await pcApiRequest('GET', PC_API + '/luna/suggest-words/default?aid=386088&app_name=luna_pc&device_platform=windows&version_code=30030000', null, null, PC_UA);
+        const found = [];
+        const seen = Object.create(null);
+        function walk(node, depth) {
+          if (!node || depth > 6 || found.length >= 15) return;
+          if (Array.isArray(node)) { for (const x of node) walk(x, depth + 1); return; }
+          if (typeof node === 'object') {
+            const w = node.word || node.keyword || node.query || node.suggestion || node.display_text || node.show_word;
+            if (typeof w === 'string' && w.trim() && !seen[w.trim()]) {
+              seen[w.trim()] = true;
+              found.push({ keyword: w.trim(), badge: found.length < 3 ? 'HOT' : undefined });
+            }
+            for (const k of Object.keys(node)) walk(node[k], depth + 1);
+          }
+        }
+        walk(body, 0);
+        if (found.length) return { words: found };
+      } catch (_) {}
+      try {
         const feed = await fetchFeedSongs('', true, 12);
         return {
           words: feed.tracks.slice(0, 12).map((t, idx) => ({
@@ -1726,6 +2515,38 @@
       }
     },
 
+    async getSearchTips(args) {
+      const q = String((args && args.query) || '').trim();
+      if (!q) return { tips: [] };
+      try {
+        const body = await pcApiRequest(
+          'GET',
+          PC_API + '/luna/pc/sug?aid=386088&app_name=luna_pc&device_platform=windows&version_code=30030000&q=' + encodeURIComponent(q) + '&sug_scene=main&sug_search_id=' + Date.now(),
+          null,
+          null,
+          PC_UA
+        );
+        const tips = [];
+        const seen = Object.create(null);
+        function walk(node, depth) {
+          if (!node || depth > 6 || tips.length >= 10) return;
+          if (Array.isArray(node)) { for (const x of node) walk(x, depth + 1); return; }
+          if (typeof node === 'object') {
+            const w = node.suggestion || node.word || node.query || node.sug || node.keyword || node.content || node.display_text;
+            if (typeof w === 'string' && w.trim() && !seen[w.trim()]) {
+              seen[w.trim()] = true;
+              tips.push(w.trim());
+            }
+            for (const k of Object.keys(node)) walk(node[k], depth + 1);
+          }
+        }
+        walk(body, 0);
+        return { tips };
+      } catch (_) {
+        return { tips: [] };
+      }
+    },
+
     async getLyrics(args) {
       const track = args && args.track;
       const extra = (track && track.pluginExtra) || {};
@@ -1735,53 +2556,33 @@
         .replace(/^(sd|qs):/i, '')
         .trim();
       if (!/^\d{1,30}$/.test(songId)) return null;
-      const detail = await fetchTrackDetail(songId);
+      const detail = await fetchTrackDetail(songId).catch(() => null);
       const info = detail && detail.display_info && detail.display_info.lyric_info;
-      if (!info || typeof info !== 'object') return null;
-      const entity = info.lyric_entity && typeof info.lyric_entity === 'object' ? info.lyric_entity : null;
-      let lrc = String(info.lrc || info.lyric || info.content || (entity && entity.content) || '').trim();
-      if (entity && String(entity.type || '').toLowerCase() === 'krc' && lrc) {
-        lrc = convertKrcToLrc(lrc);
+      if (info && typeof info === 'object') {
+        const entity = info.lyric_entity && typeof info.lyric_entity === 'object' ? info.lyric_entity : null;
+        const rawContent = String(
+          (entity && entity.content) || info.lrc || info.lyric || info.content || ''
+        ).trim();
+        const isKrc =
+          (entity && String(entity.type || '').toLowerCase() === 'krc') ||
+          /\[\d+,\d+\]\s*<\d+,\d+(?:,\d+)?>/.test(rawContent);
+        const lrc = isKrc && rawContent ? convertKrcToLrc(rawContent) : rawContent;
+        const tlrc = String(info.translate_lyric || info.tlyric || '').trim();
+        const rlrc = String(info.roman_lyric || info.rlyric || '').trim();
+        if (lrc || (isKrc && rawContent)) {
+          return {
+            lyric: lrc || rawContent,
+            ...(tlrc ? { tlyric: tlrc } : {}),
+            ...(rlrc ? { rlyric: rlrc } : {}),
+            ...(isKrc && rawContent ? { lxlyric: rawContent } : {})
+          };
+        }
       }
-      const tlrc = String(info.translate_lyric || info.tlyric || '').trim();
-      if (!lrc) return null;
-      return {
-        lyric: lrc,
-        ...(tlrc ? { tlyric: tlrc } : {})
-      };
+      return fetchWebTrackLyricFallback(songId);
     },
 
     async getHomeSections() {
       const sections = [];
-
-      // 顶部品牌位：模仿汽水音乐首页顶栏，点击进漫游与歌单广场。
-      sections.push({
-        id: 'sd.brand',
-        type: 'hero_banner',
-        items: [
-          {
-            id: 'sd_brand_item',
-            title: '汽水音乐 · 发现好音乐',
-            subtitle: '音乐漫游电台 · 热门歌单广场',
-            actionId: 'openRecommend',
-            payload: {},
-            presentation: { badges: [{ text: '汽水音乐' }] }
-          }
-        ]
-      });
-
-      // 官方首页金刚区：常用入口一行直达，actionId 全部沿用现有能力。
-      sections.push({
-        id: 'sd.quick',
-        type: 'chips_bar',
-        chips: [
-          { id: 'sd_q_roam', label: '音乐漫游', selected: false, actionId: 'playFeedTrack', payload: { sceneId: '', sceneName: '默认漫游', index: 0 } },
-          { id: 'sd_q_liked', label: '我喜欢的音乐', selected: false, actionId: 'openLiked', payload: {} },
-          { id: 'sd_q_pl', label: '我的歌单', selected: false, actionId: 'openUserPlaylists', payload: {} },
-          { id: 'sd_q_recent', label: '最近播放', selected: false, actionId: 'openRecent', payload: {} }
-        ]
-      });
-
       try {
         const feed = await fetchFeedSongs('', true, 12);
         lastFeedTracks = feed.tracks;
@@ -1789,7 +2590,7 @@
         if (feed.tracks.length) {
           sections.push({
             id: 'sd.feed',
-            type: 'media_list',
+            type: 'horizontal_shelf',
             title: '汽水音乐 · 漫游推荐',
             items: feed.tracks.slice(0, 10).map((t, idx) => ({
               id: t.id,
@@ -1797,8 +2598,8 @@
               subtitle: t.artist,
               coverUrl: t.coverUrl,
               actionId: 'playFeedTrack',
-              payload: { sceneId: '', index: idx, sceneName: '默认漫游' },
-              presentation: { badges: [{ text: '漫游推荐' }] }
+              payload: { sceneId: '', index: idx },
+              presentation: { badges: [{ text: '汽水' }] }
             }))
           });
         }
@@ -1808,10 +2609,9 @@
         if (playlists.length) {
           sections.push({
             id: 'sd.playlists',
-            type: 'dial_grid',
-            columns: 3,
+            type: 'horizontal_shelf',
             title: '汽水音乐 · 热门歌单',
-            items: playlists.slice(0, 9).map((pl) => ({
+            items: playlists.slice(0, 10).map((pl) => ({
               id: 'pl_' + pl.id,
               title: pl.name,
               subtitle: pl.author || '汽水音乐',
@@ -1856,6 +2656,180 @@
 
       if (actionId === 'startQrLogin') {
         return accountApi.startLogin({ method: 'qr' });
+      }
+      if (actionId === 'completePcWebLogin' || actionId === 'completePcCookieLogin') {
+        const rawCookie = String(payload.cookie || '').trim();
+        if (!rawCookie || !/sessionid/i.test(rawCookie)) {
+          return { toast: '未检测到有效汽水音乐 sessionid Cookie，请确认已完成登录' };
+        }
+        try {
+          const me = await pcApiRequest('GET', PC_API + '/luna/pc/me?aid=386088', null, rawCookie, PC_UA);
+          const info = me && me.my_info;
+          if (!info || !info.id) {
+            return { toast: '汽水网页 Cookie 校验未通过，请重新登录' };
+          }
+          const { session } = await loadSessionWithRev();
+          const merged = Object.assign({}, session || {}, {
+            pcCookie: rawCookie,
+            userId: (session && session.userId) || String(info.id),
+            user: (session && session.user) || {
+              id: String(info.id),
+              nickname: String(info.nickname || '汽水用户'),
+              avatar: qishuiImage(info.medium_avatar_url),
+              isVip: Boolean(info.is_vip)
+            },
+            status: 'healthy',
+            lastVerifiedAt: nowSec()
+          });
+          await saveSession(merged);
+          return { accountChanged: true, refreshView: true, toast: '汽水网页 Cookie 已保存：' + merged.user.nickname };
+        } catch (e) {
+          return { toast: '校验汽水 Cookie 失败：' + String(e) };
+        }
+      }
+      if (actionId === 'selectPrefMode') {
+        activePrefMode = String(payload.prefMode || '').trim() || null;
+        return {
+          page: await globalThis.sollinPlugin.getLibraryPage({ filterChipId: lastSceneId || 'default' }),
+          replacePage: true,
+          toast: activePrefMode === 'familiar' ? '已切换至熟悉口味' : (activePrefMode === 'fresh' ? '已切换至发现新鲜' : '已恢复均衡推荐')
+        };
+      }
+      if (actionId === 'openCharts') {
+        const charts = await fetchOfficialCharts();
+        return {
+          page: {
+            id: 'sd_official_charts',
+            title: '汽水音乐 · 官方排行榜',
+            subtitle: '共 ' + charts.length + ' 个官方榜单',
+            headerActions: [{ id: 'openRecommend', label: '返回', iconName: 'back', payload: {} }],
+            blocks: [{
+              id: 'sd_charts_grid',
+              type: 'grouped_cards',
+              title: '官方排行榜',
+              columns: 2,
+              items: charts.map(c => ({
+                id: 'ch_' + c.id,
+                title: c.title,
+                subtitle: '汽水官方榜',
+                coverUrl: c.coverUrl,
+                actionId: 'openChartDetail',
+                payload: { chartId: c.id, title: c.title }
+              }))
+            }]
+          }
+        };
+      }
+      if (actionId === 'openChartDetail') {
+        const detail = await fetchChartTracks(payload.chartId);
+        const page = buildTrackPage(
+          'sd_chart_' + detail.id,
+          detail.title,
+          '汽水官方榜 · 共 ' + detail.tracks.length + ' 首',
+          detail.tracks,
+          'playChartTrack',
+          { chartId: detail.id },
+          { coverUrl: detail.coverUrl }
+        );
+        page.headerActions = page.headerActions.concat([{ id: 'openCharts', label: '返回榜单', iconName: 'back', payload: {} }]);
+        return { page };
+      }
+      if (actionId === 'playChartTrack') {
+        const detail = await fetchChartTracks(payload.chartId);
+        return { playTracks: detail.tracks || [], startIndex: Number(payload.index || 0) };
+      }
+      if (actionId === 'openAlbum') {
+        const albumId = String(payload.albumId || payload.id || '');
+        if (!albumId) return {};
+        const detail = await fetchPcAlbumDetail(albumId, payload);
+        cachedSdExtras['alb_' + albumId] = detail.tracks;
+        return {
+          page: buildTrackPage(
+            'sd_album_' + albumId,
+            detail.name,
+            detail.artist + ' · 共 ' + detail.tracks.length + ' 首',
+            detail.tracks,
+            'playCachedSdExtra',
+            { key: 'alb_' + albumId },
+            detail
+          )
+        };
+      }
+      if (actionId === 'openArtist') {
+        const artistId = String(payload.artistId || payload.id || '');
+        if (!artistId) return {};
+        const detail = await fetchPcArtistDetail(artistId, payload);
+        cachedSdExtras['art_' + artistId] = detail.tracks;
+        return {
+          page: buildTrackPage(
+            'sd_artist_' + artistId,
+            detail.name,
+            '汽水歌手热门单曲 · 共 ' + detail.tracks.length + ' 首',
+            detail.tracks,
+            'playCachedSdExtra',
+            { key: 'art_' + artistId },
+            detail
+          )
+        };
+      }
+      if (actionId === 'openCollectedAlbums') {
+        const albums = await fetchCollectedAlbums().catch(() => []);
+        return {
+          page: {
+            id: 'sd_collected_albums',
+            title: '汽水音乐 · 收藏专辑',
+            subtitle: '共 ' + albums.length + ' 张收藏专辑',
+            headerActions: [{ id: 'openRecommend', label: '返回', iconName: 'back', payload: {} }],
+            blocks: albums.length
+              ? [{
+                  id: 'sd_col_albums_grid',
+                  type: 'dial_grid',
+                  title: '收藏的专辑（' + albums.length + '）',
+                  columns: 2,
+                  items: albums.map(a => ({
+                    id: 'alb_' + a.id,
+                    title: a.name,
+                    subtitle: a.artist,
+                    coverUrl: a.coverUrl,
+                    actionId: 'openAlbum',
+                    payload: { albumId: a.id, name: a.name, artist: a.artist, coverUrl: a.coverUrl }
+                  }))
+                }]
+              : [{ id: 'sd_col_albums_empty', type: 'empty_state', title: '暂无收藏专辑', subtitle: '收藏专辑后会同步显示在此处' }]
+          }
+        };
+      }
+      if (actionId === 'openFollowedArtists') {
+        const artists = await fetchFollowedArtists().catch(() => []);
+        return {
+          page: {
+            id: 'sd_followed_artists',
+            title: '汽水音乐 · 关注歌手',
+            subtitle: '共关注 ' + artists.length + ' 位歌手',
+            headerActions: [{ id: 'openRecommend', label: '返回', iconName: 'back', payload: {} }],
+            blocks: artists.length
+              ? [{
+                  id: 'sd_fol_artists_grid',
+                  type: 'dial_grid',
+                  title: '关注的歌手（' + artists.length + '）',
+                  columns: 2,
+                  items: artists.map(ar => ({
+                    id: 'art_' + ar.id,
+                    title: ar.name,
+                    subtitle: '汽水歌手',
+                    coverUrl: ar.coverUrl,
+                    actionId: 'openArtist',
+                    payload: { artistId: ar.id, name: ar.name, coverUrl: ar.coverUrl },
+                    presentation: { coverShape: 'circle' }
+                  }))
+                }]
+              : [{ id: 'sd_fol_empty', type: 'empty_state', title: '暂无关注歌手', subtitle: '需通过汽水网页/Cookie 登录后同步关注歌手' }]
+          }
+        };
+      }
+      if (actionId === 'playCachedSdExtra') {
+        const list = cachedSdExtras[String(payload.key || '')] || [];
+        return { playTracks: list, startIndex: Number(payload.index || 0) };
       }
       if (actionId === 'openAccountPanel') {
         return { openAccountPanel: true };
@@ -2038,262 +3012,6 @@
       };
     }
   };
-})();
-
-// ---------------------------------------------------------------------------
-// 页内返回条：宿主页面头部没有渲染 headerActions 里的返回按钮，这里在由
-// invokeAction 返回的每个子页顶部插入一条「← 返回」chips_bar。
-// 返回目标由本插件内的小型页面栈决定；栈空时调用 getLibraryPage() 回到主页。
-// 不改动原有 actionId 与页面内容，只在 blocks 头部追加返回条。
-// ---------------------------------------------------------------------------
-;(function () {
-  var plugin = globalThis.sollinPlugin;
-  if (!plugin || typeof plugin.invokeAction !== 'function') return;
-  var PREFIX = 'sd';
-  var ROOT_PREFIXES = ["sd_library_"];
-  var BACK_ACTION = PREFIX + '_navBack';
-  var rawInvoke = plugin.invokeAction.bind(plugin);
-  var rawLibrary = typeof plugin.getLibraryPage === 'function' ? plugin.getLibraryPage.bind(plugin) : null;
-  var stack = [];
-  var current = null;
-  var knownRoots = {};
-  var marked = typeof WeakSet !== 'undefined' ? new WeakSet() : null;
-  var depth = 0;
-
-  function keyOf(page) {
-    if (!page) return '';
-    return String(page.id || page.title || '');
-  }
-  function isRootPage(page) {
-    var k = keyOf(page);
-    if (!k) return false;
-    if (knownRoots[k]) return true;
-    for (var i = 0; i < ROOT_PREFIXES.length; i++) {
-      if (k.indexOf(ROOT_PREFIXES[i]) === 0) return true;
-    }
-    return false;
-  }
-  function alreadyHasBack(page) {
-    var blocks = page && Array.isArray(page.blocks) ? page.blocks : [];
-    for (var i = 0; i < blocks.length; i++) {
-      var b = blocks[i];
-      if (!b || b.type !== 'chips_bar' || !Array.isArray(b.chips)) continue;
-      if (/(^|[-_])back/i.test(String(b.id || ''))) return true;
-      for (var j = 0; j < b.chips.length; j++) {
-        var c = b.chips[j] || {};
-        var label = String(c.label || '');
-        if (label.indexOf('返回') !== -1 || label.indexOf('←') !== -1) return true;
-      }
-    }
-    return false;
-  }
-  function trimText(s, n) {
-    s = String(s || '').replace(/\s+/g, ' ').trim();
-    return s.length > n ? s.slice(0, n) + '…' : s;
-  }
-  function decorate(page) {
-    if (!page || typeof page !== 'object' || !Array.isArray(page.blocks)) return page;
-    if (marked && marked.has(page)) return page;
-    if (isRootPage(page) || alreadyHasBack(page)) return page;
-    var label = '返回首页';
-    if (stack.length) {
-      var prev = stack[stack.length - 1];
-      var t = trimText(prev && (prev.title || prev.id), 10);
-      label = t ? ('返回 ' + t) : '返回上一页';
-    }
-    try {
-      page.blocks.unshift({
-        id: PREFIX + '_back_bar',
-        type: 'chips_bar',
-        chips: [{
-          id: PREFIX + '_back_chip',
-          label: '← ' + label,
-          selected: false,
-          actionId: BACK_ACTION,
-          payload: {}
-        }]
-      });
-      if (marked) marked.add(page);
-    } catch (_) {}
-    return page;
-  }
-  async function homePage() {
-    if (!rawLibrary) return null;
-    try {
-      var p = await rawLibrary({});
-      if (p && typeof p === 'object' && Array.isArray(p.blocks)) {
-        knownRoots[keyOf(p)] = true;
-        return p;
-      }
-    } catch (_) {}
-    return null;
-  }
-
-  plugin.invokeAction = async function (args) {
-    var actionId = args && args.actionId;
-    if (actionId === BACK_ACTION) {
-      if (stack.length) {
-        current = stack.pop();
-        return { page: current, replacePage: true };
-      }
-      var home = await homePage();
-      if (home) {
-        current = home;
-        return { page: home, replacePage: true };
-      }
-      return { toast: '已到最上层' };
-    }
-    if (depth > 0) return rawInvoke(args);
-    depth++;
-    var res;
-    try {
-      res = await rawInvoke(args);
-    } finally {
-      depth--;
-    }
-    var page = res && res.page;
-    if (page && typeof page === 'object' && Array.isArray(page.blocks)) {
-      var k = keyOf(page);
-      var curKey = current ? keyOf(current) : '';
-      if (!current) {
-        current = page;
-      } else if (k && k === curKey) {
-        current = page;
-      } else if (isRootPage(page)) {
-        current = page;
-        stack.length = 0;
-      } else {
-        stack.push(current);
-        if (stack.length > 20) stack.shift();
-        current = page;
-      }
-      decorate(page);
-    }
-    return res;
-  };
-})();
-
-;/* V3 official-style home quick navigation: generated without changing platform APIs. */
-(function(){
- var p=globalThis.sollinPlugin; if(!p||typeof p.getLibraryPage!=="function") return;
- var original=p.getLibraryPage.bind(p); var actions=["openRecommend", "openUserPlaylists"]; var labels=["推荐", "我的歌单"]; var prefix="sd";
- p.getLibraryPage=async function(args){
-  var page=await original(args); if(!page||!Array.isArray(page.blocks)) return page;
-  var chip=args&&args.filterChipId!=null?String(args.filterChipId):"";
-  var isRoot=!chip||chip==="default";
-  if(!isRoot) return page;
-  if(page.blocks.some(function(b){return b&&b.id===prefix+"_v4_home_quick";})) return page;
-  page.blocks.forEach(function(b){
-   if(!b||typeof b!=="object") return;
-   
-   if(b.type==="grouped_cards") b.columns=2;
-  });
-  var items=actions.map(function(a,i){return {id:prefix+"_v4_quick_"+i,title:labels[i],subtitle:"快速进入",actionId:a,payload:{}};});
-  page.blocks.unshift({id:prefix+"_v4_home_quick",type:"grouped_cards",title:"快捷入口",columns:2,items:items});
-  return page;
- };
-})();
-
-;/* V7 album layout: album collections use a consistent three-column grid. */
-(function(){
- var p=globalThis.sollinPlugin; if(!p) return;
- function normalize(page){
-  if(!page||!Array.isArray(page.blocks)) return page;
-  page.blocks.forEach(function(b){
-   if(!b||typeof b!=="object") return;
-   var title=String(b.title||""); var id=String(b.id||"");
-   var items=Array.isArray(b.items)?b.items:[];
-   var albumLike=/专辑|album/i.test(title+" "+id) || items.some(function(it){return it&&(/openAlbum/i.test(String(it.actionId||"")) || /^al_/.test(String(it.id||"")));});
-   if(albumLike){
-    if(b.type==="horizontal_shelf") b.type="dial_grid";
-    if(b.type==="dial_grid") b.columns=3;
-   }
-  });
-  return page;
- }
- if(typeof p.getLibraryPage==="function"){
-  var get=p.getLibraryPage.bind(p);
-  p.getLibraryPage=async function(args){return normalize(await get(args));};
- }
- if(typeof p.invokeAction==="function"){
-  var invoke=p.invokeAction.bind(p);
-  p.invokeAction=async function(args){var result=await invoke(args); if(result&&result.page) result.page=normalize(result.page); return result;};
- }
-})();
-
-;/* V10 action error feedback: convert uncaught action failures into a safe user-facing toast. */
-(function(){
- var p=globalThis.sollinPlugin; if(!p||p.__v10ActionErrorFeedback||typeof p.invokeAction!=="function") return;
- p.__v10ActionErrorFeedback=true;
- var invoke=p.invokeAction.bind(p);
- p.invokeAction=async function(args){
-  try { return await invoke(args); }
-  catch(err) {
-   return {toast:"操作暂时失败，请检查网络连接或稍后重试。"};
-  }
- };
-})();
-
-;/* V16 page cache: short-lived, bounded, in-memory only. */
-(function(){
-  var p=globalThis.sollinPlugin;
-  if(!p||p.__v16PageCache||typeof p.getLibraryPage!=='function') return;
-  p.__v16PageCache=true;
-  var store=new Map(), totalBytes=0, MAX_ENTRIES=40, MAX_BYTES=4*1024*1024;
-  function stable(v){
-    if(v===null||typeof v!=='object') return JSON.stringify(v);
-    if(Array.isArray(v)) return '['+v.map(stable).join(',')+']';
-    return '{'+Object.keys(v).sort().map(function(k){return JSON.stringify(k)+':'+stable(v[k]);}).join(',')+'}';
-  }
-  function ttl(args, actionId){
-    var a=args||{}, q=String(a.query||a.q||a.keyword||a.searchQuery|| (a.payload&&(a.payload.query||a.payload.keyword)) || '').trim();
-    var path=String(a.path||'');
-    var act=String(actionId||a.actionId||'').toLowerCase();
-    if(a.force===true||(a.payload&&a.payload.force===true)||/refresh|reload|force|retry|clearcache/.test(act)) return 0;
-    if(q||/search/i.test(path)||/search/i.test(act)) return 60*1000;
-    if(/mine|history|recent|favorite|fav|starred|account|profile/i.test(path+' '+act)) return 90*1000;
-    if(/album|podcast|book|course|artist|playlist|detail/i.test(path+' '+act)) return 5*60*1000;
-    return 3*60*1000;
-  }
-  function read(key){
-    var x=store.get(key); if(!x) return null;
-    if(x.expires<=Date.now()){store.delete(key);totalBytes-=x.bytes;return null;}
-    store.delete(key);store.set(key,x);return x.value;
-  }
-  function write(key,value,life){
-    if(!life||!value) return;
-    var copy, raw;
-    try{raw=JSON.stringify(value);if(!raw||raw.length>MAX_BYTES)return;copy=JSON.parse(raw);}catch(_){return;}
-    var bytes=raw.length;
-    if(store.has(key)){totalBytes-=store.get(key).bytes;store.delete(key);}
-    while(store.size>=MAX_ENTRIES||totalBytes+bytes>MAX_BYTES){var first=store.keys().next().value;if(first===undefined)break;totalBytes-=store.get(first).bytes;store.delete(first);}
-    store.set(key,{value:copy,bytes:bytes,expires:Date.now()+life});totalBytes+=bytes;
-  }
-  function clear(){store.clear();totalBytes=0;}
-  function isMutation(action){return /^(?:toggle|like|unlike|favorite|unfavorite|collect|uncollect|save|delete|remove|add|create|edit|update|login|logout|complete|switch|follow|unfollow|subscribe|unsubscribe|mark|clear|renew|refresh|reload|retry)/i.test(String(action||''));}
-  var originalPage=p.getLibraryPage.bind(p);
-  p.getLibraryPage=async function(args){
-    var life=ttl(args,'');
-    if(!life)return await originalPage(args);
-    var key='library:'+stable(args||{}), cached=read(key);
-    if(cached)return cached;
-    var result=await originalPage(args);
-    write(key,result,life);
-    return result;
-  };
-  if(typeof p.invokeAction==='function'){
-    var originalAction=p.invokeAction.bind(p);
-    p.invokeAction=async function(args){
-      var action=String(args&&(args.actionId||args.id)||''), payload=(args&&args.payload)||{};
-      if(isMutation(action))clear();
-      var life=ttl(args,action), key='action:'+action+':'+stable(payload);
-      if(life){var cached=read(key);if(cached)return cached;}
-      var result=await originalAction(args);
-      if(result&&result.page&&life)write(key,result,life);
-      if(result&&(result.accountChanged||result.refreshView||result.refreshLibrary||result.invalidateCache))clear();
-      return result;
-    };
-  }
 })();
 
 ;/* P1 net deadline: race host.net.request against a JS timer.

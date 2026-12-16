@@ -25,9 +25,337 @@
     '-----END PUBLIC KEY-----';
 
   const LOGIN_METHODS = [
-    { id: 'phone_sms', label: '手机号验证码登录', kind: 'form', subtitle: '支持酷狗官方短信验证码与人机验证' },
+    { id: 'qr', label: '酷狗 App 扫码登录', kind: 'qr', subtitle: '使用酷狗音乐 / 概念版 App 扫码确认登录' },
+    { id: 'phone_sms', label: '手机号验证码登录', kind: 'form', subtitle: '支持酷狗官方短信验证码与安全验证' },
     { id: 'cookie', label: '导入 Cookie', kind: 'cookie', subtitle: '导入包含 userid 与 token 的酷狗 Cookie' }
   ];
+
+  const CONCEPT_APPID = '3116';
+  const CONCEPT_CLIENTVER = '11440';
+  const CONCEPT_SIGN_KEY = 'LnT6xpN3khm36zse0QzvmgTZ3waWdRSA';
+  const WEB_SIGN_KEY = 'NVPh5oo715z5DIWAeQlhMDsWXXQV4hwt';
+  const CONCEPT_ANDROID_UA = 'Android15-1070-11440-46-0-DiscoveryDRADProtocol-wifi';
+  const CONCEPT_BROWSER_UA = 'Mozilla/5.0 (iPhone; CPU iPhone OS 16_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148';
+  const CONCEPT_RSA_PUBLIC_KEY =
+    '-----BEGIN PUBLIC KEY-----\n' +
+    'MIGfMA0GCSqGSIb3DQEBAQUAA4GNADCBiQKBgQDECi0Np2UR87scwrvTr72L6oO01rBbbBPriSDFPxr3Z5syug0O24QyQO8bg27+0+4kBzTBTBOZ/WWU0WryL1JSXRTXLgFVxtzIY41Pe7lPOgsfTCn5kZcvKhYKJesKnnJDNr5/abvTGf+rHG3YRwsCHcQ08/q6ifSioBszvb3QiwIDAQAB\n' +
+    '-----END PUBLIC KEY-----';
+
+  const qrSessions = {};
+  const cachedKgExtras = {};
+  let fmLastTrack = null;
+
+  function sortedJsonKg(val) {
+    if (val === null || typeof val !== 'object') return JSON.stringify(val);
+    if (Array.isArray(val)) return '[' + val.map(sortedJsonKg).join(',') + ']';
+    const keys = Object.keys(val).sort();
+    return '{' + keys.map(k => JSON.stringify(k) + ':' + sortedJsonKg(val[k])).join(',') + '}';
+  }
+
+  function kugouSignWithSalt(salt, params, bodyStr) {
+    const keys = Object.keys(params || {}).sort();
+    const joined = keys.map(k => k + '=' + String(params[k])).join('');
+    return host.utils.crypto.md5(salt + joined + String(bodyStr || '') + salt);
+  }
+
+  function conceptRsaRawHex(str) {
+    const enc = host.utils.crypto.rsaEncrypt(String(str), CONCEPT_RSA_PUBLIC_KEY, 'right_zero');
+    return host.utils.buffer.bufToString(enc, 'hex').toUpperCase();
+  }
+
+  function conceptRsaPkcs1Hex(str) {
+    const enc = host.utils.crypto.rsaEncrypt(String(str), CONCEPT_RSA_PUBLIC_KEY, 'pkcs1');
+    return host.utils.buffer.bufToString(enc, 'hex');
+  }
+
+  function conceptAes128EncryptBytes(plainStr, password) {
+    const digest = host.utils.crypto.md5(String(password));
+    return host.utils.crypto.aesEncrypt(String(plainStr), 'aes-128-cbc', digest.slice(0, 16), digest.slice(16, 32));
+  }
+
+  function conceptAes128DecryptBytes(cipherBytes, password) {
+    const digest = host.utils.crypto.md5(String(password));
+    const plain = host.utils.crypto.aesDecrypt(cipherBytes, 'aes-128-cbc', digest.slice(0, 16), digest.slice(16, 32));
+    return host.utils.buffer.bufToString(plain, 'utf8');
+  }
+
+  function formatKgBytes(bytes) {
+    const n = Number(bytes) || 0;
+    if (n <= 0) return '0 B';
+    if (n >= 1024 * 1024 * 1024) return (n / (1024 * 1024 * 1024)).toFixed(2) + ' GB';
+    if (n >= 1024 * 1024) return (n / (1024 * 1024)).toFixed(1) + ' MB';
+    return Math.round(n / 1024) + ' KB';
+  }
+
+  function formatKgDate(val) {
+    const s = String(val || '').trim();
+    if (!s || s === '0') return '';
+    if (/^\d{4}-\d{2}-\d{2}/.test(s)) return s.slice(0, 10);
+    const n = Number(s);
+    if (n > 1000000000) {
+      const d = new Date(n < 1e12 ? n * 1000 : n);
+      return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+    }
+    return '';
+  }
+
+  async function conceptRequest(method, url, cred, extraParams, bodyObj, extraHeaders, useSortedBody) {
+    const ts = String(nowSec());
+    const params = Object.assign({
+      appid: CONCEPT_APPID,
+      clientver: CONCEPT_CLIENTVER,
+      uuid: '-',
+      clienttime: ts,
+      mid: (cred && cred.mid) || newDevice().mid,
+      dfid: (cred && cred.dfid) || '-',
+      userid: String((cred && cred.userId) || '0'),
+      token: String((cred && cred.token) || '')
+    }, extraParams || {});
+    const bodyStr = bodyObj === undefined || bodyObj === null
+      ? ''
+      : (typeof bodyObj === 'string' ? bodyObj : (useSortedBody ? sortedJsonKg(bodyObj) : JSON.stringify(bodyObj)));
+    params.signature = kugouSignWithSalt(CONCEPT_SIGN_KEY, params, bodyStr);
+    const headers = Object.assign({
+      'User-Agent': CONCEPT_ANDROID_UA,
+      mid: params.mid,
+      dfid: params.dfid,
+      Cookie: 'userid=' + params.userid + '; token=' + params.token + '; KUGOU_API_MID=' + params.mid + '; dfid=' + params.dfid
+    }, extraHeaders || {});
+    if (bodyStr) headers['Content-Type'] = headers['Content-Type'] || 'application/json';
+    return host.net.request({
+      url: url + '?' + buildQuery(params),
+      method: method || 'GET',
+      headers,
+      body: bodyStr || undefined
+    });
+  }
+
+  async function registerRealDfid(cred) {
+    if (!cred || !cred.userId || !cred.token) return null;
+    try {
+      const password = randomChars(6, 'abcdefghijklmnopqrstuvwxyz0123456789');
+      const guid = randomChars(32, '0123456789abcdef');
+      const devInfo = {
+        availableRamSize: 4983533568, availableRomSize: 48114719, availableSDSize: 48114717,
+        basebandVer: '', batteryLevel: 100, batteryStatus: 3, brand: 'Redmi', buildSerial: 'unknown',
+        device: 'marble', imei: guid, imsi: '', manufacturer: 'Xiaomi', uuid: guid,
+        accelerometer: false, gyroscope: false
+      };
+      const bodyB64 = host.utils.buffer.bufToString(conceptAes128EncryptBytes(JSON.stringify(devInfo), password), 'base64');
+      const pHex = conceptRsaPkcs1Hex(JSON.stringify({ aes: password, uid: Number(cred.userId) || 0, token: cred.token }));
+      const resp = await conceptRequest(
+        'POST',
+        'https://userservice.kugou.com/risk/v2/r_register_dev',
+        Object.assign({}, cred, { dfid: '-' }),
+        { dfid: '-', part: '1', platid: '1', p: pHex },
+        bodyB64,
+        { 'x-router': 'userservice.kugou.com', 'Content-Type': 'application/json' },
+        false
+      );
+      let parsed = resp.body && typeof resp.body === 'object' ? resp.body : null;
+      if (!parsed && resp.bodyBase64) {
+        try {
+          const dec = conceptAes128DecryptBytes(host.utils.buffer.from(resp.bodyBase64, 'base64'), password);
+          parsed = JSON.parse(dec);
+        } catch (_) {}
+      }
+      const dfid = parsed && parsed.data && parsed.data.dfid;
+      return dfid ? String(dfid) : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  async function fetchKgUnionVip(cred) {
+    if (!cred || !cred.userId || !cred.token) return null;
+    try {
+      const resp = await conceptRequest('GET', 'https://kugouvip.kugou.com/v1/get_union_vip', cred, {
+        busi_type: 'concept',
+        product_type: 'svip',
+        opt_product_types: 'dvip,qvip'
+      });
+      const root = resp.body || {};
+      const d = root.data;
+      if (Number(root.status) === 1 && d && typeof d === 'object') {
+        const vt = Number(d.vip_type || 0);
+        const label = d.vip_name || (vt === 6 ? '超级 VIP' : (vt === 11 ? '豪华 VIP' : (vt > 0 ? 'VIP 会员' : '非会员')));
+        const expire = formatKgDate(d.expire_time || d.vip_end_time || '');
+        return { vipType: vt, vipLabel: String(label), vipExpire: expire };
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  const cachedKgListVer = Object.create(null);
+  const kgMixMetaCache = Object.create(null);
+
+  async function fetchPrivatePlaylistTracks(cred, listId, page) {
+    const pg = Math.max(1, Number(page) || 1);
+    const resp = await conceptRequest(
+      'POST',
+      'https://gateway.kugou.com/v4/get_list_all_file',
+      cred,
+      { listid: String(listId), page: String(pg), pagesize: '200' },
+      {
+        listid: String(listId),
+        page: pg,
+        pagesize: 200,
+        area_code: 1,
+        show_relate_goods: 0,
+        allplatform: 1,
+        show_cover: 1,
+        type: 0,
+        userid: Number(cred.userId) || 0,
+        token: cred.token
+      },
+      { 'x-router': 'cloudlist.service.kugou.com' },
+      false
+    );
+    const root = resp.body || {};
+    if (root.data && root.data.list_ver != null) {
+      cachedKgListVer[String(listId)] = Number(root.data.list_ver) || 0;
+    }
+    const list = (root.data && (Array.isArray(root.data.songs) ? root.data.songs : (Array.isArray(root.data.info) ? root.data.info : []))) || [];
+    return list;
+  }
+
+  async function fetchKgPersonalFm(cred, lastTrack) {
+    const device = { dfid: (cred && cred.dfid) || '-', mid: (cred && cred.mid) || newDevice().mid };
+    const nowMs = Date.now();
+    const bodyObj = {
+      appid: KG_APPID,
+      clienttime: nowMs,
+      mid: device.mid,
+      action: 'play',
+      recommend_source_locked: 0,
+      song_pool_id: 0,
+      callerid: 0,
+      m_type: 1,
+      platform: 'ios',
+      area_code: 1,
+      remain_songcnt: 0,
+      clientver: KG_CLIENTVER,
+      is_overplay: lastTrack ? 1 : 0,
+      mode: 'normal',
+      fakem: 'ca981cfc583a4c37f28d2d49000013c16a0a',
+      key: host.utils.crypto.md5(KG_APPID + KG_SALT + KG_CLIENTVER + nowMs),
+      userid: Number((cred && cred.userId) || 0),
+      kguid: Number((cred && cred.userId) || 0),
+      token: String((cred && cred.token) || ''),
+      vip_type: Number((cred && cred.vipType) || 0)
+    };
+    if (lastTrack && lastTrack.pluginExtra && lastTrack.pluginExtra.hash) {
+      bodyObj.hash = String(lastTrack.pluginExtra.hash);
+      if (lastTrack.pluginExtra.albumAudioId) bodyObj.songid = Number(lastTrack.pluginExtra.albumAudioId) || 0;
+      if (lastTrack.durationMs) bodyObj.playtime = Math.round(lastTrack.durationMs / 1000);
+    }
+    const resp = await kgSignedPost(
+      'https://gateway.kugou.com/v2/personal_recommend',
+      device,
+      bodyObj,
+      {},
+      { 'x-router': 'persnfm.service.kugou.com', Cookie: cred ? buildKgCookie(cred) : '' }
+    );
+    const d = (resp.body && resp.body.data) || {};
+    const rows = Array.isArray(d.song_list) ? d.song_list : (Array.isArray(d.songs) ? d.songs : (Array.isArray(d.list) ? d.list : []));
+    const tracks = rows.map(mapRecSong).filter(Boolean);
+    if (tracks.length) fmLastTrack = tracks[tracks.length - 1];
+    return tracks;
+  }
+
+  async function fetchKgRecentHistory(cred) {
+    const resp = await conceptRequest(
+      'POST',
+      'https://gateway.kugou.com/playhistory/v1/get_songs',
+      cred,
+      {},
+      { userid: Number(cred.userId) || 0, token: cred.token, source_classify: 'app', to_subdivide_sr: 1 },
+      {},
+      true
+    );
+    const rows = (resp.body && resp.body.data && Array.isArray(resp.body.data.songs)) ? resp.body.data.songs : [];
+    return rows.map(r => mapCloudPlaylistSong((r && r.info) || r)).filter(Boolean);
+  }
+
+  async function fetchKgListenRank(cred, week) {
+    const ts = nowSec();
+    const pHex = conceptRsaRawHex(sortedJsonKg({ clienttime: ts, token: cred.token }));
+    const resp = await conceptRequest(
+      'POST',
+      'https://listenservice.kugou.com/v2/get_list',
+      cred,
+      { plat: '0' },
+      { t_userid: String(cred.userId), userid: String(cred.userId), list_type: week ? 0 : 1, area_code: 1, cover: 2, p: pHex },
+      {},
+      true
+    );
+    const rows = (resp.body && resp.body.data && Array.isArray(resp.body.data.lists)) ? resp.body.data.lists : [];
+    return rows.map(mapCloudPlaylistSong).filter(Boolean);
+  }
+
+  async function fetchKgFollowedArtists(cred) {
+    const ts = nowSec();
+    const pHex = conceptRsaRawHex(sortedJsonKg({ clienttime: ts, token: cred.token }));
+    const resp = await conceptRequest(
+      'POST',
+      'https://gateway.kugou.com/v4/follow_list',
+      cred,
+      { plat: '1' },
+      { merge: 2, need_iden_type: 1, ext_params: 'k_pic,jumptype,singerid,score', userid: String(cred.userId), type: 0, id_type: 0, p: pHex },
+      { 'x-router': 'relationuser.kugou.com' },
+      true
+    );
+    const rows = (resp.body && resp.body.data && Array.isArray(resp.body.data.lists)) ? resp.body.data.lists : [];
+    return rows.map(a => ({
+      id: String(a.singerid || a.id || ''),
+      name: decodeHtml(a.singername || a.nickname || '酷狗歌手'),
+      coverUrl: normalizeCover(a.k_pic || a.pic, 400)
+    })).filter(a => a.id);
+  }
+
+  async function fetchKgCloudDisk(cred) {
+    const ts = String(nowSec());
+    const password = randomChars(6, 'abcdefghijklmnopqrstuvwxyz0123456789');
+    const encBytes = conceptAes128EncryptBytes(JSON.stringify({ page: 1, pagesize: 100, getkmr: 1 }), password);
+    const pHex = conceptRsaPkcs1Hex(JSON.stringify({ aes: password, uid: Number(cred.userId) || 0, token: cred.token })).toUpperCase();
+    const key = host.utils.crypto.md5(CONCEPT_APPID + CONCEPT_SIGN_KEY + CONCEPT_CLIENTVER + ts);
+    const resp = await host.net.request({
+      url: 'https://mcloudservice.kugou.com/v1/get_list?clienttime=' + ts + '&mid=' + encodeURIComponent(cred.mid || '') + '&key=' + key + '&clientver=' + CONCEPT_CLIENTVER + '&appid=' + CONCEPT_APPID + '&p=' + pHex,
+      method: 'POST',
+      headers: { 'User-Agent': CONCEPT_ANDROID_UA, 'Content-Type': 'application/octet-stream' },
+      bodyBase64: host.utils.buffer.bufToString(encBytes, 'base64')
+    });
+    let parsed = (resp.body && typeof resp.body === 'object') ? resp.body : null;
+    if (!parsed && resp.bodyBase64) {
+      try {
+        const plain = conceptAes128DecryptBytes(host.utils.buffer.from(resp.bodyBase64, 'base64'), password);
+        parsed = JSON.parse(plain);
+      } catch (_) {}
+    }
+    const d = (parsed && parsed.data) || {};
+    const rows = Array.isArray(d.list) ? d.list : [];
+    const tracks = rows.map(item => {
+      const hash = String(item.hash || item.hash_std || '').toLowerCase();
+      const fullName = decodeHtml(item.name || '云盘歌曲');
+      const parts = fullName.split(' - ');
+      const artist = Array.isArray(item.authors) && item.authors.length
+        ? item.authors.map(a => a.author_name || a.name).filter(Boolean).join('、')
+        : (parts.length > 1 ? parts[0] : '酷狗云盘');
+      const title = parts.length > 1 ? parts.slice(1).join(' - ') : fullName;
+      return {
+        id: 'kg:' + (hash || String(item.audio_id || item.kv_id || '')),
+        sourceId: 'kg',
+        title,
+        artist,
+        album: decodeHtml((item.album_info && item.album_info.album_name) || '酷狗云盘'),
+        durationMs: Number(item.timelen || item.duration || 0),
+        coverUrl: normalizeCover(item.album_info && item.album_info.sizable_cover, 400),
+        quality: '320k',
+        pluginExtra: { hash, songmid: hash, kvId: String(item.kv_id || ''), audioId: String(item.audio_id || '') }
+      };
+    });
+    return { tracks, usedBytes: Number(d.used_size || 0), maxBytes: Number(d.max_size || 0) };
+  }
 
   const SORT_LIST = [
     { id: '5', name: '推荐' },
@@ -85,84 +413,6 @@
   const KG_VIEW_PAGES = 5;
   const KG_VIEW_SIZE = KG_API_LIMIT * KG_VIEW_PAGES;
 
-  // 统一网络层：缺省 15s 超时；412/429 触发全局冷却，避免一批请求连续硬撞风控。
-  // 注意：登录/发码类端点不自动重试，避免重复发送短信验证码。
-  const NET_GATE_MAX = 2;
-  const NET_GATE_GAP = 120;
-  const NET_RISK_COOLDOWN = 4000;
-  const netGate = { active: 0, queue: [], last: 0, blockedUntil: 0 };
-
-  function pumpNetGate() {
-    if (netGate.active >= NET_GATE_MAX || !netGate.queue.length) return;
-    if (Date.now() < netGate.blockedUntil) {
-      setTimeout(pumpNetGate, Math.min(1000, netGate.blockedUntil - Date.now()));
-      return;
-    }
-    const wait = NET_GATE_GAP - (Date.now() - netGate.last);
-    if (wait > 0) {
-      setTimeout(pumpNetGate, wait);
-      return;
-    }
-    const job = netGate.queue.shift();
-    netGate.active++;
-    netGate.last = Date.now();
-    Promise.resolve().then(job.task).then(function (value) {
-      job.resolve(value);
-    }, function (error) {
-      job.reject(error);
-    }).then(function () {
-      netGate.active--;
-      pumpNetGate();
-    });
-  }
-
-  function gatedNet(task) {
-    return new Promise(function (resolve, reject) {
-      netGate.queue.push({ task: task, resolve: resolve, reject: reject });
-      pumpNetGate();
-    });
-  }
-
-  function isLoginEndpoint(url) {
-    const u = String(url || '').toLowerCase();
-    return u.indexOf('/login') !== -1 || u.indexOf('/send_mobile_code') !== -1 ||
-      u.indexOf('/register') !== -1 || u.indexOf('/sms') !== -1;
-  }
-
-  function netReq(opts) {
-    const o = opts || {};
-    if (o.timeoutMs == null) o.timeoutMs = 15000;
-    const method = String(o.method || 'GET').toUpperCase();
-    const noRetry = isLoginEndpoint(o.url);
-    const task = function () { return host.net.request(o); };
-    const run = function () {
-      return gatedNet(task).then(function (resp) {
-        const status = resp && resp.statusCode;
-        if (status === 412 || status === 429) {
-          netGate.blockedUntil = Math.max(netGate.blockedUntil, Date.now() + NET_RISK_COOLDOWN);
-          if (!noRetry) {
-            return new Promise(function (resolve) {
-              setTimeout(resolve, NET_RISK_COOLDOWN);
-            }).then(function () { return gatedNet(task); });
-          }
-        }
-        return resp;
-      });
-    };
-    // 仅合并非登录 GET 的并发请求，保留酷狗原有风控队列和重试机制。
-    if (method !== 'GET' || noRetry) return run();
-    const key = JSON.stringify([o.url || '', o.headers || {}, o.timeoutMs]);
-    if (netReq._inflight[key]) return netReq._inflight[key];
-    const request = run();
-    netReq._inflight[key] = request;
-    request.then(
-      function () { if (netReq._inflight[key] === request) delete netReq._inflight[key]; },
-      function () { if (netReq._inflight[key] === request) delete netReq._inflight[key]; }
-    );
-    return request;
-  }
-  netReq._inflight = Object.create(null);
-
   let cachedTags = null;
   const cachedBoards = {};
   const cachedPlaylistInfo = {};
@@ -207,8 +457,9 @@
     if (!raw) return null;
     let url = String(raw).trim();
     if (!url || url === 'null' || url === 'undefined') return null;
-    const sz = String(size || 400);
-    url = url.replace(/\{size\}/g, sz);
+    const sz = String(size && size < 400 ? size : 480);
+    url = url.replace(/\{size_?\}/g, sz);
+    url = url.replace(/\/(?:150|160|240|320|400)\//g, '/' + sz + '/');
     if (url.startsWith('//')) url = 'https:' + url;
     else url = url.replace(/^http:\/\//i, 'https://');
     return url;
@@ -367,7 +618,7 @@
       signature: kugouAndroidSignature(params, bodyStr)
     });
     const url = baseUrl + (baseUrl.indexOf('?') === -1 ? '?' : '&') + buildQuery(signed);
-    return netReq({
+    return host.net.request({
       url,
       method: 'POST',
       headers: kgHeaders(device, true, extraHeaders),
@@ -382,7 +633,7 @@
       signature: kugouAndroidSignature(exactParams, sigData)
     });
     const url = baseUrl + (baseUrl.indexOf('?') === -1 ? '?' : '&') + buildQuery(signed);
-    return netReq({
+    return host.net.request({
       url,
       method: 'POST',
       headers: kgHeaders(device, bodyObj != null, extraHeaders),
@@ -395,7 +646,7 @@
       signature: kugouAndroidSignature(params, '')
     });
     const url = baseUrl + (baseUrl.indexOf('?') === -1 ? '?' : '&') + buildQuery(signed);
-    return netReq({
+    return host.net.request({
       url,
       method: 'GET',
       headers: kgHeaders(device, false)
@@ -517,7 +768,8 @@
       '酷狗账号': maskId(cred.userId) || cred.userId,
       '续期能力': '支持 v5/login_by_token 自动续期（提前 ' + renewBeforeHours + ' 小时）'
     };
-    if (cred.vipType) details['VIP 类型'] = 'VIP ' + cred.vipType;
+    if (cred.vipLabel) details['会员状态'] = cred.vipLabel + (cred.vipExpire ? '（至 ' + cred.vipExpire + '）' : '');
+    else if (cred.vipType) details['VIP 类型'] = 'VIP ' + cred.vipType;
     if (cred.failReason) details['状态说明'] = cred.failReason;
 
     return {
@@ -589,7 +841,7 @@
       artist: decodeHtml(singers),
       album: decodeHtml(item.AlbumName || ''),
       durationMs: Number(item.Duration || item.duration || 0) * 1000,
-      coverUrl: normalizeCover(rawPic, 500),
+      coverUrl: normalizeCover(rawPic, 400),
       quality: topQ,
       pluginExtra: {
         songmid: String(item.Audioid || hash),
@@ -777,7 +1029,7 @@
   }
 
   async function fetchRankChunk(rankId, apiPage, pageSize) {
-    const resp = await netReq({
+    const resp = await host.net.request({
       url: 'http://mobilecdnbj.kugou.com/api/v3/rank/song?version=9108&ranktype=1&plat=0&pagesize=' + (pageSize || KG_API_LIMIT) + '&area_code=1&page=' + apiPage + '&rankid=' + encodeURIComponent(rankId) + '&with_res_tag=0&show_portrait_mv=1',
       method: 'GET'
     });
@@ -832,7 +1084,7 @@
     let hotTag = DEFAULT_HOT_TAGS;
     let groups = [];
     try {
-      const resp = await netReq({
+      const resp = await host.net.request({
         url: 'http://www2.kugou.kugou.com/yueku/v9/special/getSpecial?is_smarty=1&',
         method: 'GET'
       });
@@ -873,7 +1125,7 @@
       name: decodeHtml(item.specialname || '未命名歌单'),
       author: decodeHtml(item.nickname || ''),
       playCount: formatPlayCount(item.total_play_count || item.play_count || item.playcount),
-      coverUrl: normalizeCover(item.img || item.imgurl, 500),
+      coverUrl: normalizeCover(item.img || item.imgurl, 400),
       total: Number(item.songcount || 0),
       desc: decodeHtml(item.intro || '')
     };
@@ -886,13 +1138,13 @@
     const cacheKey = sId + '|' + tId + '|' + pg;
     if (cachedSquares[cacheKey]) return cachedSquares[cacheKey];
 
-    const listReq = netReq({
+    const listReq = host.net.request({
       url: 'http://www2.kugou.kugou.com/yueku/v9/special/getSpecial?is_ajax=1&cdn=cdn&t=' + encodeURIComponent(sId) + '&c=' + encodeURIComponent(tId) + '&p=' + pg,
       method: 'GET'
     });
 
     const recReq = (!tId && pg === 1 && sId === '5')
-      ? netReq({
+      ? host.net.request({
           url: 'http://everydayrec.service.kugou.com/guess_special_recommend',
           method: 'POST',
           headers: {
@@ -945,7 +1197,7 @@
     const batchResults = await Promise.all(
       chunks.map(async slice => {
         try {
-          const resp = await netReq({
+          const resp = await host.net.request({
             url: 'http://gateway.kugou.com/v2/album_audio/audio',
             method: 'POST',
             headers: {
@@ -1012,7 +1264,7 @@
   }
 
   async function fetchSpecialSongChunk(sid, apiPage) {
-    const resp = await netReq({
+    const resp = await host.net.request({
       url: 'http://mobilecdnbj.kugou.com/api/v3/special/song?plat=0&page=' + apiPage + '&pagesize=' + KG_API_LIMIT + '&version=9108&specialid=' + encodeURIComponent(sid) + '&with_res_tag=0',
       method: 'GET'
     });
@@ -1034,7 +1286,7 @@
     let info = cachedPlaylistInfo[sid] || {
       id: sid,
       name: (fallbackMeta && fallbackMeta.name) || '酷狗歌单',
-      coverUrl: normalizeCover(fallbackMeta && fallbackMeta.coverUrl, 500),
+      coverUrl: normalizeCover(fallbackMeta && fallbackMeta.coverUrl, 400),
       author: (fallbackMeta && fallbackMeta.author) || '',
       playCount: (fallbackMeta && fallbackMeta.playCount) || '',
       desc: (fallbackMeta && fallbackMeta.desc) || '',
@@ -1050,7 +1302,7 @@
         fetchSpecialSongChunk(sid, firstApiPage),
         cachedPlaylistInfo[sid]
           ? Promise.resolve(null)
-          : netReq({
+          : host.net.request({
               url: 'http://mobilecdnbj.kugou.com/api/v5/special/info?specialid=' + encodeURIComponent(sid),
               method: 'GET'
             }).catch(() => null)
@@ -1060,7 +1312,7 @@
         info = {
           id: sid,
           name: decodeHtml(spInfo.specialname || info.name),
-          coverUrl: normalizeCover(spInfo.imgurl, 500) || info.coverUrl,
+          coverUrl: normalizeCover(spInfo.imgurl, 400) || info.coverUrl,
           author: decodeHtml(spInfo.nickname || info.author),
           playCount: formatPlayCount(spInfo.playcount) || info.playCount,
           desc: decodeHtml(spInfo.intro || info.desc).replace(/\s+/g, ' ').trim(),
@@ -1089,7 +1341,7 @@
 
     if (!tracks.length) {
       try {
-        const htmlResp = await netReq({
+        const htmlResp = await host.net.request({
           url: 'http://www2.kugou.kugou.com/yueku/v9/special/single/' + encodeURIComponent(sid) + '-5-9999.html',
           method: 'GET'
         });
@@ -1155,14 +1407,17 @@
       const creatorUid = String(item.list_create_userid || '');
       const gid = String(item.global_collection_id || listId || '');
       if (!gid) continue;
+      const listVer = Number(item.list_ver || 0);
+      if (listId) cachedKgListVer[String(listId)] = listVer;
       const isFav = Number(item.is_def) === 2;
       const isCol = (creatorUid && creatorUid !== '0' && creatorUid !== myUid) || Number(item.type) === 1;
       const pl = {
         id: gid,
         globalCollectionId: gid,
         listId,
+        listVer,
         name: decodeHtml(item.name || '酷狗歌单'),
-        coverUrl: normalizeCover(item.pic, 500),
+        coverUrl: normalizeCover(item.pic, 400),
         total: Number(item.count || 0),
         desc: decodeHtml(item.intro || ''),
         isFavorites: isFav,
@@ -1171,6 +1426,9 @@
       if (isFav) favorite = pl;
       else if (isCol) collected.push(pl);
       else created.push(pl);
+    }
+    if (!favorite) {
+      favorite = created.find(p => p.listId === 2 || p.name === '我喜欢') || null;
     }
     return { favorite, created, collected };
   }
@@ -1212,31 +1470,42 @@
     const { cred } = await loadAccountWithRev();
     if (!cred) return { info: fallbackMeta || { id: gid, name: '酷狗歌单' }, tracks: [], page: pg };
     const device = { dfid: cred.dfid, mid: cred.mid };
-    const pageSize = 500;
-    const params = Object.assign(defaultDeviceParams(device), {
-      area_code: 1,
-      begin_idx: (pg - 1) * pageSize,
-      plat: 1,
-      type: 1,
-      mode: 1,
-      personal_switch: 1,
-      extend_fields: 'abtags,hot_cmt,popularization',
-      pagesize: pageSize,
-      global_collection_id: gid
-    });
-    const resp = await kgSignedGet(
-      'https://gateway.kugou.com/pubsongs/v2/get_other_list_file_nofilt',
-      device,
-      params
-    );
-    const root = resp.body || {};
-    const songs = (root.data && Array.isArray(root.data.songs)) ? root.data.songs : [];
-    const tracks = songs.map(mapCloudPlaylistSong);
+    let tracks = [];
+    // If we have a numeric listId for an owned/private list, try Concept v4/get_list_all_file when public lookup fails or is private
+    const listIdNum = Number((fallbackMeta && fallbackMeta.listId) || 0);
+    try {
+      const pageSize = 500;
+      const params = Object.assign(defaultDeviceParams(device), {
+        area_code: 1,
+        begin_idx: (pg - 1) * pageSize,
+        plat: 1,
+        type: 1,
+        mode: 1,
+        personal_switch: 1,
+        extend_fields: 'abtags,hot_cmt,popularization',
+        pagesize: pageSize,
+        global_collection_id: gid
+      });
+      const resp = await kgSignedGet(
+        'https://gateway.kugou.com/pubsongs/v2/get_other_list_file_nofilt',
+        device,
+        params
+      );
+      const root = resp.body || {};
+      const songs = (root.data && Array.isArray(root.data.songs)) ? root.data.songs : [];
+      tracks = songs.map(mapCloudPlaylistSong);
+    } catch (_) {}
+    if (!tracks.length && listIdNum > 0) {
+      try {
+        const privRows = await fetchPrivatePlaylistTracks(cred, listIdNum, pg);
+        tracks = privRows.map(mapCloudPlaylistSong);
+      } catch (_) {}
+    }
     const detail = {
       info: {
         id: gid,
         name: (fallbackMeta && fallbackMeta.name) || '酷狗歌单',
-        coverUrl: normalizeCover(fallbackMeta && fallbackMeta.coverUrl, 500),
+        coverUrl: normalizeCover(fallbackMeta && fallbackMeta.coverUrl, 400),
         total: tracks.length
       },
       tracks,
@@ -1344,7 +1613,7 @@
     const uid = (cred && cred.userId) ? String(cred.userId) : '262643156';
     const mid = (cred && cred.mid) ? String(cred.mid) : '21511157a05844bd085308bc76ef3343';
 
-    const recReq = netReq({
+    const recReq = host.net.request({
       url: 'http://everydayrec.service.kugou.com/guess_special_recommend',
       method: 'POST',
       headers: {
@@ -1365,7 +1634,7 @@
       }
     }).catch(() => null);
 
-    const sqReq = netReq({
+    const sqReq = host.net.request({
       url: 'http://www2.kugou.kugou.com/yueku/v9/special/getSpecial?is_ajax=1&cdn=cdn&t=5&c=&p=1',
       method: 'GET'
     }).catch(() => null);
@@ -1459,7 +1728,7 @@
           id: 'kg_pub_rec_grid',
           type: 'dial_grid',
           title: '热门歌单推荐',
-          columns: 3,
+          columns: 2,
           items: recPlaylists.slice(0, 12).map(pl => ({
             id: 'pl_' + pl.id,
             title: pl.name,
@@ -1534,7 +1803,7 @@
         id: 'kg_rec_playlists_grid',
         type: 'dial_grid',
         title: '为你推荐歌单（' + recPlaylists.length + '）',
-        columns: 3,
+        columns: 2,
         items: recPlaylists.slice(0, 12).map(pl => ({
           id: 'pl_' + pl.id,
           title: pl.name,
@@ -1550,7 +1819,7 @@
     if (newSongs.length) {
       blocks.push({
         id: 'kg_rec_newsongs_shelf',
-        type: 'media_list',
+        type: 'horizontal_shelf',
         title: '新歌速递',
         items: newSongs.slice(0, 12).map((t, i) => ({
           id: t.id,
@@ -1676,7 +1945,7 @@
               id: 'kg_rec_pl_all',
               type: 'dial_grid',
               title: '个性化推荐歌单',
-              columns: 3,
+              columns: 2,
               items: list.map(pl => ({
                 id: 'pl_' + pl.id,
                 title: pl.name,
@@ -1759,13 +2028,19 @@
         actionId: 'openUserPlaylist',
         payload: {
           globalCollectionId: mine.favorite.globalCollectionId,
+          listId: mine.favorite.listId,
           name: mine.favorite.name || '我喜欢的音乐',
           coverUrl: mine.favorite.coverUrl
         }
       });
     }
     quickChips.push(
+      { id: 'kg_mine_fm', label: '私人漫游 FM', selected: false, actionId: 'startPersonalFm', payload: {} },
       { id: 'kg_mine_daily', label: '每日推荐', selected: false, actionId: 'openDailyRecommend', payload: {} },
+      { id: 'kg_mine_recent', label: '最近播放', selected: false, actionId: 'openRecentHistory', payload: {} },
+      { id: 'kg_mine_rank', label: '听歌排行', selected: false, actionId: 'openListenRank', payload: { week: true } },
+      { id: 'kg_mine_artists', label: '关注歌手', selected: false, actionId: 'openFollowedArtists', payload: {} },
+      { id: 'kg_mine_cloud', label: '酷狗云盘', selected: false, actionId: 'openCloudDisk', payload: {} },
       { id: 'kg_mine_new', label: '新歌速递', selected: false, actionId: 'openNewSongs', payload: {} },
       { id: 'kg_mine_rec_pl', label: '推荐歌单', selected: false, actionId: 'openRecommendPlaylists', payload: {} },
       { id: 'kg_mine_refresh', label: '刷新歌单', selected: false, actionId: 'openMine', payload: { force: true } }
@@ -1786,14 +2061,14 @@
         id: 'kg_mine_created',
         type: 'dial_grid',
         title: '自建歌单（' + mine.created.length + '）',
-        columns: 3,
+        columns: 2,
         items: mine.created.map(pl => ({
           id: 'upl_' + pl.id,
           title: pl.name,
           subtitle: pl.total ? pl.total + '首' : '自建歌单',
           coverUrl: pl.coverUrl,
           actionId: 'openUserPlaylist',
-          payload: { globalCollectionId: pl.globalCollectionId, name: pl.name, coverUrl: pl.coverUrl }
+          payload: { globalCollectionId: pl.globalCollectionId, listId: pl.listId, name: pl.name, coverUrl: pl.coverUrl }
         }))
       });
     }
@@ -1803,14 +2078,14 @@
         id: 'kg_mine_collected',
         type: 'dial_grid',
         title: '收藏歌单（' + mine.collected.length + '）',
-        columns: 3,
+        columns: 2,
         items: mine.collected.map(pl => ({
           id: 'upl_' + pl.id,
           title: pl.name,
           subtitle: pl.total ? pl.total + '首' : '收藏歌单',
           coverUrl: pl.coverUrl,
           actionId: 'openUserPlaylist',
-          payload: { globalCollectionId: pl.globalCollectionId, name: pl.name, coverUrl: pl.coverUrl }
+          payload: { globalCollectionId: pl.globalCollectionId, listId: pl.listId, name: pl.name, coverUrl: pl.coverUrl }
         }))
       });
     }
@@ -1854,6 +2129,7 @@
               id: 'hero_' + info.id,
               title: info.name || '酷狗个人歌单',
               subtitle: '共 ' + tracks.length + ' 首',
+              coverUrl: info.coverUrl,
               actionId: tracks.length ? 'playUserPlaylistTrack' : undefined,
               payload: { globalCollectionId: info.id, page: detail.page || 1, index: 0 },
               presentation: { badges: [{ text: '酷狗个人歌单' }] }
@@ -1961,7 +2237,7 @@
         id: 'kg_square_grid',
         type: 'dial_grid',
         title: (squareState.tagName || activeSort.name) + ' · 歌单广场（第 ' + squareState.page + ' 页）',
-        columns: 3,
+        columns: 2,
         items: list.map(pl => ({
           id: 'pl_' + pl.id,
           title: pl.name,
@@ -2117,6 +2393,7 @@
             id: 'hero_' + info.id,
             title: info.name || '酷狗歌单',
             subtitle: info.desc || metaParts.join(' · '),
+            coverUrl: info.coverUrl,
             actionId: tracks.length ? 'playPlaylistTrack' : undefined,
             payload: { playlistId: info.id, page, index: 0 },
             presentation: {
@@ -2248,9 +2525,54 @@
   // Account Capability Implementation (SMS + Tencent Captcha + Token Renewal)
   // ---------------------------------------------------------------------------
 
-  function startLoginFlow(method) {
+  async function startLoginFlow(method) {
     const m = String(method || 'phone_sms').toLowerCase();
     const sid = 'kg_' + Date.now() + '_' + Math.floor(Math.random() * 10000);
+    if (m === 'qr') {
+      const device = newDevice();
+      const ts = String(nowSec());
+      const params = {
+        dfid: device.dfid,
+        mid: device.mid,
+        uuid: '-',
+        appid: '1001',
+        clientver: CONCEPT_CLIENTVER,
+        clienttime: ts,
+        type: '1',
+        plat: '4',
+        srcappid: '2919',
+        qrcode_txt: 'https://h5.kugou.com/apps/loginQRCode/html/index.html?appid=' + CONCEPT_APPID + '&'
+      };
+      params.signature = kugouSignWithSalt(WEB_SIGN_KEY, params, '');
+      const resp = await host.net.request({
+        url: 'https://login-user.kugou.com/v2/qrcode?' + buildQuery(params),
+        method: 'GET',
+        headers: {
+          'User-Agent': CONCEPT_BROWSER_UA,
+          'x-router': 'login-user.kugou.com',
+          dfid: device.dfid,
+          mid: device.mid,
+          clienttime: ts,
+          'kg-rc': '1',
+          'kg-thash': '5d816a0',
+          'kg-rec': '1',
+          'kg-rf': 'B9EDA08A64250DEFFBCADDEE00F8F25F'
+        }
+      });
+      const data = (resp.body && resp.body.data) || resp.body || {};
+      const key = String(data.qrcode || data.key || '').trim();
+      if (!key) return { toast: '获取酷狗登录二维码失败，请稍后重试' };
+      qrSessions[sid] = { key, device, createdAt: nowSec() };
+      return {
+        qrAuth: {
+          sessionId: sid,
+          title: '酷狗音乐 App 扫码登录',
+          subtitle: '请使用手机端酷狗音乐 / 酷狗概念版 App 扫一扫确认登录',
+          qrData: 'https://h5.kugou.com/apps/loginQRCode/html/index.html?qrcode=' + encodeURIComponent(key),
+          pollActionId: 'account.pollLogin'
+        }
+      };
+    }
     if (m === 'cookie') {
       return {
         formAuth: {
@@ -2364,7 +2686,7 @@
     const ticket = String(payload.ticket || '');
     const randstr = String(payload.randstr || '');
     if (!eventId || !ticket || !randstr) {
-      return { toast: '人机验证失败：验证参数不完整' };
+      return { toast: '安全验证失败：验证参数不完整' };
     }
     const device = pendingDevice || newDevice();
     pendingDevice = device;
@@ -2391,9 +2713,9 @@
     );
     const body = resp.body || {};
     if (!kgIsOk(body)) {
-      return { toast: '酷狗人机验证失败：' + kgErrMsg(body, '请重试') };
+      return { toast: '酷狗安全验证失败：' + kgErrMsg(body, '请重试') };
     }
-    return { toast: '人机验证通过' };
+    return { toast: '安全验证通过' };
   }
 
   async function handleLoginBySms(mobileRaw, codeRaw) {
@@ -2477,6 +2799,81 @@
       return startLoginFlow(args && args.method);
     },
 
+    async pollLogin(args) {
+      const sid = String((args && args.sessionId) || '');
+      const sess = qrSessions[sid];
+      if (!sess || !sess.key) return { status: 'expired', message: '二维码会话已失效，请刷新' };
+      try {
+        const ts = String(nowSec());
+        const params = {
+          dfid: sess.device.dfid,
+          mid: sess.device.mid,
+          uuid: '-',
+          appid: CONCEPT_APPID,
+          clientver: CONCEPT_CLIENTVER,
+          clienttime: ts,
+          plat: '4',
+          srcappid: '2919',
+          qrcode: sess.key
+        };
+        params.signature = kugouSignWithSalt(WEB_SIGN_KEY, params, '');
+        const resp = await host.net.request({
+          url: 'https://login-user.kugou.com/v2/get_userinfo_qrcode?' + buildQuery(params),
+          method: 'GET',
+          headers: {
+            'User-Agent': CONCEPT_BROWSER_UA,
+            'x-router': 'login-user.kugou.com',
+            dfid: sess.device.dfid,
+            mid: sess.device.mid,
+            clienttime: ts,
+            'kg-rc': '1',
+            'kg-thash': '5d816a0',
+            'kg-rec': '1',
+            'kg-rf': 'B9EDA08A64250DEFFBCADDEE00F8F25F'
+          }
+        });
+        const data = (resp.body && resp.body.data) || {};
+        const status = Number(data.status);
+        if (data.token && data.userid) {
+          delete qrSessions[sid];
+          const nowTs = nowSec();
+          const cred = {
+            userId: String(data.userid),
+            token: String(data.token),
+            t1: String(data.t1 || ''),
+            dfid: sess.device.dfid,
+            mid: sess.device.mid,
+            vipType: data.vip_type != null ? Number(data.vip_type) : null,
+            vipToken: String(data.vip_token || ''),
+            nickname: data.nickname || data.username || null,
+            avatarUrl: normalizeCover(data.pic || data.avatar, 300),
+            status: 'healthy',
+            lastVerifiedAt: nowTs,
+            lastRenewedAt: nowTs,
+            expiresAt: nowTs + KG_RENEW_TTL_SEC,
+            failReason: null
+          };
+          const realDfid = await registerRealDfid(cred);
+          if (realDfid) cred.dfid = realDfid;
+          const vip = await fetchKgUnionVip(cred);
+          if (vip) { cred.vipType = vip.vipType; cred.vipLabel = vip.vipLabel; cred.vipExpire = vip.vipExpire; }
+          await host.storage.secretSet(ACCOUNT_SECRET_KEY, JSON.stringify(cred));
+          clearPersonalCaches();
+          return { status: 'authenticated', accountChanged: true, message: '酷狗扫码登录成功：' + (cred.nickname || maskId(cred.userId)) };
+        }
+        if (status === 0) {
+          delete qrSessions[sid];
+          return { status: 'expired', message: '二维码已过期，请刷新重试' };
+        }
+        if (status === 2 || status === 3 || status === 4) {
+          return { status: 'scanned', message: '已扫码，请在酷狗 App 上点击确认' };
+        }
+        return { status: 'waiting', message: '请使用酷狗音乐 App 扫码登录' };
+      } catch (e) {
+        return { status: 'error', message: '状态检测失败：' + String(e) };
+      }
+    },
+
     async checkHealth() {
       const { cred, revision } = await loadAccountWithRev();
       if (!cred) {
@@ -2494,6 +2891,12 @@
           lastVerifiedAt: ts,
           failReason: null
         });
+        const vip = await fetchKgUnionVip(next).catch(() => null);
+        if (vip) {
+          next.vipType = vip.vipType;
+          next.vipLabel = vip.vipLabel;
+          next.vipExpire = vip.vipExpire;
+        }
         const cas = await host.storage.secretCas(ACCOUNT_SECRET_KEY, revision, JSON.stringify(next));
         if (!cas || !cas.ok) {
           return { outcome: 'stale', message: '账号凭证已变更，已忽略旧检查结果' };
@@ -2672,7 +3075,7 @@
   }
 
   async function fetchKgArtistInfo(singerId) {
-    const resp = await netReq({
+    const resp = await host.net.request({
       url: 'http://mobiles.kugou.com/api/v5/singer/info?singerid=' + encodeURIComponent(String(singerId)),
       method: 'GET'
     });
@@ -2700,7 +3103,7 @@
     if (cachedKgArtistSongs[idStr] && cachedKgArtistSongs[idStr].length) {
       return cachedKgArtistSongs[idStr];
     }
-    const resp = await netReq({
+    const resp = await host.net.request({
       url: 'http://mobiles.kugou.com/api/v5/singer/song?singerid=' + encodeURIComponent(idStr) + '&page=1&pagesize=50',
       method: 'GET'
     });
@@ -2714,7 +3117,7 @@
     const idStr = String(singerId || '').trim();
     if (!idStr) return [];
     try {
-      const resp = await netReq({
+      const resp = await host.net.request({
         url: 'http://mobiles.kugou.com/api/v5/singer/album?singerid=' + encodeURIComponent(idStr) + '&page=1&pagesize=12',
         method: 'GET'
       });
@@ -2737,7 +3140,7 @@
     if (cachedKgAlbumDetail[idStr] && cachedKgAlbumDetail[idStr].tracks.length) {
       return cachedKgAlbumDetail[idStr];
     }
-    const resp = await netReq({
+    const resp = await host.net.request({
       url: 'http://mobiles.kugou.com/api/v3/album/song?version=9108&albumid=' + encodeURIComponent(idStr) + '&plat=0&pagesize=100&area_code=0&page=1&with_res_tag=0',
       method: 'GET'
     });
@@ -2781,7 +3184,7 @@
     urlParams.signature = kugouAndroidSignature(urlParams, '');
     const sortedKeys = Object.keys(urlParams).sort();
     const queryStr = sortedKeys.map(k => encodeURIComponent(k) + '=' + encodeURIComponent(String(urlParams[k]))).join('&');
-    const resp = await netReq({
+    const resp = await host.net.request({
       url: 'https://trackermv.kugou.com/v2/interface/index?' + queryStr,
       method: 'GET',
       headers: {
@@ -2833,7 +3236,7 @@
     };
     const detailStr = JSON.stringify(detailBodyObj);
     const detailSig = kugouAndroidSignature({}, detailStr);
-    const detailResp = await netReq({
+    const detailResp = await host.net.request({
       url: 'https://gateway.kugou.com/v1/video?signature=' + detailSig,
       method: 'POST',
       headers: {
@@ -2878,8 +3281,391 @@
     return { url, resolution: pickedRes, availableResolutions: [1080, 720, 480, 240] };
   }
 
+  function checkKgWriteResponse(resp, fallbackMsg) {
+    let root = (resp && resp.body && typeof resp.body === 'object') ? resp.body : null;
+    if (!root && resp && typeof resp.bodyText === 'string' && resp.bodyText.trim().startsWith('{')) {
+      try { root = JSON.parse(resp.bodyText); } catch (_) {}
+    }
+    const httpStatus = Number((resp && resp.statusCode) || 0);
+    if (!root) {
+      const okHttp = httpStatus >= 200 && httpStatus < 300;
+      return {
+        ok: false,
+        code: httpStatus,
+        expired: httpStatus === 401,
+        message: okHttp ? (fallbackMsg + '（返回为空）') : (fallbackMsg + '（HTTP ' + httpStatus + '）'),
+        body: {}
+      };
+    }
+    const hasStatus = root.status !== undefined && root.status !== null;
+    const status = hasStatus ? Number(root.status) : -1;
+    const errorCode = Number(root.error_code != null ? root.error_code : 0);
+    const errcode = Number(root.errcode != null ? root.errcode : 0);
+    const code = errorCode || errcode || 0;
+    const ok =
+      (httpStatus === 0 || (httpStatus >= 200 && httpStatus < 300)) &&
+      (hasStatus ? status === 1 : true) &&
+      errorCode === 0 &&
+      errcode === 0;
+    const msg = String(root.error || root.errmsg || root.msg || '').trim();
+    const expired =
+      !ok &&
+      (code === 20010 ||
+        code === 20018 ||
+        code === 20019 ||
+        code === 20020 ||
+        /token|登录.*失效|登录.*过期|未登录/i.test(msg));
+    return {
+      ok,
+      code,
+      expired,
+      message: msg || (fallbackMsg + (code ? '（错误码 ' + code + '）' : (hasStatus ? '（status=' + status + '）' : ''))),
+      body: root
+    };
+  }
+
+  async function resolveKgTrackMeta(track) {
+    const extra = (track && track.pluginExtra) || {};
+    const rawId = String((track && track.id) || '').replace(/^kg:/i, '').trim();
+    const rawHash = String(extra.hash || extra.songmid || (/^[a-f0-9]{32}$/i.test(rawId) ? rawId : '')).trim();
+    const hash = /^[a-f0-9]{32}$/i.test(rawHash) ? rawHash.toUpperCase() : rawHash.toUpperCase();
+    let mixSongId = Number(extra.albumAudioId || extra.mixsongid || extra.album_audio_id || extra.songId || 0) || 0;
+    let albumId = Number(extra.albumId || extra.album_id || 0) || 0;
+    if (!mixSongId && /^[A-F0-9]{32}$/.test(hash)) {
+      const cached = kgMixMetaCache[hash];
+      if (cached) {
+        mixSongId = cached.mixSongId || 0;
+        if (!albumId && cached.albumId) albumId = cached.albumId;
+      } else {
+        try {
+          const resp = await host.net.request({
+            url: 'http://gateway.kugou.com/v2/album_audio/audio',
+            method: 'POST',
+            timeoutMs: 10000,
+            headers: {
+              'Content-Type': 'application/json',
+              'KG-THash': '13a3164',
+              'KG-RC': '1',
+              'KG-Fake': '0',
+              'KG-RF': '00869891',
+              'User-Agent': 'Android712-AndroidPhone-11451-376-0-FeeCacheUpdate-wifi',
+              'x-router': 'kmr.service.kugou.com'
+            },
+            body: {
+              area_code: '1',
+              show_privilege: 1,
+              show_album_info: '1',
+              is_publish: '',
+              appid: 1005,
+              clientver: 11451,
+              mid: '1',
+              dfid: '-',
+              clienttime: Date.now(),
+              key: KG_SALT,
+              fields: 'album_info,author_name,audio_info,ori_audio_name,base,songname',
+              data: [{ hash }]
+            }
+          });
+          const rows = (resp && resp.body && Array.isArray(resp.body.data)) ? resp.body.data : [];
+          const first = Array.isArray(rows[0]) ? rows[0][0] : rows[0];
+          if (first && typeof first === 'object') {
+            const ai = first.audio_info || {};
+            const base = first.base || {};
+            const al = first.album_info || {};
+            const resolvedMix = Number(
+              base.album_audio_id || first.album_audio_id || ai.audio_group_id || ai.audio_id || 0
+            ) || 0;
+            const resolvedAlb = Number(al.album_id || base.album_id || 0) || 0;
+            if (resolvedMix) mixSongId = resolvedMix;
+            if (!albumId && resolvedAlb) albumId = resolvedAlb;
+          }
+        } catch (_) {}
+        if (!mixSongId) {
+          try {
+            const infoResp = await host.net.request({
+              url: 'https://m.kugou.com/app/i/getSongInfo.php?cmd=playInfo&hash=' + encodeURIComponent(hash),
+              method: 'GET',
+              timeoutMs: 10000,
+              headers: { 'User-Agent': CONCEPT_BROWSER_UA }
+            });
+            const ib = (infoResp && infoResp.body && typeof infoResp.body === 'object') ? infoResp.body : {};
+            const resolvedMix = Number(ib.album_audio_id || ib.mixsongid || ib.audio_id || 0) || 0;
+            const resolvedAlb = Number(ib.albumid || ib.album_id || 0) || 0;
+            if (resolvedMix) mixSongId = resolvedMix;
+            if (!albumId && resolvedAlb) albumId = resolvedAlb;
+          } catch (_) {}
+        }
+        if (mixSongId || albumId) {
+          kgMixMetaCache[hash] = { mixSongId, albumId };
+        }
+      }
+    }
+    return { hash, mixSongId, albumId };
+  }
+
+  async function ensureKgRealDfid(cred, revision) {
+    if (!cred) return cred;
+    if (cred.dfid && cred.dfid !== '-') return cred;
+    const realDfid = await registerRealDfid(cred);
+    if (realDfid) {
+      cred.dfid = realDfid;
+      try {
+        if (revision) await host.storage.secretCas(ACCOUNT_SECRET_KEY, revision, JSON.stringify(cred));
+        else await host.storage.secretSet(ACCOUNT_SECRET_KEY, JSON.stringify(cred));
+      } catch (_) {}
+    }
+    return cred;
+  }
+
+  async function markKgCredExpired(cred, revision, reason) {
+    if (!cred) return;
+    try {
+      const next = Object.assign({}, cred, {
+        status: 'expired',
+        failReason: reason || '酷狗登录态已失效，请重新登录'
+      });
+      if (revision) await host.storage.secretCas(ACCOUNT_SECRET_KEY, revision, JSON.stringify(next));
+      else await host.storage.secretSet(ACCOUNT_SECRET_KEY, JSON.stringify(next));
+    } catch (_) {}
+  }
+
   globalThis.sollinPlugin = {
     account: accountApi,
+
+    async onToggleFavorite(args) {
+      const { cred, revision } = await loadAccountWithRev();
+      if (!cred || !cred.userId || !cred.token) return null;
+      if (cred.status === 'expired') {
+        return { ok: false, cookieExpired: true, message: '酷狗音乐登录态已失效，无法同步收藏，请重新登录' };
+      }
+      const track = (args && args.track) || {};
+      const meta = await resolveKgTrackMeta(track);
+      if (!meta.hash && !meta.mixSongId) return { ok: false, message: '缺少酷狗歌曲标识' };
+
+      try {
+        await ensureKgRealDfid(cred, revision);
+        const mine = await fetchMineData(false);
+        const favListId = (mine && mine.favorite && mine.favorite.listId) || 2;
+        const favListVer =
+          (mine && mine.favorite && mine.favorite.listVer) ||
+          cachedKgListVer[String(favListId)] ||
+          0;
+        const ts = String(nowSec());
+        const device = { dfid: cred.dfid || '-', mid: cred.mid || newDevice().mid };
+
+        if (args && args.isFavorite) {
+          const trackName = (track.artist ? (track.artist + ' - ') : '') + (track.title || '');
+          const addBody = {
+            userid: Number(cred.userId) || 0,
+            token: cred.token,
+            listid: favListId,
+            list_ver: 0,
+            type: 0,
+            slow_upload: 1,
+            scene: 'false;null',
+            data: [{
+              number: 1,
+              name: trackName,
+              hash: meta.hash,
+              size: 0,
+              sort: 0,
+              timelen: Math.max(0, Number(track.durationMs) || 0),
+              bitrate: 0,
+              album_id: meta.albumId,
+              mixsongid: meta.mixSongId
+            }]
+          };
+          // Primary: /cloudlist.service/v6/add_song with concept appid=3116 (no x-router).
+          let resp = await conceptRequest(
+            'POST',
+            'https://gateway.kugou.com/cloudlist.service/v6/add_song',
+            cred,
+            { last_time: ts, last_area: 'gztx' },
+            addBody,
+            {},
+            false
+          );
+          let verdict = checkKgWriteResponse(resp, '酷狗收藏歌曲失败');
+          // Fallback: standard Android appid=1005 signing for SMS-logged-in credentials.
+          if (!verdict.ok && !verdict.expired) {
+            resp = await kgSignedPost(
+              'https://gateway.kugou.com/cloudlist.service/v6/add_song',
+              device,
+              addBody,
+              { last_time: ts, last_area: 'gztx', userid: cred.userId, token: cred.token },
+              { Cookie: buildKgCookie(cred) }
+            );
+            const fbVerdict = checkKgWriteResponse(resp, '酷狗收藏歌曲失败');
+            if (fbVerdict.ok || fbVerdict.expired) verdict = fbVerdict;
+          }
+          if (verdict.expired) {
+            await markKgCredExpired(cred, revision, '酷狗收藏同步返回登录态失效，请重新登录');
+            return { ok: false, cookieExpired: true, message: '酷狗音乐登录态已失效，无法同步收藏，请重新登录' };
+          }
+          if (!verdict.ok) {
+            return { ok: false, message: verdict.message };
+          }
+        } else {
+          const rows = await fetchPrivatePlaylistTracks(cred, favListId, 1);
+          const matched = rows.filter(r => {
+            const rHash = String(r.hash || '').toUpperCase();
+            const rMix = Number(r.mixsongid || r.album_audio_id || 0);
+            return (meta.hash && rHash === meta.hash) || (meta.mixSongId && rMix === meta.mixSongId);
+          });
+          const fileIds = matched.map(r => Number(r.fileid || 0)).filter(Boolean);
+          if (!fileIds.length) return { ok: true };
+          const latestVer = cachedKgListVer[String(favListId)] || favListVer || 0;
+          const delBody = {
+            listid: favListId,
+            userid: Number(cred.userId) || 0,
+            token: cred.token,
+            type: 0,
+            list_ver: latestVer,
+            data: fileIds.map(fid => ({ fileid: fid }))
+          };
+          let resp = await conceptRequest(
+            'POST',
+            'https://gateway.kugou.com/v4/delete_songs',
+            cred,
+            {},
+            delBody,
+            { 'x-router': 'cloudlist.service.kugou.com' },
+            false
+          );
+          let verdict = checkKgWriteResponse(resp, '酷狗取消收藏失败');
+          if (!verdict.ok && !verdict.expired) {
+            resp = await kgSignedPost(
+              'https://gateway.kugou.com/v4/delete_songs',
+              device,
+              delBody,
+              { userid: cred.userId, token: cred.token },
+              { 'x-router': 'cloudlist.service.kugou.com', Cookie: buildKgCookie(cred) }
+            );
+            const fbVerdict = checkKgWriteResponse(resp, '酷狗取消收藏失败');
+            if (fbVerdict.ok || fbVerdict.expired) verdict = fbVerdict;
+          }
+          if (verdict.expired) {
+            await markKgCredExpired(cred, revision, '酷狗取消收藏返回登录态失效，请重新登录');
+            return { ok: false, cookieExpired: true, message: '酷狗音乐登录态已失效，无法同步收藏，请重新登录' };
+          }
+          if (!verdict.ok) {
+            return { ok: false, message: verdict.message };
+          }
+        }
+        for (const k of Object.keys(cachedUserPlaylists)) delete cachedUserPlaylists[k];
+        return { ok: true };
+      } catch (e) {
+        const msg = String((e && e.message) || e || '');
+        const code = Number((e && e.errorCode) || 0);
+        const isExpired = code === 20010 || code === 20018 || code === 20019 || /token|登录.*失效|登录.*过期|未登录/i.test(msg);
+        if (isExpired) {
+          await markKgCredExpired(cred, revision, '酷狗收藏同步返回登录态失效，请重新登录');
+          return { ok: false, cookieExpired: true, message: '酷狗音乐登录态已失效，无法同步收藏，请重新登录' };
+        }
+        return { ok: false, message: '酷狗收藏同步失败：' + msg };
+      }
+    },
+
+    async onScrobble(args) {
+      if (!args || !args.track) return null;
+      const event = args.event ? String(args.event).toLowerCase() : '';
+      if (event === 'start' || event === 'progress') {
+        return { ok: true, skipped: true };
+      }
+      if (!event && !args.submission) return null;
+      const reason = String(args.reason || '').toLowerCase();
+      const playedMs = Math.max(0, Number(args.playedMs || 0));
+      if (event === 'end') {
+        if (reason === 'pause') return { ok: true, skipped: true };
+        if (reason !== 'finished' && playedMs < 10000) return { ok: true, skipped: true };
+      }
+
+      const { cred, revision } = await loadAccountWithRev();
+      if (!cred || !cred.userId || !cred.token) return null;
+      if (cred.status === 'expired') {
+        return { ok: false, cookieExpired: true, message: '酷狗音乐登录态已失效，播放记录无法回传，请重新登录' };
+      }
+      const meta = await resolveKgTrackMeta(args.track);
+      if (!meta.mixSongId) {
+        if (meta.hash) {
+          return { ok: false, message: '未能解析酷狗歌曲 MixSongID，无法上报听歌记录' };
+        }
+        return { ok: true, skipped: true };
+      }
+      try {
+        await ensureKgRealDfid(cred, revision);
+        const otSec = Math.floor(Number(args.timestampMs || Date.now()) / 1000);
+        const device = { dfid: cred.dfid || '-', mid: cred.mid || newDevice().mid };
+
+        // 1. Primary: Concept Edition HistoryCloudUploadSongsProtocol (/playhistory/youth/v1/upload_songs).
+        const youthTs = String(nowSec());
+        const youthBody = {
+          songs: [{ mxid: meta.mixSongId, ot: otSec, pc: 1, op: 1 }],
+          userid: Number(cred.userId) || 0,
+          token: cred.token,
+          type: 1
+        };
+        const youthBodyStr = JSON.stringify(youthBody);
+        const youthQuery = {
+          dfid: device.dfid,
+          appid: CONCEPT_APPID,
+          mid: device.mid,
+          clientver: '11621',
+          clienttime: youthTs,
+          uuid: '-'
+        };
+        youthQuery.signature = kugouSignWithSalt(CONCEPT_SIGN_KEY, youthQuery, youthBodyStr);
+        let resp = await host.net.request({
+          url: 'https://gateway.kugou.com/playhistory/youth/v1/upload_songs?' + buildQuery(youthQuery),
+          method: 'POST',
+          timeoutMs: 12000,
+          headers: {
+            'User-Agent': 'Android16-1070-11621-130-0-HistoryCloudUploadSongsProtocol',
+            'Content-Type': 'application/json; charset=utf-8',
+            mid: device.mid,
+            dfid: device.dfid,
+            Cookie: buildKgCookie(cred)
+          },
+          body: youthBodyStr
+        });
+        let verdict = checkKgWriteResponse(resp, '酷狗听歌历史回传失败');
+
+        // 2. Fallback: standard Android /playhistory/v1/upload_songs (appid=1005, plat=3).
+        if (!verdict.ok && !verdict.expired) {
+          resp = await kgSignedPost(
+            'https://gateway.kugou.com/playhistory/v1/upload_songs',
+            device,
+            {
+              songs: [{ mxid: meta.mixSongId, op: 1, ot: otSec, pc: 1 }],
+              token: cred.token,
+              userid: Number(cred.userId) || 0
+            },
+            { plat: 3, userid: cred.userId, token: cred.token },
+            { Cookie: buildKgCookie(cred) }
+          );
+          const fbVerdict = checkKgWriteResponse(resp, '酷狗听歌历史回传失败');
+          if (fbVerdict.ok || fbVerdict.expired) verdict = fbVerdict;
+        }
+
+        if (verdict.expired) {
+          await markKgCredExpired(cred, revision, '酷狗播放上报返回登录态失效，请重新登录');
+          return { ok: false, cookieExpired: true, message: '酷狗音乐登录态已失效，播放记录无法回传，请重新登录' };
+        }
+        if (!verdict.ok) {
+          return { ok: false, message: verdict.message };
+        }
+        return { ok: true };
+      } catch (e) {
+        const msg = String((e && e.message) || e || '');
+        const code = Number((e && e.errorCode) || 0);
+        const isExpired = code === 20010 || code === 20018 || code === 20019 || /token|登录.*失效|登录.*过期|未登录/i.test(msg);
+        if (isExpired) {
+          await markKgCredExpired(cred, revision, '酷狗播放上报返回登录态失效，请重新登录');
+          return { ok: false, cookieExpired: true, message: '酷狗音乐登录态已失效，播放记录无法回传，请重新登录' };
+        }
+        return { ok: false, message: '酷狗听歌历史回传失败：' + msg };
+      }
+    },
 
     async search(args) {
       const q = String((args && args.query) || '').trim();
@@ -2889,7 +3675,7 @@
       if (!q) return { tracks: [], artists: [], albums: [], playlists: [], mvs: [], total: 0, hasMore: false };
 
       if (searchType === 'artist' || searchType === 'singer') {
-        const resp = await netReq({
+        const resp = await host.net.request({
           url: 'https://songsearch.kugou.com/song_search_v2?keyword=' + encodeURIComponent(q) + '&page=' + page + '&pagesize=30&userid=0&platform=WebFilter&filter=2&iscorrection=1&area_code=1',
           method: 'GET'
         });
@@ -2919,7 +3705,7 @@
       }
 
       if (searchType === 'album') {
-        const resp = await netReq({
+        const resp = await host.net.request({
           url: 'https://songsearch.kugou.com/song_search_v2?keyword=' + encodeURIComponent(q) + '&page=' + page + '&pagesize=' + limit + '&userid=0&platform=WebFilter&filter=4&iscorrection=1&area_code=1',
           method: 'GET'
         });
@@ -2951,7 +3737,7 @@
       }
 
       if (searchType === 'playlist' || searchType === 'songlist') {
-        const resp = await netReq({
+        const resp = await host.net.request({
           url: 'http://msearchretry.kugou.com/api/v3/search/special?keyword=' + encodeURIComponent(q) + '&page=' + page + '&pagesize=' + limit + '&showtype=10&filter=0&version=7910&sver=2',
           method: 'GET'
         });
@@ -2960,7 +3746,7 @@
         const playlists = info.map(item => {
           const id = String(item.specialid || '');
           const name = decodeHtml(item.specialname || '未知歌单');
-          const coverUrl = normalizeCover(item.imgurl, 500);
+          const coverUrl = normalizeCover(item.imgurl, 400);
           return {
             id,
             sourceId: 'kg',
@@ -2996,7 +3782,7 @@
         const sig = kugouAndroidSignature(params, '');
         const sortedKeys = Object.keys(params).sort();
         const qs = sortedKeys.map(k => encodeURIComponent(k) + '=' + encodeURIComponent(String(params[k]))).join('&');
-        const resp = await netReq({
+        const resp = await host.net.request({
           url: 'https://complexsearch.kugou.com/v1/search/mv?' + qs + '&signature=' + sig,
           method: 'GET',
           headers: {
@@ -3018,7 +3804,7 @@
           const rawPic = item.Pic || item.pic || item.imgurl || item.picurl || item.cover || '';
           const coverUrl = !rawPic
             ? null
-            : (/^https?:/.test(rawPic) ? normalizeCover(rawPic, 500) : ('https://imge.kugou.com/mvhdpic/400/' + rawPic));
+            : (/^https?:/.test(rawPic) ? normalizeCover(rawPic, 400) : ('https://imge.kugou.com/mvhdpic/400/' + rawPic));
           const videoId = String(item.MvID || item.videoid || item.video_id || item.id || item.MvHash || '');
           const title = decodeHtml(item.MvName || item.mv_name || item.mvname || item.name || item.FileName || '未知 MV');
           const artist = decodeHtml(item.SingerName || item.singername || item.singer_name || item.singer || '');
@@ -3046,7 +3832,7 @@
         return { mvs, total, hasMore };
       }
 
-      const resp = await netReq({
+      const resp = await host.net.request({
         url: 'http://songsearch.kugou.com/song_search_v2?platform=AndroidFilter&iscorrection=1&keyword=' + encodeURIComponent(q) + '&hifiquality=0&pagesize=' + limit + '&PrivilegeFilter=0&page=' + page,
         method: 'GET'
       });
@@ -3075,7 +3861,7 @@
           .sort()
           .map(k => encodeURIComponent(k) + '=' + encodeURIComponent(String(params[k])))
           .join('&');
-        const resp = await netReq({
+        const resp = await host.net.request({
           url: 'https://gateway.kugou.com/api/v3/search/hot_tab?' + qs + '&signature=' + sig,
           method: 'GET',
           headers: {
@@ -3119,7 +3905,7 @@
       const q = String((args && args.query) || '').trim();
       if (!q) return { tips: [] };
       try {
-        const resp = await netReq({
+        const resp = await host.net.request({
           url: 'https://searchtip.kugou.com/getSearchTip?MusicTipCount=8&MVTipCount=2&albumcount=2&keyword=' +
             encodeURIComponent(q),
           method: 'GET'
@@ -3149,34 +3935,6 @@
       const { cred } = await loadAccountWithRev();
       const loggedIn = Boolean(cred && cred.userId && cred.token);
 
-      // 顶部品牌位：模仿酷狗音乐「发现」页头图，点击进官方歌单广场。
-      sections.push({
-        id: 'kg.brand',
-        type: 'hero_banner',
-        items: [
-          {
-            id: 'kg_brand_item',
-            title: '酷狗音乐 · 就是歌多',
-            subtitle: loggedIn ? '每日推荐 · 新歌速递 · 猜你喜欢' : '精选歌单与 TOP500 榜单免登录可逛',
-            actionId: 'openSquare',
-            payload: { sortId: '5', tagId: '', page: 1 },
-            presentation: { badges: [{ text: '酷狗音乐' }] }
-          }
-        ]
-      });
-
-      // 官方首页金刚区：常用入口一行直达，actionId 全部沿用现有能力。
-      sections.push({
-        id: 'kg.quick',
-        type: 'chips_bar',
-        chips: [
-          { id: 'kg_q_daily', label: '每日推荐', selected: false, actionId: 'openDailyRecommend', payload: {} },
-          { id: 'kg_q_new', label: '新歌速递', selected: false, actionId: 'openNewSongs', payload: {} },
-          { id: 'kg_q_square', label: '歌单广场', selected: false, actionId: 'openSquare', payload: { sortId: '5', tagId: '', page: 1 } },
-          { id: 'kg_q_top', label: 'TOP500', selected: false, actionId: 'selectBoard', payload: { rankId: '8888', page: 1 } }
-        ]
-      });
-
       if (loggedIn) {
         const [dailySongs, recPlaylists, newSongs] = await Promise.all([
           fetchDailyTracks(false).catch(() => []),
@@ -3186,41 +3944,41 @@
         if (dailySongs.length) {
           sections.push({
             id: 'kg.daily',
-            type: 'media_list',
-            title: '每日推荐 · 为你精选',
-            items: dailySongs.slice(0, 10).map((t, i) => ({
+            type: 'horizontal_shelf',
+            title: '酷狗 · 每日推荐',
+            subtitle: '共 ' + dailySongs.length + ' 首 · 点击播放',
+            items: dailySongs.slice(0, 12).map((t, i) => ({
               id: t.id,
               title: t.title,
               subtitle: t.artist,
               coverUrl: t.coverUrl,
               actionId: 'playDailyTrack',
               payload: { index: i },
-              presentation: { badges: [{ text: '每日推荐' }] }
+              presentation: { badges: [{ text: '酷狗日推' }] }
             }))
           });
         }
         if (recPlaylists.length) {
           sections.push({
             id: 'kg.recommend_playlists',
-            type: 'dial_grid',
-            columns: 3,
-            title: '推荐歌单 · 每日更新',
-            items: recPlaylists.slice(0, 10).map(pl => ({
+            type: 'horizontal_shelf',
+            title: '酷狗 · 推荐歌单',
+            items: recPlaylists.slice(0, 12).map(pl => ({
               id: 'pl_' + pl.id,
               title: pl.name,
               subtitle: pl.playCount ? '▶ ' + pl.playCount : pl.author,
               coverUrl: pl.coverUrl,
               actionId: 'openPlaylist',
               payload: { playlistId: pl.id, name: pl.name, coverUrl: pl.coverUrl, author: pl.author, playCount: pl.playCount, desc: pl.desc, origin: 'recommend' },
-              presentation: { badges: [{ text: '推荐歌单' }] }
+              presentation: { badges: [{ text: 'KG 推荐' }] }
             }))
           });
         }
         if (newSongs.length) {
           sections.push({
             id: 'kg.new_songs',
-            type: 'media_list',
-            title: '新歌速递',
+            type: 'horizontal_shelf',
+            title: '酷狗 · 新歌速递',
             items: newSongs.slice(0, 10).map((t, i) => ({
               id: t.id,
               title: t.title,
@@ -3228,7 +3986,7 @@
               coverUrl: t.coverUrl,
               actionId: 'playNewSongTrack',
               payload: { index: i },
-              presentation: { badges: [{ text: '新歌' }] }
+              presentation: { badges: [{ text: 'KG 新歌' }] }
             }))
           });
         }
@@ -3240,9 +3998,8 @@
           if (sq.list && sq.list.length) {
             sections.push({
               id: 'kg.songlist',
-              type: 'dial_grid',
-              columns: 3,
-              title: '歌单广场 · 精选歌单',
+              type: 'horizontal_shelf',
+              title: '酷狗 · 歌单精选',
               items: sq.list.slice(0, 10).map(pl => ({
                 id: 'pl_' + pl.id,
                 title: pl.name,
@@ -3250,7 +4007,7 @@
                 coverUrl: pl.coverUrl,
                 actionId: 'openPlaylist',
                 payload: { playlistId: pl.id, name: pl.name, coverUrl: pl.coverUrl, author: pl.author, playCount: pl.playCount, desc: pl.desc },
-                presentation: { badges: [{ text: '歌单广场' }] }
+                presentation: { badges: [{ text: 'KG 歌单' }] }
               }))
             });
           }
@@ -3262,8 +4019,8 @@
         if (tracks.length) {
           sections.push({
             id: 'kg.toplist',
-            type: 'media_list',
-            title: '酷狗 TOP500',
+            type: 'horizontal_shelf',
+            title: '酷狗 · TOP500',
             items: tracks.slice(0, 10).map((t, i) => ({
               id: t.id,
               title: t.title,
@@ -3271,7 +4028,7 @@
               coverUrl: t.coverUrl,
               actionId: 'playBoardTrack',
               payload: { rankId: '8888', page: 1, index: i },
-              presentation: { badges: [{ text: 'TOP ' + (i + 1) }] }
+              presentation: { badges: [{ text: 'KG' }] }
             }))
           });
         }
@@ -3316,15 +4073,209 @@
 
     async getLyrics(args) {
       const track = args && args.track;
-      const hash = (track && track.pluginExtra && track.pluginExtra.hash) || '';
+      const extra = (track && track.pluginExtra) || {};
+      const hash = String(extra.hash || '').trim();
       if (!hash) return null;
-      const searchResp = await netReq({
+
+      const KG_LYRIC_APPID = '3116';
+      const KG_LYRIC_CLIENTVER = '11070';
+      const KG_LYRIC_SALT = 'LnT6xpN3khm36zse0QzvmgTZ3waWdRSA';
+      const KRC_XOR_KEY = [
+        0x40, 0x47, 0x61, 0x77, 0x5e, 0x32, 0x74, 0x47,
+        0x51, 0x36, 0x31, 0x2d, 0xce, 0xd2, 0x6e, 0x69
+      ];
+
+      function signLyricParams(params) {
+        const keys = Object.keys(params).sort();
+        let joined = '';
+        for (let i = 0; i < keys.length; i++) {
+          joined += keys[i] + '=' + (params[keys[i]] != null ? String(params[keys[i]]) : '');
+        }
+        return host.utils.crypto.md5(KG_LYRIC_SALT + joined + KG_LYRIC_SALT);
+      }
+
+      function formatLrcTime(ms) {
+        const safe = Math.max(0, Math.round(Number(ms) || 0));
+        const m = String(Math.floor(safe / 60000)).padStart(2, '0');
+        const s = String(Math.floor((safe % 60000) / 1000)).padStart(2, '0');
+        const rem = String(safe % 1000).padStart(3, '0');
+        return m + ':' + s + '.' + rem;
+      }
+
+      function parseKrcLines(krcText) {
+        const out = [];
+        const lines = String(krcText || '').replace(/\r/g, '').split('\n');
+        for (let i = 0; i < lines.length; i++) {
+          const line = lines[i].trim();
+          if (!line || /^\[\w+:[^\]]*\]$/.test(line)) continue;
+          const m = /^\[(\d+),(\d+)\](.*)$/.exec(line);
+          if (!m) continue;
+          const startMs = parseInt(m[1], 10) || 0;
+          const body = m[3] || '';
+          const words = [];
+          const wordRe = /<\d+,\d+(?:,\d+)?>([^<]*)/g;
+          let wm;
+          while ((wm = wordRe.exec(body)) !== null) {
+            if (wm[1]) words.push(wm[1]);
+          }
+          const text = words.length ? words.join('') : body.replace(/<\d+,\d+(?:,\d+)?>/g, '');
+          out.push({ startMs, text });
+        }
+        return out;
+      }
+
+      function buildLanguageLrc(origLines, lyricContent, joinWithSpace, skipBlank) {
+        const out = [];
+        let blankOffset = 0;
+        for (let i = 0; i < origLines.length; i++) {
+          const orig = origLines[i];
+          if (skipBlank && !orig.text.trim()) {
+            blankOffset += 1;
+            continue;
+          }
+          const idx = skipBlank ? i - blankOffset : i;
+          if (idx < 0 || idx >= lyricContent.length) continue;
+          const row = lyricContent[idx];
+          if (!Array.isArray(row)) continue;
+          const parts = row.map(v => String(v || '').trim()).filter(Boolean);
+          if (!parts.length) continue;
+          const text = joinWithSpace ? parts.join(' ') : parts[0];
+          if (!text.trim()) continue;
+          out.push('[' + formatLrcTime(orig.startMs) + ']' + text);
+        }
+        return out.length ? out.join('\n') : null;
+      }
+
+      function extractKrcTracks(krcText) {
+        const origLines = parseKrcLines(krcText);
+        const lrc = origLines
+          .filter(l => l.text.trim())
+          .map(l => '[' + formatLrcTime(l.startMs) + ']' + l.text.trim())
+          .join('\n');
+        let tlyric = null;
+        let rlyric = null;
+        const langMatch = /^\[language:([^\]]*)\]$/m.exec(String(krcText || '').replace(/\r/g, ''));
+        if (langMatch && langMatch[1] && origLines.length) {
+          try {
+            const langJson = host.utils.buffer.bufToString(
+              host.utils.buffer.from(langMatch[1].trim(), 'base64'),
+              'utf8'
+            );
+            const parsed = JSON.parse(langJson);
+            const content = parsed && Array.isArray(parsed.content) ? parsed.content : [];
+            for (let i = 0; i < content.length; i++) {
+              const item = content[i];
+              if (!item || !Array.isArray(item.lyricContent)) continue;
+              const t = Number(item.type);
+              if (t === 0) {
+                rlyric = buildLanguageLrc(origLines, item.lyricContent, true, true);
+              } else if (t === 1) {
+                tlyric = buildLanguageLrc(origLines, item.lyricContent, false, false);
+              }
+            }
+          } catch (_) {}
+        }
+        return { lyric: lrc || '', tlyric, rlyric };
+      }
+
+      async function decryptKrc(base64Content) {
+        const rawBytes = host.utils.buffer.from(String(base64Content || '').trim(), 'base64');
+        if (!rawBytes || rawBytes.length <= 4) return '';
+        const xored = new Uint8Array(rawBytes.length - 4);
+        for (let i = 0; i < xored.length; i++) {
+          xored[i] = rawBytes[i + 4] ^ KRC_XOR_KEY[i % KRC_XOR_KEY.length];
+        }
+        const inflated = await host.utils.zlib.inflate(xored);
+        return host.utils.buffer.bufToString(inflated, 'utf8');
+      }
+
+      // 1. Primary path: signed Kugou v1/search + KRC verbatim download
+      try {
+        const clientTimeSec = String(Math.floor(Date.now() / 1000));
+        const commonHeaders = {
+          'User-Agent': 'Android14-1070-11070-201-0-Lyric-wifi',
+          clienttime: clientTimeSec,
+          'kg-rc': '1',
+          'kg-rec': '1'
+        };
+        const searchParams = {
+          appid: KG_LYRIC_APPID,
+          clientver: KG_LYRIC_CLIENTVER,
+          album_audio_id: String(extra.albumAudioId || '0'),
+          duration: String(Number(track && track.durationMs) || 0),
+          hash,
+          keyword: String((track && track.title) || '').trim(),
+          lrctxt: '1',
+          man: 'no'
+        };
+        searchParams.signature = signLyricParams(searchParams);
+        const searchQs = Object.keys(searchParams)
+          .map(k => encodeURIComponent(k) + '=' + encodeURIComponent(searchParams[k]))
+          .join('&');
+        const searchResp = await host.net.request({
+          url: 'https://lyrics.kugou.com/v1/search?' + searchQs,
+          method: 'GET',
+          headers: commonHeaders
+        });
+        const candidates = (searchResp.body && searchResp.body.candidates) || [];
+        const cand = candidates[0] || null;
+        if (cand && cand.id && cand.accesskey) {
+          const krctype = Number(cand.krctype);
+          const contenttype = Number(cand.contenttype);
+          const fmt = krctype === 1 && contenttype !== 1 ? 'krc' : 'lrc';
+          const dlParams = {
+            accesskey: String(cand.accesskey),
+            appid: KG_LYRIC_APPID,
+            charset: 'utf8',
+            client: 'mobi',
+            clientver: KG_LYRIC_CLIENTVER,
+            fmt,
+            id: String(cand.id),
+            ver: '1'
+          };
+          dlParams.signature = signLyricParams(dlParams);
+          const dlQs = Object.keys(dlParams)
+            .map(k => encodeURIComponent(k) + '=' + encodeURIComponent(dlParams[k]))
+            .join('&');
+          const dlResp = await host.net.request({
+            url: 'http://lyrics.kugou.com/download?' + dlQs,
+            method: 'GET',
+            headers: commonHeaders
+          });
+          const dlBody = dlResp.body || {};
+          if (dlBody.content) {
+            const retFmt = String(dlBody.fmt || fmt).toLowerCase();
+            const retType = Number(dlBody.contenttype);
+            if (retType === 2 || retFmt === 'lrc') {
+              const lrc = host.utils.buffer.bufToString(
+                host.utils.buffer.from(String(dlBody.content), 'base64'),
+                'utf8'
+              );
+              if (lrc && lrc.trim()) return { lyric: lrc };
+            } else {
+              const krcText = await decryptKrc(dlBody.content);
+              if (krcText && krcText.trim()) {
+                const tracks = extractKrcTracks(krcText);
+                return {
+                  lyric: tracks.lyric,
+                  ...(tracks.tlyric ? { tlyric: tracks.tlyric } : {}),
+                  ...(tracks.rlyric ? { rlyric: tracks.rlyric } : {}),
+                  lxlyric: krcText
+                };
+              }
+            }
+          }
+        }
+      } catch (_) {}
+
+      // 2. Fallback: legacy krcs.kugou.com LRC search
+      const searchResp = await host.net.request({
         url: 'http://krcs.kugou.com/search?ver=1&man=yes&client=mobi&keyword=' + encodeURIComponent(track.title || '') + '&hash=' + encodeURIComponent(hash),
         method: 'GET'
       });
       const cand = (searchResp.body && searchResp.body.candidates && searchResp.body.candidates[0]) || null;
       if (!cand) return null;
-      const dlResp = await netReq({
+      const dlResp = await host.net.request({
         url: 'http://lyrics.kugou.com/download?ver=1&client=pc&id=' + encodeURIComponent(cand.id) + '&accesskey=' + encodeURIComponent(cand.accesskey) + '&fmt=lrc&charset=utf8',
         method: 'GET'
       });
@@ -3399,6 +4350,125 @@
       if (actionId === 'openMine') {
         const mine = await fetchMineData(Boolean(payload.force));
         return { page: buildMinePage(mine) };
+      }
+      if (actionId === 'startPersonalFm') {
+        const { cred } = await loadAccountWithRev();
+        if (!cred) return { openAccountPanel: true, toast: '请先登录酷狗音乐账号后开启私人漫游' };
+        const tracks = await fetchKgPersonalFm(cred, null).catch(() => []);
+        if (!tracks.length) return { toast: '暂未获取到酷狗私人漫游歌曲' };
+        return {
+          playTracks: tracks,
+          startIndex: 0,
+          toast: '酷狗私人漫游 FM 已开始播放',
+          queueContinuation: {
+            sessionId: 'kg_fm_' + Date.now(),
+            label: '酷狗 · 私人漫游 FM',
+            nextBatchActionId: 'nextPersonalFmBatch',
+            payload: {}
+          }
+        };
+      }
+      if (actionId === 'nextPersonalFmBatch') {
+        const { cred } = await loadAccountWithRev();
+        if (!cred) return { playTracks: [] };
+        const tracks = await fetchKgPersonalFm(cred, fmLastTrack).catch(() => []);
+        return { playTracks: tracks };
+      }
+      if (actionId === 'openRecentHistory') {
+        const { cred } = await loadAccountWithRev();
+        if (!cred) return { openAccountPanel: true, toast: '请先登录酷狗音乐账号' };
+        const tracks = await fetchKgRecentHistory(cred).catch(() => []);
+        cachedKgExtras.recent = tracks;
+        return {
+          page: buildKgTrackCollectionPage(
+            'kg_recent_history',
+            '酷狗 · 最近播放',
+            '共 ' + tracks.length + ' 首最近听歌记录',
+            tracks,
+            'playCachedKgExtra',
+            { backActionId: 'openMine', backLabel: '返回我的', playPayloadBase: { key: 'recent' } }
+          )
+        };
+      }
+      if (actionId === 'openListenRank') {
+        const { cred } = await loadAccountWithRev();
+        if (!cred) return { openAccountPanel: true, toast: '请先登录酷狗音乐账号' };
+        const week = payload.week !== false;
+        const tracks = await fetchKgListenRank(cred, week).catch(() => []);
+        const cacheKey = week ? 'rank_week' : 'rank_all';
+        cachedKgExtras[cacheKey] = tracks;
+        return {
+          page: buildKgTrackCollectionPage(
+            'kg_listen_rank_' + (week ? 'week' : 'all'),
+            '酷狗 · 听歌排行（' + (week ? '近一周' : '全部时间') + '）',
+            '共 ' + tracks.length + ' 首',
+            tracks,
+            'playCachedKgExtra',
+            {
+              backActionId: 'openMine',
+              backLabel: '返回我的',
+              playPayloadBase: { key: cacheKey },
+              extraHeaderActions: [
+                { id: 'openListenRank', label: week ? '切换全部时间' : '切换近一周', iconName: 'refresh', payload: { week: !week } }
+              ]
+            }
+          )
+        };
+      }
+      if (actionId === 'openFollowedArtists') {
+        const { cred } = await loadAccountWithRev();
+        if (!cred) return { openAccountPanel: true, toast: '请先登录酷狗音乐账号' };
+        const artists = await fetchKgFollowedArtists(cred).catch(() => []);
+        return {
+          page: {
+            id: 'kg_followed_artists',
+            title: '酷狗 · 关注歌手',
+            subtitle: '共关注 ' + artists.length + ' 位歌手',
+            headerActions: [{ id: 'openMine', label: '返回我的', iconName: 'back' }],
+            blocks: [
+              artists.length
+                ? {
+                    id: 'kg_fol_artists_grid',
+                    type: 'dial_grid',
+                    title: '关注的歌手（' + artists.length + '）',
+                    columns: 2,
+                    items: artists.map(ar => ({
+                      id: 'art_' + ar.id,
+                      title: ar.name,
+                      subtitle: '酷狗歌手',
+                      coverUrl: ar.coverUrl,
+                      actionId: 'openArtist',
+                      payload: { artistId: ar.id, name: ar.name, coverUrl: ar.coverUrl },
+                      presentation: { coverShape: 'circle' }
+                    }))
+                  }
+                : { id: 'kg_fol_empty', type: 'empty_state', title: '暂无关注歌手', subtitle: '关注歌手后会同步显示在此处' }
+            ]
+          }
+        };
+      }
+      if (actionId === 'openCloudDisk') {
+        const { cred } = await loadAccountWithRev();
+        if (!cred) return { openAccountPanel: true, toast: '请先登录酷狗音乐账号' };
+        const cloud = await fetchKgCloudDisk(cred).catch(() => ({ tracks: [], usedBytes: 0, maxBytes: 0 }));
+        cachedKgExtras.cloud = cloud.tracks;
+        const quota = cloud.maxBytes > 0
+          ? ('已用 ' + formatKgBytes(cloud.usedBytes) + ' / ' + formatKgBytes(cloud.maxBytes))
+          : ('共 ' + cloud.tracks.length + ' 首云盘歌曲');
+        return {
+          page: buildKgTrackCollectionPage(
+            'kg_cloud_disk',
+            '酷狗音乐云盘',
+            quota,
+            cloud.tracks,
+            'playCachedKgExtra',
+            { backActionId: 'openMine', backLabel: '返回我的', playPayloadBase: { key: 'cloud' } }
+          )
+        };
+      }
+      if (actionId === 'playCachedKgExtra') {
+        const list = cachedKgExtras[String(payload.key || '')] || [];
+        return { playTracks: list, startIndex: Number(payload.index || 0) };
       }
       if (actionId === 'openUserPlaylist') {
         const gid = String(payload.globalCollectionId || '');
@@ -3541,262 +4611,6 @@
       };
     }
   };
-})();
-
-// ---------------------------------------------------------------------------
-// 页内返回条：宿主页面头部没有渲染 headerActions 里的返回按钮，这里在由
-// invokeAction 返回的每个子页顶部插入一条「← 返回」chips_bar。
-// 返回目标由本插件内的小型页面栈决定；栈空时调用 getLibraryPage() 回到主页。
-// 不改动原有 actionId 与页面内容，只在 blocks 头部追加返回条。
-// ---------------------------------------------------------------------------
-;(function () {
-  var plugin = globalThis.sollinPlugin;
-  if (!plugin || typeof plugin.invokeAction !== 'function') return;
-  var PREFIX = 'kg';
-  var ROOT_PREFIXES = ["kg_recommend_page", "kg_recommend_guest", "kg_square_"];
-  var BACK_ACTION = PREFIX + '_navBack';
-  var rawInvoke = plugin.invokeAction.bind(plugin);
-  var rawLibrary = typeof plugin.getLibraryPage === 'function' ? plugin.getLibraryPage.bind(plugin) : null;
-  var stack = [];
-  var current = null;
-  var knownRoots = {};
-  var marked = typeof WeakSet !== 'undefined' ? new WeakSet() : null;
-  var depth = 0;
-
-  function keyOf(page) {
-    if (!page) return '';
-    return String(page.id || page.title || '');
-  }
-  function isRootPage(page) {
-    var k = keyOf(page);
-    if (!k) return false;
-    if (knownRoots[k]) return true;
-    for (var i = 0; i < ROOT_PREFIXES.length; i++) {
-      if (k.indexOf(ROOT_PREFIXES[i]) === 0) return true;
-    }
-    return false;
-  }
-  function alreadyHasBack(page) {
-    var blocks = page && Array.isArray(page.blocks) ? page.blocks : [];
-    for (var i = 0; i < blocks.length; i++) {
-      var b = blocks[i];
-      if (!b || b.type !== 'chips_bar' || !Array.isArray(b.chips)) continue;
-      if (/(^|[-_])back/i.test(String(b.id || ''))) return true;
-      for (var j = 0; j < b.chips.length; j++) {
-        var c = b.chips[j] || {};
-        var label = String(c.label || '');
-        if (label.indexOf('返回') !== -1 || label.indexOf('←') !== -1) return true;
-      }
-    }
-    return false;
-  }
-  function trimText(s, n) {
-    s = String(s || '').replace(/\s+/g, ' ').trim();
-    return s.length > n ? s.slice(0, n) + '…' : s;
-  }
-  function decorate(page) {
-    if (!page || typeof page !== 'object' || !Array.isArray(page.blocks)) return page;
-    if (marked && marked.has(page)) return page;
-    if (isRootPage(page) || alreadyHasBack(page)) return page;
-    var label = '返回首页';
-    if (stack.length) {
-      var prev = stack[stack.length - 1];
-      var t = trimText(prev && (prev.title || prev.id), 10);
-      label = t ? ('返回 ' + t) : '返回上一页';
-    }
-    try {
-      page.blocks.unshift({
-        id: PREFIX + '_back_bar',
-        type: 'chips_bar',
-        chips: [{
-          id: PREFIX + '_back_chip',
-          label: '← ' + label,
-          selected: false,
-          actionId: BACK_ACTION,
-          payload: {}
-        }]
-      });
-      if (marked) marked.add(page);
-    } catch (_) {}
-    return page;
-  }
-  async function homePage() {
-    if (!rawLibrary) return null;
-    try {
-      var p = await rawLibrary({});
-      if (p && typeof p === 'object' && Array.isArray(p.blocks)) {
-        knownRoots[keyOf(p)] = true;
-        return p;
-      }
-    } catch (_) {}
-    return null;
-  }
-
-  plugin.invokeAction = async function (args) {
-    var actionId = args && args.actionId;
-    if (actionId === BACK_ACTION) {
-      if (stack.length) {
-        current = stack.pop();
-        return { page: current, replacePage: true };
-      }
-      var home = await homePage();
-      if (home) {
-        current = home;
-        return { page: home, replacePage: true };
-      }
-      return { toast: '已到最上层' };
-    }
-    if (depth > 0) return rawInvoke(args);
-    depth++;
-    var res;
-    try {
-      res = await rawInvoke(args);
-    } finally {
-      depth--;
-    }
-    var page = res && res.page;
-    if (page && typeof page === 'object' && Array.isArray(page.blocks)) {
-      var k = keyOf(page);
-      var curKey = current ? keyOf(current) : '';
-      if (!current) {
-        current = page;
-      } else if (k && k === curKey) {
-        current = page;
-      } else if (isRootPage(page)) {
-        current = page;
-        stack.length = 0;
-      } else {
-        stack.push(current);
-        if (stack.length > 20) stack.shift();
-        current = page;
-      }
-      decorate(page);
-    }
-    return res;
-  };
-})();
-
-;/* V3 official-style home quick navigation: generated without changing platform APIs. */
-(function(){
- var p=globalThis.sollinPlugin; if(!p||typeof p.getLibraryPage!=="function") return;
- var original=p.getLibraryPage.bind(p); var actions=["openRecommend", "openDailyRecommend", "openNewSongs", "openRecommendPlaylists"]; var labels=["为你推荐", "每日推荐", "新歌速递", "推荐歌单"]; var prefix="kg";
- p.getLibraryPage=async function(args){
-  var page=await original(args); if(!page||!Array.isArray(page.blocks)) return page;
-  var chip=args&&args.filterChipId!=null?String(args.filterChipId):"";
-  var isRoot=!chip||chip==="default";
-  if(!isRoot) return page;
-  if(page.blocks.some(function(b){return b&&b.id===prefix+"_v4_home_quick";})) return page;
-  page.blocks.forEach(function(b){
-   if(!b||typeof b!=="object") return;
-   
-   if(b.type==="grouped_cards") b.columns=2;
-  });
-  var items=actions.map(function(a,i){return {id:prefix+"_v4_quick_"+i,title:labels[i],subtitle:"快速进入",actionId:a,payload:{}};});
-  page.blocks.unshift({id:prefix+"_v4_home_quick",type:"grouped_cards",title:"快捷入口",columns:2,items:items});
-  return page;
- };
-})();
-
-;/* V7 album layout: album collections use a consistent three-column grid. */
-(function(){
- var p=globalThis.sollinPlugin; if(!p) return;
- function normalize(page){
-  if(!page||!Array.isArray(page.blocks)) return page;
-  page.blocks.forEach(function(b){
-   if(!b||typeof b!=="object") return;
-   var title=String(b.title||""); var id=String(b.id||"");
-   var items=Array.isArray(b.items)?b.items:[];
-   var albumLike=/专辑|album/i.test(title+" "+id) || items.some(function(it){return it&&(/openAlbum/i.test(String(it.actionId||"")) || /^al_/.test(String(it.id||"")));});
-   if(albumLike){
-    if(b.type==="horizontal_shelf") b.type="dial_grid";
-    if(b.type==="dial_grid") b.columns=3;
-   }
-  });
-  return page;
- }
- if(typeof p.getLibraryPage==="function"){
-  var get=p.getLibraryPage.bind(p);
-  p.getLibraryPage=async function(args){return normalize(await get(args));};
- }
- if(typeof p.invokeAction==="function"){
-  var invoke=p.invokeAction.bind(p);
-  p.invokeAction=async function(args){var result=await invoke(args); if(result&&result.page) result.page=normalize(result.page); return result;};
- }
-})();
-
-;/* V10 action error feedback: convert uncaught action failures into a safe user-facing toast. */
-(function(){
- var p=globalThis.sollinPlugin; if(!p||p.__v10ActionErrorFeedback||typeof p.invokeAction!=="function") return;
- p.__v10ActionErrorFeedback=true;
- var invoke=p.invokeAction.bind(p);
- p.invokeAction=async function(args){
-  try { return await invoke(args); }
-  catch(err) {
-   return {toast:"操作暂时失败，请检查网络连接或稍后重试。"};
-  }
- };
-})();
-
-;/* V16 page cache: short-lived, bounded, in-memory only. */
-(function(){
-  var p=globalThis.sollinPlugin;
-  if(!p||p.__v16PageCache||typeof p.getLibraryPage!=='function') return;
-  p.__v16PageCache=true;
-  var store=new Map(), totalBytes=0, MAX_ENTRIES=40, MAX_BYTES=4*1024*1024;
-  function stable(v){
-    if(v===null||typeof v!=='object') return JSON.stringify(v);
-    if(Array.isArray(v)) return '['+v.map(stable).join(',')+']';
-    return '{'+Object.keys(v).sort().map(function(k){return JSON.stringify(k)+':'+stable(v[k]);}).join(',')+'}';
-  }
-  function ttl(args, actionId){
-    var a=args||{}, q=String(a.query||a.q||a.keyword||a.searchQuery|| (a.payload&&(a.payload.query||a.payload.keyword)) || '').trim();
-    var path=String(a.path||'');
-    var act=String(actionId||a.actionId||'').toLowerCase();
-    if(a.force===true||(a.payload&&a.payload.force===true)||/refresh|reload|force|retry|clearcache/.test(act)) return 0;
-    if(q||/search/i.test(path)||/search/i.test(act)) return 60*1000;
-    if(/mine|history|recent|favorite|fav|starred|account|profile/i.test(path+' '+act)) return 90*1000;
-    if(/album|podcast|book|course|artist|playlist|detail/i.test(path+' '+act)) return 5*60*1000;
-    return 3*60*1000;
-  }
-  function read(key){
-    var x=store.get(key); if(!x) return null;
-    if(x.expires<=Date.now()){store.delete(key);totalBytes-=x.bytes;return null;}
-    store.delete(key);store.set(key,x);return x.value;
-  }
-  function write(key,value,life){
-    if(!life||!value) return;
-    var copy, raw;
-    try{raw=JSON.stringify(value);if(!raw||raw.length>MAX_BYTES)return;copy=JSON.parse(raw);}catch(_){return;}
-    var bytes=raw.length;
-    if(store.has(key)){totalBytes-=store.get(key).bytes;store.delete(key);}
-    while(store.size>=MAX_ENTRIES||totalBytes+bytes>MAX_BYTES){var first=store.keys().next().value;if(first===undefined)break;totalBytes-=store.get(first).bytes;store.delete(first);}
-    store.set(key,{value:copy,bytes:bytes,expires:Date.now()+life});totalBytes+=bytes;
-  }
-  function clear(){store.clear();totalBytes=0;}
-  function isMutation(action){return /^(?:toggle|like|unlike|favorite|unfavorite|collect|uncollect|save|delete|remove|add|create|edit|update|login|logout|complete|switch|follow|unfollow|subscribe|unsubscribe|mark|clear|renew|refresh|reload|retry)/i.test(String(action||''));}
-  var originalPage=p.getLibraryPage.bind(p);
-  p.getLibraryPage=async function(args){
-    var life=ttl(args,'');
-    if(!life)return await originalPage(args);
-    var key='library:'+stable(args||{}), cached=read(key);
-    if(cached)return cached;
-    var result=await originalPage(args);
-    write(key,result,life);
-    return result;
-  };
-  if(typeof p.invokeAction==='function'){
-    var originalAction=p.invokeAction.bind(p);
-    p.invokeAction=async function(args){
-      var action=String(args&&(args.actionId||args.id)||''), payload=(args&&args.payload)||{};
-      if(isMutation(action))clear();
-      var life=ttl(args,action), key='action:'+action+':'+stable(payload);
-      if(life){var cached=read(key);if(cached)return cached;}
-      var result=await originalAction(args);
-      if(result&&result.page&&life)write(key,result,life);
-      if(result&&(result.accountChanged||result.refreshView||result.refreshLibrary||result.invalidateCache))clear();
-      return result;
-    };
-  }
 })();
 
 ;/* P1 net deadline: race host.net.request against a JS timer.

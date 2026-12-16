@@ -9,9 +9,263 @@
   const MOBILE_UA = 'QQMusic 14090508(android 12)';
 
   const LOGIN_METHODS = [
+    { id: 'qq_qr', label: 'QQ 扫码登录', kind: 'qr', subtitle: '手机 QQ 扫码登录，直接获取可自动续期凭证' },
+    { id: 'wx_qr', label: '微信扫码登录', kind: 'qr', subtitle: '微信扫码登录，直接获取可自动续期凭证' },
+    { id: 'phone_sms', label: '手机号短信登录', kind: 'form', subtitle: '使用 QQ 音乐绑定手机号验证码登录' },
     { id: 'web', label: '网页登录', kind: 'web', subtitle: '通过 QQ 音乐官方网页登录并提取凭证' },
     { id: 'cookie', label: '导入 Cookie / JSON', kind: 'cookie', subtitle: '支持浏览器 Cookie 或完整 JSON 续期凭证' }
   ];
+
+  const QIMEI_KV_KEY = 'tx_qimei_device_v1';
+  const QIMEI_RSA_DER_B64 = 'MIGJAoGBAMQjGDCi61/CgnFwZB552A/sUb2poi5LSrN9HyBaSuRNkozaJYefZqNCkFFmMxKhJ/r4oka9qvY5GEF+kNfJW1kIqmotD4UuSmdwKUpUisHC/o8fJS+4JvSshquaAOfOR9ACpW58S1HriJrMYMpq28n3LoH00xsd10ZIBSZFMKsdAgMBAAE=';
+  const ANDROID_QIMEI_UA = 'QQMusic 14090008(android 10)';
+  const qrSessions = {};
+  const cachedTxExtras = {};
+
+  function randomHexTx(len) {
+    try {
+      return host.utils.buffer.bufToString(host.utils.crypto.randomBytes(Math.ceil(len / 2)), 'hex').slice(0, len);
+    } catch (_) {
+      let s = '';
+      for (let i = 0; i < len; i++) s += Math.floor(Math.random() * 16).toString(16);
+      return s;
+    }
+  }
+
+  function randomDigitsTx(len) {
+    let s = '';
+    for (let i = 0; i < len; i++) s += String(Math.floor(Math.random() * 10));
+    return s;
+  }
+
+  function generateLuhnImei() {
+    let base = '86' + randomDigitsTx(12);
+    let sum = 0;
+    for (let i = 0; i < 14; i++) {
+      let d = parseInt(base[i], 10);
+      if (i % 2 === 1) { d *= 2; if (d > 9) d -= 9; }
+      sum += d;
+    }
+    return base + String((10 - (sum % 10)) % 10);
+  }
+
+  function formatTxDate(val) {
+    const s = String(val || '').trim();
+    if (!s || s === '0' || s === '0000-00-00') return '';
+    if (/^\d{4}-\d{2}-\d{2}/.test(s)) return s.slice(0, 10);
+    const n = Number(s);
+    if (n > 1000000000) {
+      const d = new Date(n < 1e12 ? n * 1000 : n);
+      return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+    }
+    return '';
+  }
+
+  async function ensureQimeiDevice() {
+    let dev = null;
+    try {
+      const raw = host.storage.kvGet(QIMEI_KV_KEY);
+      if (raw) dev = JSON.parse(raw);
+    } catch (_) {}
+    if (!dev || !dev.openID) {
+      dev = {
+        openID: randomHexTx(32),
+        androidID: randomHexTx(16),
+        imei: generateLuhnImei(),
+        fingerprint: 'xiaomi/iarim/sagit:10/eomam.200122.001/' + (1000000 + Math.floor(Math.random() * 8999999)) + ':user/release-keys',
+        kernel: 'Linux 5.4.0-54-generic-' + randomHexTx(8) + ' (android-build@google.com)',
+        qimei: '',
+        qimei36: '',
+        uid: '',
+        sid: '',
+        updatedAt: 0
+      };
+    }
+    const now = nowSec();
+    if (!dev.qimei36 || (now - Number(dev.updatedAt || 0)) > 24 * 3600) {
+      try {
+        const ts = now;
+        const key = randomHexTx(16);
+        const nonce = randomHexTx(16);
+        const extra = '{"appKey":"0AND0HD6FE4HY80F"}';
+        const wrappedBytes = host.utils.crypto.rsaEncrypt(key, QIMEI_RSA_DER_B64, 'pkcs1');
+        const wrappedKey = host.utils.buffer.bufToString(wrappedBytes, 'base64');
+        const beaconIdSrc = 'k1:' + ts + ';k2:' + dev.openID + ';k3:' + dev.androidID + ';k4:' + randomHexTx(16);
+        const payload = JSON.stringify({
+          androidId: dev.androidID,
+          platformId: 1,
+          appKey: '0AND0HD6FE4HY80F',
+          appVersion: '14.9.0.8',
+          beaconIdSrc,
+          brand: 'Xiaomi',
+          channelId: '10003505',
+          cid: '',
+          imei: dev.imei,
+          imsi: '',
+          mac: '',
+          model: 'MI 6',
+          networkType: 'unknown',
+          oaid: '',
+          osVersion: 'Android 10.0,level 29',
+          qimei: dev.qimei || '',
+          qimei36: dev.qimei36 || '',
+          sdkVersion: '1.2.13.6',
+          targetSdkVersion: '33',
+          audit: '',
+          userId: '{}',
+          packageId: 'com.tencent.qqmusic',
+          deviceType: 'Phone',
+          sdkName: '',
+          reserved: JSON.stringify({
+            harmony: '0', clone: '0', containe: '', oz: 'UhYmelwouA+V2nPWbOvLTgN2/m8jwGB+yUB5v9tysQg=',
+            oo: 'Xecjt+9S1+f8DST2VBfWnWptyjsbqhkiQwcqGpq=+y=', kelong: '0', uptimes: '2026-01-01 00:00:00',
+            multiUser: '0', bod: 'Xiaomi', dv: 'MI 6', firstLevel: '', manufacture: 'Xiaomi', name: 'MI 6',
+            host: 'se.infra', kernel: dev.kernel
+          })
+        });
+        const encBytes = host.utils.crypto.aesEncrypt(payload, 'aes-128-cbc', key, key);
+        const paramsB64 = host.utils.buffer.bufToString(encBytes, 'base64');
+        const resp = await host.net.request({
+          url: 'https://api.tencentmusic.com/tme/trpc/proxy',
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            method: 'GetQimei',
+            service: 'trpc.tme_datasvr.qimeiproxy.QimeiProxy',
+            appid: 'qimei_qq_android',
+            sign: host.utils.crypto.md5('qimei_qq_androidpzAuCmaFAaFaHrdakPjLIEqKrGnSOOvH' + ts),
+            'User-Agent': 'QQMusic',
+            timestamp: String(ts)
+          },
+          body: {
+            app: 0,
+            os: 1,
+            qimeiParams: {
+              key: wrappedKey,
+              params: paramsB64,
+              time: String(ts),
+              nonce,
+              sign: host.utils.crypto.md5(wrappedKey + paramsB64 + String(ts * 1000) + nonce + 'ZdJqM15EeO2zWc08' + extra),
+              extra
+            }
+          }
+        });
+        let outer = resp.body;
+        if (outer && typeof outer.data === 'string') {
+          try { outer = JSON.parse(outer.data); } catch (_) {}
+        }
+        const d = (outer && outer.data && outer.data.data) || (outer && outer.data) || {};
+        if (d.q16) dev.qimei = String(d.q16);
+        if (d.q36) dev.qimei36 = String(d.q36);
+        dev.updatedAt = now;
+      } catch (_) {}
+      try {
+        const sessResp = await host.net.request({
+          url: 'https://u.y.qq.com/cgi-bin/musicu.fcg',
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'User-Agent': ANDROID_QIMEI_UA },
+          body: {
+            comm: {
+              ct: 11, cv: 14090008, v: 14090008, chid: '10003505', tmeAppID: 'qqmusic',
+              QIMEI: dev.qimei || '', QIMEI36: dev.qimei36 || '',
+              OpenUDID: dev.openID, udid: dev.openID, OpenUDID2: dev.openID,
+              aid: dev.androidID, os_ver: '10', phonetype: 'MI 6',
+              devicelevel: '29', newdevicelevel: '29', rom: dev.fingerprint
+            },
+            req_0: { module: 'music.getSession.session', method: 'GetSession', param: { uid: dev.uid || '', vkey: 0, caller: 0 } }
+          }
+        });
+        const s = sessResp && sessResp.body && sessResp.body.req_0 && sessResp.body.req_0.data && sessResp.body.req_0.data.session;
+        if (s && s.uid) dev.uid = String(s.uid);
+        if (s && s.sid) dev.sid = String(s.sid);
+      } catch (_) {}
+      try { host.storage.kvSet(QIMEI_KV_KEY, JSON.stringify(dev)); } catch (_) {}
+    }
+    return dev;
+  }
+
+  async function qimeiRpc(cred, module, method, param, commOverrides) {
+    const dev = await ensureQimeiDevice();
+    const comm = Object.assign({
+      ct: 11, cv: 14090008, v: 14090008, chid: '10003505', tmeAppID: 'qqmusic',
+      QIMEI: dev.qimei || '', QIMEI36: dev.qimei36 || '',
+      OpenUDID: dev.openID, udid: dev.openID, OpenUDID2: dev.openID,
+      aid: dev.androidID, os_ver: '10', phonetype: 'MI 6',
+      devicelevel: '29', newdevicelevel: '29', rom: dev.fingerprint,
+      uid: dev.uid || '0', sid: dev.sid || '0'
+    }, commOverrides || {});
+    const headers = { 'Content-Type': 'application/json', 'User-Agent': ANDROID_QIMEI_UA, Referer: 'https://y.qq.com/' };
+    if (cred && cred.musickey) {
+      const idStr = cred.musicid > 0 ? String(cred.musicid) : (cred.str_musicid || cred.encryptUin || '0');
+      comm.qq = idStr;
+      comm.authst = cred.musickey;
+      comm.tmeLoginType = commOverrides && commOverrides.tmeLoginType !== undefined ? commOverrides.tmeLoginType : Number(cred.loginType || 2);
+      headers.Cookie = buildQqCookie(cred);
+    }
+    const resp = await host.net.request({
+      url: 'https://u.y.qq.com/cgi-bin/musicu.fcg',
+      method: 'POST',
+      headers,
+      body: { comm, req_0: { module, method, param: param || {} } }
+    });
+    const body = resp.body || {};
+    const item = body.req_0 || {};
+    return { code: Number(item.code !== undefined ? item.code : -1), data: item.data || {}, raw: item, setCookies: resp.setCookies || [] };
+  }
+
+  function mergeDomainCookies(jar, setCookies) {
+    const next = Object.assign({}, jar || {});
+    if (!Array.isArray(setCookies)) return next;
+    for (const line of setCookies) {
+      const first = String(line || '').split(';')[0];
+      const idx = first.indexOf('=');
+      if (idx <= 0) continue;
+      const k = first.slice(0, idx).trim();
+      const v = first.slice(idx + 1).trim();
+      if (k && v && v !== 'deleted') next[k] = v;
+    }
+    return next;
+  }
+
+  function serializeJar(jar) {
+    return Object.keys(jar || {}).filter(k => jar[k]).map(k => k + '=' + jar[k]).join('; ');
+  }
+
+  function hash33Qr(t) {
+    let e = 0;
+    for (let i = 0; i < t.length; i++) e += (e << 5) + t.charCodeAt(i);
+    return 2147483647 & e;
+  }
+
+  async function fetchQqVipInfo(cred) {
+    if (!cred || !cred.musickey) return null;
+    try {
+      const uin = cred.musicid > 0 ? String(cred.musicid) : (cred.encryptUin || '0');
+      const resp = await host.net.request({
+        url: 'https://u.y.qq.com/cgi-bin/musicu.fcg',
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Referer: 'https://y.qq.com/',
+          'User-Agent': DESKTOP_UA,
+          Cookie: buildQqCookie(cred)
+        },
+        body: {
+          comm: { ct: 24, cv: 0, uin, format: 'json' },
+          req_0: { module: 'VipLogin.VipLoginInter', method: 'vip_login_base', param: {} }
+        }
+      });
+      const id = resp && resp.body && resp.body.req_0 && resp.body.req_0.data && resp.body.req_0.data.identity;
+      if (!id || typeof id !== 'object') return null;
+      if (Number(id.HugeVip) > 0) return { vipLabel: '超级会员', vipExpire: formatTxDate(id.HugeVipEnd) };
+      if (Number(id.LMFlag) > 0) return { vipLabel: '超级会员', vipExpire: formatTxDate(id.LMEnd) };
+      if (Number(id.svip) > 0) return { vipLabel: '豪华绿钻', vipExpire: formatTxDate(id.overdate) };
+      if (Number(id.vip) > 0) return { vipLabel: '绿钻会员', vipExpire: formatTxDate(id.overdate) };
+      return { vipLabel: '非会员', vipExpire: '' };
+    } catch (_) {
+      return null;
+    }
+  }
 
   const QQ_EXPIRED_CODES = { 1000: true, 104400: true, 104401: true };
   const QQ_BLOCKED_RENEWAL_CODES = {
@@ -115,28 +369,6 @@
   const BOARD_LIMIT = 300;
   const TRACK_PAGE_SIZE = 500;
 
-  // 统一网络层：所有 host.net.request 都走这里，缺省 15s 超时兜底，
-  // 慢网/接口挂起时快速失败走既有 catch 分支，不再无限挂起。
-  function netReq(opts) {
-    const o = opts || {};
-    if (o.timeoutMs == null) o.timeoutMs = 15000;
-    const method = String(o.method || 'GET').toUpperCase();
-    if (method !== 'GET') return host.net.request(o);
-    // 合并同一时刻完全相同的只读请求；不缓存响应，结束后立即释放。
-    const key = JSON.stringify([o.url || '', o.headers || {}, o.timeoutMs]);
-    if (netReq._inflight[key]) return netReq._inflight[key];
-    let request;
-    try { request = Promise.resolve(host.net.request(o)); }
-    catch (error) { return Promise.reject(error); }
-    netReq._inflight[key] = request;
-    request.then(
-      function () { if (netReq._inflight[key] === request) delete netReq._inflight[key]; },
-      function () { if (netReq._inflight[key] === request) delete netReq._inflight[key]; }
-    );
-    return request;
-  }
-  netReq._inflight = Object.create(null);
-
   let cachedTags = null;
   const cachedBoards = {};
   const cachedPlaylists = {};
@@ -181,8 +413,10 @@
     if (!raw) return null;
     let url = String(raw).trim();
     if (!url) return null;
-    if (url.startsWith('//')) return 'https:' + url;
-    return url.replace(/^http:\/\//i, 'https://');
+    if (url.startsWith('//')) url = 'https:' + url;
+    else url = url.replace(/^http:\/\//i, 'https://');
+    url = url.replace(/T00([123])R(?:150|300|500)x(?:150|300|500)M000/i, 'T00$1R800x800M000');
+    return url;
   }
 
   function formatPlayCount(num) {
@@ -470,11 +704,12 @@
       : null;
     const canRenew = canQqRefresh(cred) && !blockedReason;
     const details = {
-      '登录方式': Number(cred.loginType) === 1 ? '微信 (W_X)' : 'QQ 登录',
+      '登录方式': Number(cred.loginType) === 1 ? '微信 (W_X)' : (Number(cred.loginType) === 0 ? '手机号登录' : 'QQ 登录'),
       '续期能力': canRenew
         ? ('支持自动续期（提前 ' + renewBeforeHours + ' 小时）')
         : (blockedReason || '当前凭证缺少 refresh_token，仅支持健康检查')
     };
+    if (cred.vipLabel) details['会员状态'] = cred.vipLabel + (cred.vipExpire ? '（至 ' + cred.vipExpire + '）' : '');
     if (cred.failReason) details['状态说明'] = cred.failReason;
 
     return {
@@ -519,7 +754,7 @@
     };
     if (renewing) comm.tmeLoginType = Number(cred.loginType || 2);
 
-    const resp = await netReq({
+    const resp = await host.net.request({
       url: 'https://u.y.qq.com/cgi-bin/musicu.fcg',
       method: 'POST',
       headers: {
@@ -646,7 +881,7 @@
     const uin = cred.musicid > 0 ? String(cred.musicid) : (cred.encryptUin || '');
     if (!uin) return null;
     try {
-      const resp = await netReq({
+      const resp = await host.net.request({
         url: 'https://c.y.qq.com/rsc/fcgi-bin/fcg_get_profile_homepage.fcg',
         method: 'POST',
         headers: {
@@ -661,9 +896,11 @@
       if (data && typeof data === 'object') {
         const nick = data.nick || data.name || (data.creator && data.creator.nick) || '';
         const avatar = data.avatarUrl || data.avatar || (data.creator && data.creator.headpic) || '';
+        const encUin = (data.creator && data.creator.encrypt_uin) || data.encrypt_uin || '';
         return {
           nickname: nick ? decodeHtml(nick) : null,
-          avatarUrl: normalizeCover(avatar)
+          avatarUrl: normalizeCover(avatar),
+          encryptUin: encUin ? String(encUin) : null
         };
       }
     } catch (_) {}
@@ -683,7 +920,7 @@
       Referer: 'https://y.qq.com/'
     };
     if (cookieOverride) headers.Cookie = cookieOverride;
-    const resp = await netReq({
+    const resp = await host.net.request({
       url: 'https://u.y.qq.com/cgi-bin/musics.fcg?sign=' + sign,
       method: 'POST',
       headers,
@@ -710,7 +947,7 @@
   async function musicuGet(dataObj) {
     const url = 'https://u.y.qq.com/cgi-bin/musicu.fcg?loginUin=0&hostUin=0&format=json&inCharset=utf-8&outCharset=utf-8&notice=0&platform=wk_v15.json&needNewCode=0&data=' +
       encodeURIComponent(JSON.stringify(dataObj));
-    const resp = await netReq({
+    const resp = await host.net.request({
       url,
       method: 'GET',
       headers: {
@@ -739,7 +976,7 @@
 
     let coverUrl = null;
     if (albumMid && albumName !== '空') {
-      coverUrl = 'https://y.gtimg.cn/music/photo_new/T002R500x500M000' + albumMid + '.jpg';
+      coverUrl = 'https://y.gtimg.cn/music/photo_new/T002R800x800M000' + albumMid + '.jpg';
     } else if (singerArr.length && singerArr[0].mid) {
       coverUrl = 'https://y.gtimg.cn/music/photo_new/T001R500x500M000' + singerArr[0].mid + '.jpg';
     }
@@ -912,7 +1149,7 @@
         Referer: 'https://y.qq.com/n/yqq/playsquare/' + idStr + '.html'
       };
       if (cookieHeader) headers.Cookie = cookieHeader;
-      const resp = await netReq({
+      const resp = await host.net.request({
         url: 'https://c.y.qq.com/qzone/fcg-bin/fcg_ucc_getcdinfo_byids_cp.fcg?type=1&json=1&utf8=1&onlysong=0&new_format=1&disstid=' +
           encodeURIComponent(idStr) + '&loginUin=0&hostUin=0&format=json&inCharset=utf8&outCharset=utf-8&notice=0&platform=yqq.json&needNewCode=0',
         method: 'GET',
@@ -941,7 +1178,7 @@
           'Content-Type': 'application/json'
         };
         if (cookieHeader) headers.Cookie = cookieHeader;
-        const resp = await netReq({
+        const resp = await host.net.request({
           url: 'https://u.y.qq.com/cgi-bin/musicu.fcg',
           method: 'POST',
           headers,
@@ -989,11 +1226,24 @@
   // Personal Library Fetchers (Mine / Liked / Daily Recommend)
   // ---------------------------------------------------------------------------
 
+  async function ensureEncryptUin(cred) {
+    if (!cred) return '';
+    if (cred.encryptUin) return cred.encryptUin;
+    const prof = await fetchQqProfile(cred).catch(() => null);
+    if (prof && prof.encryptUin) {
+      cred.encryptUin = prof.encryptUin;
+      try { await host.storage.secretSet(ACCOUNT_SECRET_KEY, JSON.stringify(cred)); } catch (_) {}
+      return cred.encryptUin;
+    }
+    return '';
+  }
+
   async function fetchMineData(force) {
     if (!force && cachedMine) return cachedMine;
     const { cred } = await loadAccountWithRev();
     if (!cred) return { loggedIn: false };
 
+    await ensureEncryptUin(cred);
     const uin = cred.musicid > 0 ? String(cred.musicid) : (cred.encryptUin || '');
     let favorite = null;
     const created = [];
@@ -1062,24 +1312,39 @@
     if (!force && cachedLikedTracks && cachedLikedTracks.length) return cachedLikedTracks;
     const { cred } = await loadAccountWithRev();
     if (!cred) return [];
-    if (cred.encryptUin) {
-      const data = await signedAuthedModule(
-        cred,
-        'music.srfDissInfo.DissInfo',
-        'CgiGetDiss',
-        {
-          disstid: 0,
-          dirid: 201,
-          tag: true,
-          song_begin: 0,
-          song_num: 500,
-          userinfo: true,
-          orderlist: true,
-          enc_host_uin: cred.encryptUin
+    const encUin = await ensureEncryptUin(cred);
+    if (encUin) {
+      const all = [];
+      const seen = new Set();
+      let begin = 0;
+      for (let page = 0; page < 10; page++) {
+        const data = await signedAuthedModule(
+          cred,
+          'music.srfDissInfo.DissInfo',
+          'CgiGetDiss',
+          {
+            disstid: 0,
+            dirid: 201,
+            tag: true,
+            song_begin: begin,
+            song_num: 100,
+            userinfo: page === 0,
+            orderlist: true,
+            enc_host_uin: encUin
+          }
+        );
+        const raw = (data && Array.isArray(data.songlist)) ? data.songlist : [];
+        for (const item of raw) {
+          const mapped = mapSong(item);
+          if (!mapped || !mapped.id || seen.has(mapped.id)) continue;
+          seen.add(mapped.id);
+          all.push(mapped);
         }
-      );
-      const raw = (data && Array.isArray(data.songlist)) ? data.songlist : [];
-      cachedLikedTracks = raw.map(mapSong);
+        const total = toInt(data && data.total_song_num);
+        if (raw.length < 100 || (total > 0 && begin + raw.length >= total)) break;
+        begin += raw.length;
+      }
+      cachedLikedTracks = all;
       return cachedLikedTracks;
     }
     const mine = await fetchMineData(false);
@@ -1089,6 +1354,152 @@
       return cachedLikedTracks;
     }
     return [];
+  }
+
+  async function fetchCollectedAlbums(cred) {
+    if (!cred) return [];
+    const uin = cred.musicid > 0 ? String(cred.musicid) : (cred.encryptUin || '');
+    const out = [];
+    for (let offset = 0; offset < 300; offset += 100) {
+      const resp = await host.net.request({
+        url: 'https://c.y.qq.com/fav/fcgi-bin/fcg_get_profile_order_asset.fcg?ct=20&cid=205360956&userid=' + encodeURIComponent(uin) + '&reqtype=2&sin=' + offset + '&ein=' + (offset + 99) + '&format=json',
+        method: 'GET',
+        headers: { Referer: 'https://y.qq.com/', 'User-Agent': DESKTOP_UA, Cookie: buildQqCookie(cred) }
+      });
+      const d = (resp.body && resp.body.data) || {};
+      const list = Array.isArray(d.albumlist) ? d.albumlist : [];
+      for (const a of list) {
+        const mid = String(a.albummid || a.albumMid || '').trim();
+        if (!mid) continue;
+        out.push({
+          id: mid,
+          name: decodeHtml(a.albumname || a.albumName || '未知专辑'),
+          artist: decodeHtml(a.singername || (Array.isArray(a.singer) ? a.singer.map(s => s.name).join('、') : '')),
+          coverUrl: 'https://y.gtimg.cn/music/photo_new/T002R500x500M000' + mid + '.jpg'
+        });
+      }
+      if (!d.has_more || list.length < 100) break;
+    }
+    return out;
+  }
+
+  async function fetchFollowedArtists(cred) {
+    if (!cred) return [];
+    const encUin = await ensureEncryptUin(cred);
+    const out = [];
+    for (let from = 0; from < 300; from += 100) {
+      const res = await qimeiRpc(cred, 'music.concern.RelationList', 'GetFollowSingerList', {
+        HostUin: encUin || String(cred.musicid || ''),
+        From: from,
+        Size: 100
+      });
+      const list = Array.isArray(res.data && res.data.List) ? res.data.List : [];
+      for (const item of list) {
+        const mid = String(item.MID || item.Mid || '').trim();
+        if (!mid) continue;
+        out.push({
+          id: mid,
+          name: decodeHtml(item.Name || '未知歌手'),
+          coverUrl: 'https://y.gtimg.cn/music/photo_new/T001R500x500M000' + mid + '.jpg'
+        });
+      }
+      if (!res.data || !res.data.HasMore || list.length < 100) break;
+    }
+    return out;
+  }
+
+  async function fetchWeiyunCloudTracks(cred) {
+    if (!cred) return [];
+    const uin = cred.musicid > 0 ? String(cred.musicid) : (cred.str_musicid || cred.encryptUin || '');
+    const res = await qimeiRpc(cred, 'music.WeiyunMusic.WeiyunMusicRead', 'GetMatchAudio', {
+      uin,
+      file_id: '',
+      page_no: 1,
+      page_size: 200
+    });
+    const list = Array.isArray(res.data && res.data.info_list) ? res.data.info_list : [];
+    const tracks = [];
+    for (const item of list) {
+      if (item && item.song_info && item.song_info.mid) {
+        const mapped = mapSong(item.song_info);
+        if (mapped) {
+          mapped.pluginExtra = Object.assign({}, mapped.pluginExtra, { weiyunFileId: String(item.file_id || '') });
+          tracks.push(mapped);
+        }
+      } else if (item && item.file_id) {
+        let fname = '微云音频';
+        try {
+          if (item.filename) fname = host.utils.buffer.bufToString(host.utils.buffer.from(String(item.filename), 'base64'), 'utf8');
+        } catch (_) {}
+        tracks.push({
+          id: 'tx:wy_' + String(item.file_id),
+          sourceId: 'tx',
+          title: fname.replace(/\.[^.]+$/, ''),
+          artist: '微云音乐云盘',
+          album: '微云云盘',
+          durationMs: 0,
+          quality: '320k',
+          pluginExtra: { songmid: '', weiyunFileId: String(item.file_id) }
+        });
+      }
+    }
+    return tracks;
+  }
+
+  async function fetchListenRank(cred, rankType) {
+    if (!cred) return [];
+    const res = await qimeiRpc(cred, 'music.individuation.ListenReportSvr', 'GetRank', {
+      type: Number(rankType || 2),
+      uin: '',
+      version: 'v2',
+      token: ''
+    });
+    const list = Array.isArray(res.data && res.data.rank) ? res.data.rank : [];
+    const out = [];
+    for (const row of list) {
+      const tr = row && (row.track || row.songInfo || row);
+      if (!tr) continue;
+      const mapped = mapSong(tr);
+      if (mapped) {
+        mapped._listenCnt = Number(row.listenCnt || row.cnt || 0);
+        out.push(mapped);
+      }
+    }
+    return out;
+  }
+
+  async function fetchQqRadioStations(cred) {
+    const uin = (cred && cred.musicid > 0) ? String(cred.musicid) : '0';
+    const res = await qimeiRpc(cred, 'pf.radiosvr', 'GetRadiolist', { uin });
+    const groups = Array.isArray(res.data && res.data.radio_list) ? res.data.radio_list : [];
+    const out = [];
+    const seen = new Set();
+    for (const g of groups) {
+      const items = Array.isArray(g && g.list) ? g.list : [];
+      for (const r of items) {
+        const id = String(r.id || '').trim();
+        if (!id || seen.has(id)) continue;
+        seen.add(id);
+        out.push({
+          id,
+          name: decodeHtml(r.title || 'QQ 电台'),
+          coverUrl: normalizeCover(r.pic_url || r.pic),
+          groupName: decodeHtml((g && g.name) || '精选电台'),
+          listenNum: formatPlayCount(r.listenNum)
+        });
+      }
+    }
+    return out;
+  }
+
+  async function fetchQqRadioTracks(cred, radioId) {
+    const res = await qimeiRpc(cred, 'pf.radiosvr', 'GetRadiosonglist', {
+      id: Number(radioId || 99),
+      firstplay: 0,
+      num: 15
+    });
+    const list = Array.isArray(res.data && res.data.track_list) ? res.data.track_list : [];
+    return list.map(mapSong).filter(t => t && t.pluginExtra && t.pluginExtra.songmid);
   }
 
   async function fetchGuessTracks(num) {
@@ -1242,6 +1653,21 @@
     if (!force && cachedDailyTracks && cachedDailyTracks.length) return cachedDailyTracks;
     const { cred } = await loadAccountWithRev();
     if (!cred) return [];
+    // Primary: direct AI Daily 30 Songs (dirid: 202)
+    try {
+      const aiRes = await qimeiRpc(cred, 'music.srfDissInfo.aiDissInfo', 'uniform_get_Dissinfo', {
+        dirid: 202,
+        optype: 3,
+        tag: 1,
+        userinfo: 0,
+        pic_dpi: 300
+      });
+      const aiSongs = Array.isArray(aiRes.data && aiRes.data.songlist) ? aiRes.data.songlist : [];
+      if (aiSongs.length) {
+        cachedDailyTracks = aiSongs.map(mapSong).filter(t => t && t.pluginExtra && t.pluginExtra.songmid);
+        if (cachedDailyTracks.length) return cachedDailyTracks;
+      }
+    } catch (_) {}
     try {
       const data = await qqProtocolCall(
         cred,
@@ -1380,7 +1806,7 @@
           id: 'tx_pub_rec_grid',
           type: 'dial_grid',
           title: '热门歌单推荐',
-          columns: 3,
+          columns: 2,
           items: sq.list.slice(0, 12).map(pl => ({
             id: 'pl_' + pl.id,
             title: pl.name,
@@ -1489,8 +1915,7 @@
     if (homeFeed.length) {
       blocks.push({
         id: 'tx_rec_home_feed',
-        type: 'dial_grid',
-        columns: 3,
+        type: 'horizontal_shelf',
         title: '个性首页歌单',
         items: homeFeed.slice(0, 12).map(pl => ({
           id: 'hf_' + pl.id,
@@ -1509,7 +1934,7 @@
         id: 'tx_rec_playlists_grid',
         type: 'dial_grid',
         title: '为你推荐歌单（' + recPlaylists.length + '）',
-        columns: 3,
+        columns: 2,
         items: recPlaylists.slice(0, 12).map(pl => ({
           id: 'pl_' + pl.id,
           title: pl.name,
@@ -1525,7 +1950,7 @@
     if (newSongs.length) {
       blocks.push({
         id: 'tx_rec_newsongs_shelf',
-        type: 'media_list',
+        type: 'horizontal_shelf',
         title: '新歌推荐',
         items: newSongs.slice(0, 12).map((t, i) => ({
           id: t.id,
@@ -1620,6 +2045,11 @@
       { id: 'tx_guess', label: '猜你喜欢 (即放)', selected: false, actionId: 'startGuessRadio', payload: {} },
       { id: 'tx_daily', label: '每日推荐', selected: false, actionId: 'openDailyRecommend', payload: {} },
       { id: 'tx_radar', label: '雷达推荐', selected: false, actionId: 'openRadarSongs', payload: { page: 1 } },
+      { id: 'tx_rank', label: '听歌排行', selected: false, actionId: 'openListenRank', payload: { rankType: 2 } },
+      { id: 'tx_col_albums', label: '收藏专辑', selected: false, actionId: 'openCollectedAlbums', payload: {} },
+      { id: 'tx_fol_artists', label: '关注歌手', selected: false, actionId: 'openFollowedArtists', payload: {} },
+      { id: 'tx_weiyun', label: '微云云盘', selected: false, actionId: 'openWeiyunCloud', payload: {} },
+      { id: 'tx_radios', label: '音乐电台', selected: false, actionId: 'openRadios', payload: {} },
       { id: 'tx_new', label: '新歌推荐', selected: false, actionId: 'openNewSongs', payload: {} },
       { id: 'tx_rec_pl', label: '推荐歌单', selected: false, actionId: 'openRecommendPlaylists', payload: {} },
       { id: 'tx_home_feed', label: '个性首页', selected: false, actionId: 'openHomeFeed', payload: {} },
@@ -1641,7 +2071,7 @@
         id: 'tx_mine_created',
         type: 'dial_grid',
         title: '自建歌单（' + mine.created.length + '）',
-        columns: 3,
+        columns: 2,
         items: mine.created.map(pl => ({
           id: 'pl_' + pl.id,
           title: pl.name,
@@ -1658,7 +2088,7 @@
         id: 'tx_mine_collected',
         type: 'dial_grid',
         title: '收藏歌单（' + mine.collected.length + '）',
-        columns: 3,
+        columns: 2,
         items: mine.collected.map(pl => ({
           id: 'pl_' + pl.id,
           title: pl.name,
@@ -1747,7 +2177,7 @@
               id: id + '_grid',
               type: 'dial_grid',
               title: title + '（共 ' + playlists.length + ' 个）',
-              columns: 3,
+              columns: 2,
               items: playlists.map(pl => ({
                 id: 'pl_' + pl.id,
                 title: pl.name,
@@ -1768,7 +2198,7 @@
     };
   }
 
-  function buildSquarePage(sortId, tagId, tagName, page, squareData, tagData, loadError) {
+  function buildSquarePage(sortId, tagId, tagName, page, squareData, tagData) {
     squareState = {
       sortId: String(sortId || '-1'),
       tagId: String(tagId || ''),
@@ -1842,7 +2272,7 @@
         id: 'tx_square_grid',
         type: 'dial_grid',
         title: (squareState.tagName || activeSort.name) + ' · 歌单广场（第 ' + squareState.page + ' 页）',
-        columns: 3,
+        columns: 2,
         items: list.map(pl => ({
           id: 'pl_' + pl.id,
           title: pl.name,
@@ -1882,30 +2312,12 @@
         });
       }
       blocks.push({ id: 'tx_pager', type: 'chips_bar', chips: pagerChips });
-    } else if (loadError) {
-      blocks.push({
-        id: 'tx_square_load_error',
-        type: 'empty_state',
-        title: '歌单加载失败',
-        subtitle: '接口请求未成功，可能是网络波动或平台暂时不可用。点击下方重试。'
-      });
-      blocks.push({
-        id: 'tx_square_retry',
-        type: 'chips_bar',
-        chips: [{
-          id: 'tx_square_retry_action',
-          label: '重新加载',
-          selected: false,
-          actionId: 'openSquare',
-          payload: { sortId: squareState.sortId, tagId: squareState.tagId, tagName: squareState.tagName, page: squareState.page }
-        }]
-      });
     } else {
       blocks.push({
         id: 'tx_square_empty',
         type: 'empty_state',
-        title: '这里暂时没有歌单',
-        subtitle: '当前分类没有返回歌单，可以切换分类或稍后再看。'
+        title: '歌单广场暂不可用',
+        subtitle: '请检查网络后刷新重试'
       });
     }
 
@@ -1986,6 +2398,7 @@
             id: 'hero_' + info.id,
             title: info.name || 'QQ 音乐歌单',
             subtitle: info.desc || metaParts.join(' · '),
+            coverUrl: info.coverUrl,
             actionId: allTracks.length ? 'playPlaylistTrack' : undefined,
             payload: { playlistId: info.id, index: 0 },
             presentation: {
@@ -2161,12 +2574,18 @@
       cred.failReason = '已保存凭证，待网络恢复后校验';
     }
 
-    if (!cred.nickname) {
+    if (!cred.nickname || !cred.encryptUin) {
       const profile = await fetchQqProfile(cred);
       if (profile) {
-        if (profile.nickname) cred.nickname = profile.nickname;
-        if (profile.avatarUrl) cred.avatarUrl = profile.avatarUrl;
+        if (!cred.nickname && profile.nickname) cred.nickname = profile.nickname;
+        if (!cred.avatarUrl && profile.avatarUrl) cred.avatarUrl = profile.avatarUrl;
+        if (!cred.encryptUin && profile.encryptUin) cred.encryptUin = profile.encryptUin;
       }
+    }
+    const vip = await fetchQqVipInfo(cred).catch(() => null);
+    if (vip) {
+      cred.vipLabel = vip.vipLabel;
+      cred.vipExpire = vip.vipExpire;
     }
 
     await host.storage.secretSet(ACCOUNT_SECRET_KEY, JSON.stringify(cred));
@@ -2174,9 +2593,152 @@
     return { ok: true, cred };
   }
 
-  function startLoginFlow(method) {
+  async function startQqQrLogin() {
+    const xloginResp = await host.net.request({
+      url: 'https://xui.ptlogin2.qq.com/cgi-bin/xlogin?appid=716027609&daid=383&style=33&login_text=%E7%99%BB%E5%BD%95&hide_title_bar=1&hide_border=1&target=self&s_url=https%3A%2F%2Fgraph.qq.com%2Foauth2.0%2Flogin_jump&pt_3rd_aid=100497308&theme=2&verify_theme=',
+      method: 'GET',
+      headers: { 'User-Agent': DESKTOP_UA }
+    });
+    let jar = mergeDomainCookies({}, xloginResp.setCookies);
+    const loginSig = jar.pt_login_sig || '';
+    const qrResp = await host.net.request({
+      url: 'https://ssl.ptlogin2.qq.com/ptqrshow?appid=716027609&e=2&l=M&s=3&d=72&v=4&t=' + Math.random().toFixed(6) + '&daid=383&pt_3rd_aid=100497308',
+      method: 'GET',
+      headers: { 'User-Agent': DESKTOP_UA, Referer: 'https://xui.ptlogin2.qq.com/' }
+    });
+    jar = mergeDomainCookies(jar, qrResp.setCookies);
+    const qrsig = jar.qrsig || '';
+    const qrBase64 = String(qrResp.bodyBase64 || '').trim();
+    if (!qrsig || !qrBase64) return { toast: '获取 QQ 登录二维码失败，请稍后重试' };
+    const sid = 'tx_qqqr_' + Date.now() + '_' + randomHexTx(6);
+    qrSessions[sid] = { kind: 'qq', qrsig, loginSig, jar, createdAt: Date.now() };
+    return {
+      qrAuth: {
+        title: 'QQ 扫码登录 QQ 音乐',
+        subtitle: '使用手机 QQ 扫描二维码确认授权（获取完整可续期凭证）',
+        sessionId: sid,
+        qrImageBase64: qrBase64,
+        qrData: '',
+        pollActionId: 'account.pollLogin'
+      }
+    };
+  }
+
+  async function startWxQrLogin() {
+    const pageUrl = 'https://open.weixin.qq.com/connect/qrconnect?appid=wx48db31d50e334801&redirect_uri=https%3A%2F%2Fy.qq.com%2Fportal%2Fwx_redirect.html%3Flogin_type%3D2%26surl%3Dhttps%3A%2F%2Fy.qq.com%2F&response_type=code&scope=snsapi_login&state=STATE&href=https%3A%2F%2Fy.qq.com%2Fmediastyle%2Fmusic_v17%2Fsrc%2Fcss%2Fpopup_wechat.css%23wechat_redirect';
+    const pageResp = await host.net.request({ url: pageUrl, method: 'GET', headers: { 'User-Agent': DESKTOP_UA } });
+    const m = String(pageResp.bodyText || '').match(/uuid=([A-Za-z0-9_-]+)/);
+    const uuid = m && m[1];
+    if (!uuid) return { toast: '获取微信登录二维码失败，请稍后重试' };
+    const imgResp = await host.net.request({
+      url: 'https://open.weixin.qq.com/connect/qrcode/' + encodeURIComponent(uuid),
+      method: 'GET',
+      headers: { 'User-Agent': DESKTOP_UA, Referer: pageUrl }
+    });
+    const qrBase64 = String(imgResp.bodyBase64 || '').trim();
+    if (!qrBase64) return { toast: '微信二维码图片加载失败，请稍后重试' };
+    const sid = 'tx_wxqr_' + Date.now() + '_' + randomHexTx(6);
+    qrSessions[sid] = { kind: 'wx', uuid, scanned: false, createdAt: Date.now() };
+    return {
+      qrAuth: {
+        title: '微信扫码登录 QQ 音乐',
+        subtitle: '使用手机微信扫描二维码确认授权（获取完整可续期凭证）',
+        sessionId: sid,
+        qrImageBase64: qrBase64,
+        qrData: '',
+        pollActionId: 'account.pollLogin'
+      }
+    };
+  }
+
+  async function exchangeQqQrRedirect(redirectUrl, initialJar) {
+    let jar = Object.assign({}, initialJar || {});
+    let target = String(redirectUrl || '');
+    let referer = 'https://xui.ptlogin2.qq.com/';
+    for (let hop = 0; hop < 6 && target; hop++) {
+      const resp = await host.net.request({
+        url: target,
+        method: 'GET',
+        followRedirects: false,
+        headers: { 'User-Agent': DESKTOP_UA, Referer: referer, Cookie: serializeJar(jar) }
+      });
+      jar = mergeDomainCookies(jar, resp.setCookies);
+      const loc = resp.headers && (resp.headers.location || resp.headers.Location);
+      if (loc && resp.statusCode >= 300 && resp.statusCode < 400) {
+        referer = target;
+        target = String(loc);
+        continue;
+      }
+      break;
+    }
+    const gtk = qqHash33(jar.p_skey || jar.skey || '', 5381);
+    const authResp = await host.net.request({
+      url: 'https://graph.qq.com/oauth2.0/authorize',
+      method: 'POST',
+      followRedirects: false,
+      headers: {
+        'User-Agent': DESKTOP_UA,
+        Referer: 'https://graph.qq.com/',
+        Origin: 'https://graph.qq.com',
+        Cookie: serializeJar(jar)
+      },
+      form: {
+        response_type: 'code',
+        client_id: '100497308',
+        redirect_uri: 'https://y.qq.com/portal/wx_redirect.html?login_type=1&surl=https://y.qq.com/',
+        scope: 'all',
+        state: 'state',
+        switch: '',
+        from_ptlogin: '1',
+        src: '1',
+        update_auth: '1',
+        openapi: '80901010_1030',
+        g_tk: String(gtk),
+        auth_time: String(Date.now()),
+        ui: 'DFEC5395-9E69-4D3E-96A6-300BB770874D'
+      }
+    });
+    const loc = String((authResp.headers && (authResp.headers.location || authResp.headers.Location)) || '');
+    const codeMatch = loc.match(/[?&]code=([^&#]+)/);
+    const code = codeMatch && decodeURIComponent(codeMatch[1]);
+    if (!code) throw new Error('QQ 授权未返回 code');
+    const loginResp = await host.net.request({
+      url: 'https://u.y.qq.com/cgi-bin/musicu.fcg',
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Referer: 'https://y.qq.com/', 'User-Agent': DESKTOP_UA },
+      body: {
+        comm: { g_tk: 5381, platform: 'yqq', ct: 24, cv: 0 },
+        req: { module: 'QQConnectLogin.LoginServer', method: 'QQLogin', param: { code } }
+      }
+    });
+    const loginData = loginResp && loginResp.body && loginResp.body.req && loginResp.body.req.data;
+    if (!loginData || !loginData.musickey) throw new Error('QQ 音乐换取登录凭证失败');
+    return importAndVerifyQq(JSON.stringify(loginData), { cookies: mergeDomainCookies({}, loginResp.setCookies) });
+  }
+
+  async function startLoginFlow(method) {
     const m = String(method || 'web').toLowerCase();
     const sid = 'tx_' + Date.now() + '_' + Math.floor(Math.random() * 10000);
+    if (m === 'qq_qr') return startQqQrLogin();
+    if (m === 'wx_qr') return startWxQrLogin();
+    if (m === 'phone_sms') {
+      return {
+        formAuth: {
+          sessionId: sid,
+          title: 'QQ 音乐手机号短信登录',
+          subtitle: '获取完整可自动续期凭证（若触发滑块验证将自动弹出验证页）',
+          submitActionId: 'submitTxSmsLogin',
+          submitLabel: '确认登录',
+          extraActions: [
+            { id: 'send_tx_sms', label: '发送验证码', actionId: 'sendTxSmsCode', isPrimary: false }
+          ],
+          fields: [
+            { key: 'phone', label: '手机号', placeholder: '请输入 11 位手机号', keyboardType: 'phone' },
+            { key: 'code', label: '短信验证码', placeholder: '收到短信后填写', keyboardType: 'number' }
+          ]
+        }
+      };
+    }
     if (m === 'web') {
       return {
         webAuth: {
@@ -2197,7 +2759,7 @@
         sessionId: sid,
         title: '导入 QQ 音乐凭证',
         subtitle: '支持浏览器 Cookie 字符串或含 refresh_token 的完整 JSON',
-        helperText: '若包含 psrf_qqopenid + psrf_qqrefresh_token，客户端将在到期前自动静默续期。',
+        helperText: '若包含 psrf_qqopenid + psrf_qqrefresh_token，将在到期前自动静默续期。',
         submitActionId: 'completeCookieLogin',
         submitLabel: '验证并保存',
         allowPasteFieldKey: 'credential',
@@ -2221,6 +2783,90 @@
 
     async startLogin(args) {
       return startLoginFlow(args && args.method);
+    },
+
+    async pollLogin(args) {
+      const sessionId = String((args && args.sessionId) || '');
+      const sess = qrSessions[sessionId];
+      if (!sess) return { status: 'expired', message: '二维码会话已失效，请刷新' };
+      try {
+        if (sess.kind === 'qq') {
+          const resp = await host.net.request({
+            url: 'https://ssl.ptlogin2.qq.com/ptqrlogin?u1=https%3A%2F%2Fgraph.qq.com%2Foauth2.0%2Flogin_jump&ptqrtoken=' +
+              hash33Qr(sess.qrsig) +
+              '&ptredirect=0&h=1&t=1&g=1&from_ui=1&ptlang=2052&action=0-0-' + Date.now() +
+              '&js_ver=22080914&js_type=1&login_sig=' + encodeURIComponent(sess.loginSig || '') +
+              '&pt_uistyle=40&aid=716027609&daid=383&pt_3rd_aid=100497308&o1vId=49283d5cbb01a744d46314da4608d929',
+            method: 'GET',
+            headers: {
+              'User-Agent': DESKTOP_UA,
+              Referer: 'https://xui.ptlogin2.qq.com/',
+              Cookie: serializeJar(sess.jar)
+            }
+          });
+          sess.jar = mergeDomainCookies(sess.jar, resp.setCookies);
+          const text = String(resp.bodyText || '');
+          const argsMatch = text.match(/ptuiCB\((.*)\)/);
+          if (!argsMatch) return { status: 'waiting', message: '等待扫码…' };
+          const parts = [];
+          const re = /'([^']*)'/g;
+          let pm;
+          while ((pm = re.exec(argsMatch[1])) !== null) parts.push(pm[1]);
+          const code = parts[0] || '';
+          if (code === '65' || code === '68') {
+            delete qrSessions[sessionId];
+            return { status: 'expired', message: parts[4] || '二维码已过期，请刷新重试' };
+          }
+          if (code === '67') return { status: 'scanned', message: '已扫码，请在手机 QQ 上点击确认' };
+          if (code === '0') {
+            const redirectUrl = parts.find(p => /^https?:\/\//i.test(p)) || '';
+            delete qrSessions[sessionId];
+            const res = await exchangeQqQrRedirect(redirectUrl, sess.jar);
+            if (!res.ok) return { status: 'error', message: res.message || 'QQ 登录换取凭证失败' };
+            return { status: 'authenticated', accountChanged: true, message: 'QQ 扫码登录成功：' + ((res.cred && res.cred.nickname) || 'QQ 音乐用户') };
+          }
+          return { status: 'waiting', message: '请使用手机 QQ 扫码登录' };
+        }
+        if (sess.kind === 'wx') {
+          const resp = await host.net.request({
+            url: 'https://lp.open.weixin.qq.com/connect/l/qrconnect?uuid=' + encodeURIComponent(sess.uuid) + '&_=' + Date.now() + (sess.scanned ? '&last=404' : ''),
+            method: 'GET',
+            timeoutMs: 16000,
+            headers: { 'User-Agent': DESKTOP_UA, Referer: 'https://open.weixin.qq.com/' }
+          });
+          const text = String(resp.bodyText || '');
+          const m = text.match(/window\.wx_errcode\s*=\s*(\d+);\s*window\.wx_code\s*=\s*'([^']*)'/);
+          if (!m) return { status: 'waiting', message: '请使用微信扫码登录' };
+          const errCode = Number(m[1]);
+          const wxCode = m[2] || '';
+          if (errCode === 404) {
+            sess.scanned = true;
+            return { status: 'scanned', message: '已扫码，请在微信上点击确认登录' };
+          }
+          if (errCode === 402 || errCode === 403) {
+            delete qrSessions[sessionId];
+            return { status: 'expired', message: errCode === 403 ? '已取消微信登录' : '二维码已过期，请刷新重试' };
+          }
+          if (errCode === 405 && wxCode) {
+            delete qrSessions[sessionId];
+            const rpc = await qimeiRpc(null, 'music.login.LoginServer', 'Login', {
+              code: wxCode,
+              strAppid: 'wx48db31d50e334801'
+            }, { tmeLoginType: 1 });
+            if (rpc.code !== 0 || !rpc.data || !rpc.data.musickey) {
+              return { status: 'error', message: '微信登录换取凭证失败（code=' + rpc.code + '）' };
+            }
+            const merged = Object.assign({ loginType: 1 }, rpc.data);
+            const res = await importAndVerifyQq(JSON.stringify(merged), { cookies: mergeDomainCookies({}, rpc.setCookies) });
+            if (!res.ok) return { status: 'error', message: res.message || '微信凭证校验失败' };
+            return { status: 'authenticated', accountChanged: true, message: '微信扫码登录成功：' + ((res.cred && res.cred.nickname) || 'QQ 音乐用户') };
+          }
+          return { status: 'waiting', message: '请使用微信扫码登录' };
+        }
+        return { status: 'expired', message: '未知二维码会话' };
+      } catch (e) {
+        return { status: 'error', message: '状态检测失败：' + String(e) };
+      }
     },
 
     async checkHealth() {
@@ -2248,12 +2894,18 @@
         });
         if (info && info.nick) next.nickname = decodeHtml(info.nick);
         if (info && info.headpic) next.avatarUrl = normalizeCover(info.headpic);
-        if (!next.nickname) {
+        if (!next.nickname || !next.encryptUin) {
           const profile = await fetchQqProfile(next);
           if (profile) {
-            if (profile.nickname) next.nickname = profile.nickname;
-            if (profile.avatarUrl) next.avatarUrl = profile.avatarUrl;
+            if (!next.nickname && profile.nickname) next.nickname = profile.nickname;
+            if (!next.avatarUrl && profile.avatarUrl) next.avatarUrl = profile.avatarUrl;
+            if (!next.encryptUin && profile.encryptUin) next.encryptUin = profile.encryptUin;
           }
+        }
+        const vip = await fetchQqVipInfo(next).catch(() => null);
+        if (vip) {
+          next.vipLabel = vip.vipLabel;
+          next.vipExpire = vip.vipExpire;
         }
         const cas = await host.storage.secretCas(ACCOUNT_SECRET_KEY, revision, JSON.stringify(next));
         if (!cas || !cas.ok) {
@@ -2466,7 +3118,7 @@
           id: albumMid,
           name: stripEm(al.albumName || al.name || '未知专辑'),
           artist: stripEm(al.singerName || al.singer_name || ''),
-          coverUrl: albumMid ? ('https://y.gtimg.cn/music/photo_new/T002R500x500M000' + albumMid + '.jpg') : null,
+          coverUrl: albumMid ? ('https://y.gtimg.cn/music/photo_new/T002R800x800M000' + albumMid + '.jpg') : null,
           songCount: Number(al.totalNum || al.song_num || al.songNum || 0) || 0
         };
       }).filter(a => a.id);
@@ -2513,7 +3165,7 @@
     const detail = {
       name: stripEm(basic.albumName || (fallbackMeta && fallbackMeta.name) || (tracks[0] && tracks[0].album) || '专辑详情'),
       artist: stripEm(artistName),
-      coverUrl: 'https://y.gtimg.cn/music/photo_new/T002R500x500M000' + mid + '.jpg',
+      coverUrl: 'https://y.gtimg.cn/music/photo_new/T002R800x800M000' + mid + '.jpg',
       tracks
     };
     if (tracks.length) cachedTxAlbumDetail[mid] = detail;
@@ -2525,7 +3177,7 @@
     if (!cleanVid) throw new Error('MV ID 无效');
     const { cred } = await loadAccountWithRev();
     const cookieStr = cred ? buildQqCookie(cred) : '';
-    const guid = host.utils.crypto.md5('ext_mv_' + Date.now()).slice(0, 16);
+    const guid = host.utils.crypto.md5('sollin_mv_' + Date.now()).slice(0, 16);
     const body = await signedRequest(
       {
         comm: { ct: 24, cv: 1800 },
@@ -2571,12 +3223,323 @@
     };
   }
 
+  const TX_WEB_REPORT_URL = 'https://stat6.y.qq.com/pc/fcgi-bin/cgi_music_webreport.fcg';
+  const TX_SDK_REPORT_URL = 'https://stat6.y.qq.com/sdk/fcgi-bin/sdk.fcg';
+  const TX_REPORT_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36';
+  const TX_GUID_KV_KEY = 'tx_play_report_guid_v1';
+  const txSongIdCache = Object.create(null);
+  const txPlayStartBySong = Object.create(null);
+  const txRecentReportedAt = Object.create(null);
+  let lastTxScrobbleAuthCheckAt = 0;
+
+  async function markTxCredExpiredForReport(cred, revision, reason) {
+    if (!cred) return;
+    const next = Object.assign({}, cred, {
+      status: 'expired',
+      failReason: reason || 'QQ 音乐登录态已失效，请重新登录'
+    });
+    try {
+      if (revision) await host.storage.secretCas(ACCOUNT_SECRET_KEY, revision, JSON.stringify(next));
+      else await host.storage.secretSet(ACCOUNT_SECRET_KEY, JSON.stringify(next));
+    } catch (_) {}
+  }
+
+  function isTxAuthErrorCode(code, msg) {
+    const c = Number(code);
+    if (c === 1000 || c === 2000 || c === 100001 || c === 100002 || c === 20200) return true;
+    return /未登录|登录.*失效|登录.*过期|authst|musickey|not\s*login/i.test(String(msg || ''));
+  }
+
+  async function reportTxPlayRecently(cred, revision, songId, songMid, reportSec) {
+    if (!cred || !cred.musickey) {
+      return { ok: false, unauthenticated: true, message: '未登录 QQ 音乐' };
+    }
+    const item = {
+      id: String(songId),
+      type: 2,
+      lastTime: Math.max(1, Math.floor(Number(reportSec) || (Date.now() / 1000))),
+      listenCnt: 1
+    };
+    if (songMid && !/^\d+$/.test(songMid)) {
+      item.auxillaryID = String(songMid);
+    }
+    const param = { data: [item] };
+
+    // 1. Primary: signed authenticated musicu.fcg RPC (same channel as PlaylistDetailWrite).
+    let primaryErr = '';
+    try {
+      const data = await signedAuthedModule(
+        cred,
+        'music.musicasset.PlayRecentlyWrite',
+        'ReportPlayRecentlyInfo',
+        param
+      );
+      const ret = Number(data && data.ret != null ? data.ret : 0);
+      if (ret === 0) return { ok: true };
+      primaryErr = 'ReportPlayRecentlyInfo ret=' + ret;
+      if (isTxAuthErrorCode(ret, data && data.msg)) {
+        await markTxCredExpiredForReport(cred, revision, 'QQ 音乐最近播放上报返回登录态失效（ret=' + ret + '）');
+        return { ok: false, cookieExpired: true, message: 'QQ 音乐登录态已失效，播放记录无法同步至最近播放，请重新登录' };
+      }
+    } catch (e) {
+      primaryErr = String((e && e.message) || e || '');
+      if ((e && e.kind === 'auth') || isTxAuthErrorCode(e && e.code, primaryErr)) {
+        await markTxCredExpiredForReport(cred, revision, 'QQ 音乐最近播放上报返回登录态失效');
+        return { ok: false, cookieExpired: true, message: 'QQ 音乐登录态已失效，播放记录无法同步至最近播放，请重新登录' };
+      }
+    }
+
+    // 2. Fallback: Android mobile QIMEI musicu.fcg RPC (ct=11, cv=14090008).
+    try {
+      const rpc = await qimeiRpc(
+        cred,
+        'music.musicasset.PlayRecentlyWrite',
+        'ReportPlayRecentlyInfo',
+        param
+      );
+      const ret = Number(rpc && rpc.data && rpc.data.ret != null ? rpc.data.ret : 0);
+      if (rpc && rpc.code === 0 && ret === 0) return { ok: true };
+      const errCode = (rpc && rpc.code !== 0) ? rpc.code : ret;
+      if (isTxAuthErrorCode(errCode, rpc && rpc.data && rpc.data.msg)) {
+        await markTxCredExpiredForReport(cred, revision, 'QQ 音乐最近播放上报返回登录态失效（' + errCode + '）');
+        return { ok: false, cookieExpired: true, message: 'QQ 音乐登录态已失效，播放记录无法同步至最近播放，请重新登录' };
+      }
+      return { ok: false, message: 'QQ 音乐最近播放上报失败（code=' + errCode + '）' };
+    } catch (e) {
+      return { ok: false, message: primaryErr || ('QQ 音乐最近播放上报失败：' + String((e && e.message) || e)) };
+    }
+  }
+
+  function getOrCreateTxReportGuid() {
+    try {
+      const saved = host.storage && host.storage.kvGet ? String(host.storage.kvGet(TX_GUID_KV_KEY) || '').trim() : '';
+      if (saved && saved.length >= 16) return saved;
+    } catch (_) {}
+    let guid = '';
+    try {
+      guid = host.utils.buffer.bufToString(host.utils.crypto.randomBytes(16), 'hex');
+    } catch (_) {
+      guid = String(Date.now()) + String(Math.floor(Math.random() * 1e9));
+    }
+    try {
+      if (host.storage && host.storage.kvSet) host.storage.kvSet(TX_GUID_KV_KEY, guid);
+    } catch (_) {}
+    return guid;
+  }
+
+  function extractTxReportUin(cred) {
+    if (!cred) return '0';
+    const candidates = [
+      cred.uin,
+      cred.musicid,
+      cred.cookies && cred.cookies.uin,
+      cred.cookies && cred.cookies.p_uin,
+      cred.cookies && cred.cookies.wxuin
+    ];
+    for (const raw of candidates) {
+      const s = String(raw || '').trim().replace(/^o/i, '').replace(/\D+/g, '');
+      if (s && s.length < 14) return s;
+    }
+    return '0';
+  }
+
+  async function resolveTxNumericSongId(track) {
+    const extra = (track && track.pluginExtra) || {};
+    const direct = String(extra.songId || extra.song_id || '').trim();
+    if (/^\d+$/.test(direct)) return direct;
+    const mid = String(extra.songmid || (track && track.id) || '').replace(/^tx:/i, '').trim();
+    if (/^\d+$/.test(mid)) return mid;
+    if (!mid) return '';
+    if (txSongIdCache[mid]) return txSongIdCache[mid];
+    try {
+      const data = await signedRequest({
+        comm: { ct: 24, cv: 0 },
+        detail: {
+          module: 'music.pf_song_detail_svr',
+          method: 'get_song_detail_yqq',
+          param: { song_mid: mid, song_type: 0 }
+        }
+      });
+      const id = String((data && data.detail && data.detail.data && data.detail.data.track_info && data.detail.data.track_info.id) || '').trim();
+      if (/^\d+$/.test(id)) {
+        txSongIdCache[mid] = id;
+        return id;
+      }
+    } catch (_) {}
+    return '';
+  }
+
+  async function checkTxCookieExpiryForScrobble(cred) {
+    if (!cred) return { expired: false };
+    if (cred.status === 'expired') {
+      return { expired: true, message: 'QQ 音乐登录态已失效，播放记录无法绑定到个人账号，请重新登录' };
+    }
+    const now = Date.now();
+    const expiredAtSec = Number(cred.expired_at || 0);
+    const pastExpiry = expiredAtSec > 0 && expiredAtSec < nowSec();
+    const lastVerifiedMs = Number(cred.lastVerifiedAt || 0) * 1000;
+    const stale = pastExpiry || (now - lastTxScrobbleAuthCheckAt > 30 * 60 * 1000 &&
+      (lastVerifiedMs === 0 || now - lastVerifiedMs > 30 * 60 * 1000));
+    if (!stale) return { expired: false };
+    lastTxScrobbleAuthCheckAt = now;
+    try {
+      const health = await accountApi.checkHealth();
+      if (health && (health.outcome === 'needsLogin' || (health.summary && health.summary.status === 'expired'))) {
+        return { expired: true, message: 'QQ 音乐 Cookie / 登录态已失效，播放记录无法绑定到个人账号，请重新登录' };
+      }
+    } catch (_) {}
+    return { expired: false };
+  }
+
   globalThis.sollinPlugin = {
     account: accountApi,
 
+    async onScrobble(args) {
+      if (!args || !args.track) return null;
+      const event = args.event ? String(args.event).toLowerCase() : '';
+      if (event === 'progress') return { ok: true, skipped: true };
+
+      const { cred, revision } = await loadAccountWithRev();
+      const expiry = await checkTxCookieExpiryForScrobble(cred);
+      if (expiry.expired) {
+        return { ok: false, cookieExpired: true, message: expiry.message };
+      }
+
+      const songId = await resolveTxNumericSongId(args.track);
+      if (!songId) return { ok: true, skipped: true };
+      const extra = (args.track && args.track.pluginExtra) || {};
+      const songMid = String(extra.songmid || (args.track && args.track.id) || '').replace(/^tx:/i, '').trim();
+
+      const uin = extractTxReportUin(cred);
+      const guid = getOrCreateTxReportGuid();
+      const nowEpochSec = Math.floor(Date.now() / 1000);
+      const hasAccount = Boolean(cred && cred.musickey);
+
+      try {
+        if (event === 'start' || (!event && args.submission === false)) {
+          const startedAtSec = Math.floor((Number(args.startedAtMs || Date.now())) / 1000);
+          txPlayStartBySong[songId] = startedAtSec;
+          let recentRes = null;
+          if (hasAccount) {
+            recentRes = await reportTxPlayRecently(cred, revision, songId, songMid, startedAtSec);
+            if (recentRes && recentRes.cookieExpired) {
+              return { ok: false, cookieExpired: true, message: recentRes.message };
+            }
+            if (recentRes && recentRes.ok) {
+              txRecentReportedAt[songId] = Date.now();
+            }
+          }
+          const traceId = String(Date.now()) + String(100000000 + Math.floor(Math.random() * 900000000));
+          const sdkPayload = {
+            common: {
+              _appid: 'qqmusic',
+              _uid: uin,
+              _platform: 11,
+              _account_source: '0',
+              _channelid: '',
+              _os: 'pc',
+              _app: 'pc',
+              _opertime: nowEpochSec,
+              _network_type: ''
+            },
+            items: [{
+              cmd: '25',
+              int1: 3,
+              str1: '',
+              int2: Number(songId),
+              str2: 'PC',
+              int3: 0,
+              str3: 'other',
+              int4: 0,
+              str5: '',
+              str6: traceId,
+              str7: '',
+              str8: '',
+              str9: '',
+              str10: ''
+            }]
+          };
+          const resp = await host.net.request({
+            url: TX_SDK_REPORT_URL,
+            method: 'POST',
+            timeoutMs: 10000,
+            headers: {
+              'User-Agent': TX_REPORT_UA,
+              'Content-Type': 'application/json'
+            },
+            body: JSON.stringify(sdkPayload)
+          }).catch(() => null);
+          const sdkOk = Boolean(resp && resp.statusCode >= 200 && resp.statusCode < 400);
+          if (hasAccount) {
+            return {
+              ok: Boolean((recentRes && recentRes.ok) || sdkOk),
+              ...(recentRes && !recentRes.ok && recentRes.message ? { message: recentRes.message } : {})
+            };
+          }
+          return { ok: sdkOk };
+        }
+
+        const reason = String(args.reason || '').toLowerCase();
+        const playedMs = Math.max(0, Number(args.playedMs || 0));
+        if (event === 'end' && reason === 'pause' && playedMs < 5000) {
+          return { ok: true, skipped: true };
+        }
+        const playSeconds = Math.max(0, Math.floor((playedMs || Number(args.durationMs || args.track.durationMs || 0)) / 1000));
+        const startedAtSec = args.startedAtMs
+          ? Math.floor(Number(args.startedAtMs) / 1000)
+          : (txPlayStartBySong[songId] || Math.max(0, nowEpochSec - playSeconds));
+
+        let recentRes = null;
+        if (hasAccount) {
+          const explicitBackfillTs = args.timestampMs != null && Number(args.timestampMs) > 0;
+          const recentlySynced = !explicitBackfillTs && (Date.now() - (txRecentReportedAt[songId] || 0) < 30000);
+          if (recentlySynced) {
+            recentRes = { ok: true };
+          } else {
+            const reportSec = explicitBackfillTs ? Math.floor(Number(args.timestampMs) / 1000) : nowEpochSec;
+            recentRes = await reportTxPlayRecently(cred, revision, songId, songMid, reportSec);
+            if (recentRes && recentRes.cookieExpired) {
+              return { ok: false, cookieExpired: true, message: recentRes.message };
+            }
+            if (recentRes && recentRes.ok) {
+              txRecentReportedAt[songId] = Date.now();
+            }
+          }
+        }
+
+        const reportUrl = TX_WEB_REPORT_URL +
+          '?Count=1' +
+          '&Fqq=' + encodeURIComponent(uin) +
+          '&Fguid=' + encodeURIComponent(guid) +
+          '&Ffromtag1=10050' +
+          '&Ffromtag2=' + encodeURIComponent(songId) +
+          '&Fsong_id=' + encodeURIComponent(songId) +
+          '&Fplay_time=' + encodeURIComponent(String(playSeconds)) +
+          '&Fstart_time=' + encodeURIComponent(String(startedAtSec)) +
+          '&Ftype=3&Fversion=1&Fid1=0';
+        const resp = await host.net.request({
+          url: reportUrl,
+          method: 'GET',
+          timeoutMs: 10000,
+          headers: { 'User-Agent': TX_REPORT_UA }
+        }).catch(() => null);
+        const webOk = Boolean(resp && resp.statusCode >= 200 && resp.statusCode < 400);
+        if (hasAccount) {
+          if (recentRes && recentRes.ok) return { ok: true };
+          return { ok: false, message: (recentRes && recentRes.message) || 'QQ 音乐最近播放上报失败' };
+        }
+        return { ok: webOk };
+      } catch (e) {
+        return { ok: false, message: 'QQ 音乐播放上报失败：' + String((e && e.message) || e) };
+      }
+    },
+
     async onToggleFavorite(args) {
-      const { cred } = await loadAccountWithRev();
+      const { cred, revision } = await loadAccountWithRev();
       if (!cred) return null;
+      if (cred.status === 'expired') {
+        return { ok: false, cookieExpired: true, message: 'QQ 音乐登录态已失效，无法同步收藏，请重新登录' };
+      }
       const track = args && args.track;
       const songIdStr = (track && track.pluginExtra && track.pluginExtra.songId) || '';
       const songMid = (track && track.pluginExtra && track.pluginExtra.songmid) ||
@@ -2592,24 +3555,45 @@
             false
           );
           numericId = toInt(detail && detail.track_info && detail.track_info.id);
-        } catch (_) {}
-      }
-      if (!numericId) return { ok: false };
-      const mine = await fetchMineData(false);
-      if (!mine || !mine.favorite) return { ok: false };
-      await signedAuthedModule(
-        cred,
-        'music.musicasset.PlaylistDetailWrite',
-        (args && args.isFavorite) ? 'AddSonglist' : 'DelSonglist',
-        {
-          dirId: mine.favorite.dirId || 201,
-          tid: mine.favorite.tid,
-          bFmtUtf8: true,
-          v_songInfo: [{ songId: numericId, songType: 13 }]
+        } catch (e) {
+          if (e && e.kind === 'auth') {
+            const next = Object.assign({}, cred, { status: 'expired', failReason: e.message || 'QQ 音乐登录已失效' });
+            try {
+              if (revision) await host.storage.secretCas(ACCOUNT_SECRET_KEY, revision, JSON.stringify(next));
+              else await host.storage.secretSet(ACCOUNT_SECRET_KEY, JSON.stringify(next));
+            } catch (_) {}
+            return { ok: false, cookieExpired: true, message: 'QQ 音乐登录态已失效，无法同步收藏，请重新登录' };
+          }
         }
-      );
-      cachedLikedTracks = null;
-      return { ok: true };
+      }
+      if (!numericId) return { ok: false, message: '缺少 QQ 音乐数字歌曲 ID' };
+      try {
+        const mine = await fetchMineData(false);
+        if (!mine || !mine.favorite) return { ok: false, message: '未能获取 QQ 音乐「我喜欢」歌单' };
+        await signedAuthedModule(
+          cred,
+          'music.musicasset.PlaylistDetailWrite',
+          (args && args.isFavorite) ? 'AddSonglist' : 'DelSonglist',
+          {
+            dirId: mine.favorite.dirId || 201,
+            tid: mine.favorite.tid,
+            bFmtUtf8: true,
+            v_songInfo: [{ songId: numericId, songType: 0 }]
+          }
+        );
+        cachedLikedTracks = null;
+        return { ok: true };
+      } catch (e) {
+        if (e && e.kind === 'auth') {
+          const next = Object.assign({}, cred, { status: 'expired', failReason: e.message || 'QQ 音乐登录已失效' });
+          try {
+            if (revision) await host.storage.secretCas(ACCOUNT_SECRET_KEY, revision, JSON.stringify(next));
+            else await host.storage.secretSet(ACCOUNT_SECRET_KEY, JSON.stringify(next));
+          } catch (_) {}
+          return { ok: false, cookieExpired: true, message: 'QQ 音乐登录态已失效，无法同步收藏，请重新登录' };
+        }
+        return { ok: false, message: 'QQ 音乐收藏同步失败：' + String((e && e.message) || e) };
+      }
     },
 
     async search(args) {
@@ -2664,7 +3648,7 @@
             ? item.singer_list.map(s => stripEm(s.name)).filter(Boolean).join('、')
             : stripEm(item.singerName || '');
           const coverUrl = normalizeCover(
-            item.pic || (mid ? ('https://y.gtimg.cn/music/photo_new/T002R500x500M000' + mid + '.jpg') : '')
+            item.pic || (mid ? ('https://y.gtimg.cn/music/photo_new/T002R800x800M000' + mid + '.jpg') : '')
           );
           return {
             id: mid || String(item.id || ''),
@@ -2686,14 +3670,14 @@
 
       if (searchType === 'playlist' || searchType === 'songlist') {
         try {
-          const resp = await netReq({
-            url: 'https://c.y.qq.com/soso/fcgi-bin/client_music_search_songlist?page_no=' + (page - 1) +
+          const resp = await host.net.request({
+            url: 'http://c.y.qq.com/soso/fcgi-bin/client_music_search_songlist?page_no=' + (page - 1) +
               '&num_per_page=' + limit + '&format=json&query=' + encodeURIComponent(q) +
               '&remoteplace=txt.yqq.playlist&inCharset=utf8&outCharset=utf-8',
             method: 'GET',
             headers: {
               'User-Agent': 'Mozilla/5.0 (compatible; MSIE 9.0; Windows NT 6.1; WOW64; Trident/5.0)',
-              Referer: 'https://y.qq.com/portal/search.html'
+              Referer: 'http://y.qq.com/portal/search.html'
             }
           });
           const body = resp.body || {};
@@ -2842,7 +3826,7 @@
       const q = String((args && args.query) || '').trim();
       if (!q) return { tips: [] };
       try {
-        const resp = await netReq({
+        const resp = await host.net.request({
           url: 'https://c.y.qq.com/splcloud/fcgi-bin/smartbox_new.fcg?is_xml=0&key=' +
             encodeURIComponent(q) +
             '&g_tk=5381&loginUin=0&hostUin=0&format=json&inCharset=utf8&outCharset=utf-8&notice=0&platform=yqq.json&needNewCode=0',
@@ -2877,60 +3861,56 @@
     async getHomeSections() {
       const sections = [];
       const { cred } = await loadAccountWithRev();
-      const loggedIn = Boolean(cred && cred.musickey);
-
-      // 顶部品牌位：模仿 QQ 音乐「音乐馆」首页头图。
-      sections.push({
-        id: 'tx.brand',
-        type: 'hero_banner',
-        items: [
-          {
-            id: 'tx_brand_item',
-            title: 'QQ 音乐 · 听见好音乐',
-            subtitle: loggedIn ? '猜你喜欢 · 每日推荐 · 专属歌单' : '歌单广场与热歌榜免登录可逛',
-            actionId: 'openSquare',
-            payload: {},
-            presentation: { badges: [{ text: 'QQ 音乐' }] }
-          }
-        ]
-      });
-
-      // 官方音乐馆金刚区：常用入口一行直达，actionId 全部沿用现有能力。
-      sections.push({
-        id: 'tx.quick',
-        type: 'chips_bar',
-        chips: [
-          { id: 'tx_q_daily', label: '每日推荐', selected: false, actionId: 'openDailyRecommend', payload: {} },
-          { id: 'tx_q_guess', label: '猜你喜欢', selected: false, actionId: 'startGuessRadio', payload: {} },
-          { id: 'tx_q_square', label: '歌单广场', selected: false, actionId: 'openSquare', payload: {} },
-          { id: 'tx_q_board', label: '巅峰榜', selected: false, actionId: 'selectBoard', payload: { topId: 26 } }
-        ]
-      });
-
-      if (loggedIn) {
-        const [dailySongs, recPlaylists] = await Promise.all([
+      if (cred && cred.musickey) {
+        const [dailySongs, homeFeed, recPlaylists] = await Promise.all([
           fetchDailyTracks(false).catch(() => []),
+          fetchHomeFeedPlaylists(false).catch(() => []),
           fetchRecommendPlaylists(false).catch(() => [])
         ]);
+        sections.push({
+          id: 'tx.radios',
+          type: 'grouped_cards',
+          title: 'QQ 音乐 · 猜你喜欢与每日精选',
+          items: [
+            {
+              id: 'tx_home_guess',
+              title: 'QQ 音乐 · 猜你喜欢',
+              subtitle: '点击即放，放完自动加载下一批',
+              coverUrl: (dailySongs[0] && dailySongs[0].coverUrl) || normalizeCover(cred.avatarUrl) || null,
+              actionId: 'startGuessRadio',
+              payload: {},
+              presentation: { badges: [{ text: '点击即放' }], trailingValue: 'play' }
+            },
+            {
+              id: 'tx_home_radar',
+              title: 'QQ 音乐 · 雷达推荐',
+              subtitle: '按听歌偏好发掘更多好歌',
+              coverUrl: (dailySongs[1] && dailySongs[1].coverUrl) || (dailySongs[0] && dailySongs[0].coverUrl) || null,
+              actionId: 'openRadarSongs',
+              payload: { page: 1 },
+              presentation: { badges: [{ text: '雷达推荐' }] }
+            }
+          ]
+        });
         if (dailySongs.length) {
           sections.push({
             id: 'tx.daily',
-            type: 'media_list',
-            title: '每日推荐 · 为你精选',
-            items: dailySongs.slice(0, 10).map((t, i) => ({
+            type: 'horizontal_shelf',
+            title: 'QQ 音乐 · 每日推荐',
+            items: dailySongs.slice(0, 12).map((t, i) => ({
               id: t.id,
               title: t.title,
               subtitle: t.artist,
               coverUrl: t.coverUrl,
               actionId: 'playDailyTrack',
               payload: { index: i },
-              presentation: { badges: [{ text: '每日推荐' }] }
+              presentation: { badges: [{ text: 'TX 日推' }] }
             }))
           });
         }
         const mergedPlaylists = [];
         const seenPl = new Set();
-        for (const pl of recPlaylists) {
+        for (const pl of homeFeed.concat(recPlaylists)) {
           if (!pl || !pl.id || seenPl.has(pl.id)) continue;
           seenPl.add(pl.id);
           mergedPlaylists.push(pl);
@@ -2938,17 +3918,16 @@
         if (mergedPlaylists.length) {
           sections.push({
             id: 'tx.recommend_playlists',
-            type: 'dial_grid',
-            columns: 3,
-            title: '为你推荐 · 精选歌单',
-            items: mergedPlaylists.slice(0, 10).map(pl => ({
+            type: 'horizontal_shelf',
+            title: 'QQ 音乐 · 为你推荐歌单',
+            items: mergedPlaylists.slice(0, 12).map(pl => ({
               id: 'pl_' + pl.id,
               title: pl.name,
               subtitle: pl.playCount ? '▶ ' + pl.playCount : pl.author,
               coverUrl: pl.coverUrl,
               actionId: 'openPlaylist',
               payload: { playlistId: pl.id, name: pl.name, coverUrl: pl.coverUrl, origin: 'recommend' },
-              presentation: { badges: [{ text: '推荐歌单' }] }
+              presentation: { badges: [{ text: 'TX 推荐' }] }
             }))
           });
         }
@@ -2960,9 +3939,8 @@
         if (sq.list && sq.list.length) {
           sections.push({
             id: 'tx.songlist',
-            type: 'dial_grid',
-            columns: 3,
-            title: '歌单广场 · 热门歌单',
+            type: 'horizontal_shelf',
+            title: 'QQ 音乐 · 歌单精选',
             items: sq.list.slice(0, 10).map(pl => ({
               id: 'pl_' + pl.id,
               title: pl.name,
@@ -2970,7 +3948,7 @@
               coverUrl: pl.coverUrl,
               actionId: 'openPlaylist',
               payload: { playlistId: pl.id, name: pl.name, coverUrl: pl.coverUrl, origin: 'square' },
-              presentation: { badges: [{ text: '歌单广场' }] }
+              presentation: { badges: [{ text: 'TX 歌单' }] }
             }))
           });
         }
@@ -2980,8 +3958,8 @@
         if (tracks.length) {
           sections.push({
             id: 'tx.toplist',
-            type: 'media_list',
-            title: '巅峰榜 · 热歌榜',
+            type: 'horizontal_shelf',
+            title: 'QQ 音乐 · 热歌榜',
             items: tracks.slice(0, 10).map((t, i) => ({
               id: t.id,
               title: t.title,
@@ -2989,7 +3967,7 @@
               coverUrl: t.coverUrl,
               actionId: 'playBoardTrack',
               payload: { topId: 26, index: i },
-              presentation: { badges: [{ text: '热歌榜 TOP ' + (i + 1) }] }
+              presentation: { badges: [{ text: 'TX' }] }
             }))
           });
         }
@@ -3027,15 +4005,312 @@
         ]);
         return buildSquarePage(squareState.sortId, squareState.tagId, squareState.tagName, squareState.page, squareData, tagData);
       } catch (_) {
-        return buildSquarePage(squareState.sortId, squareState.tagId, squareState.tagName, squareState.page, { list: [], hasMore: false }, null, true);
+        return buildSquarePage(squareState.sortId, squareState.tagId, squareState.tagName, squareState.page, { list: [], hasMore: false }, null);
       }
     },
 
     async getLyrics(args) {
       const track = args && args.track;
-      const songmid = (track && track.pluginExtra && track.pluginExtra.songmid) || String((track && track.id) || '').replace(/^tx:/, '');
+      const extra = (track && track.pluginExtra) || {};
+      const songmid = String(extra.songmid || (track && track.id) || '').replace(/^tx:/, '').trim();
       if (!songmid) return null;
-      const resp = await netReq({
+
+      // QQ Music custom Triple-DES + zlib QRC verbatim lyric decoder
+      const QRC_KEY = '!@#)(*$%123ZXC!@!@#)(NHL';
+      const DES_SBOX = [
+        [14,4,13,1,2,15,11,8,3,10,6,12,5,9,0,7,0,15,7,4,14,2,13,1,10,6,12,11,9,5,3,8,4,1,14,8,13,6,2,11,15,12,9,7,3,10,5,0,15,12,8,2,4,9,1,7,5,11,3,14,10,0,6,13],
+        [15,1,8,14,6,11,3,4,9,7,2,13,12,0,5,10,3,13,4,7,15,2,8,15,12,0,1,10,6,9,11,5,0,14,7,11,10,4,13,1,5,8,12,6,9,3,2,15,13,8,10,1,3,15,4,2,11,6,7,12,0,5,14,9],
+        [10,0,9,14,6,3,15,5,1,13,12,7,11,4,2,8,13,7,0,9,3,4,6,10,2,8,5,14,12,11,15,1,13,6,4,9,8,15,3,0,11,1,2,12,5,10,14,7,1,10,13,0,6,9,8,7,4,15,14,3,11,5,2,12],
+        [7,13,14,3,0,6,9,10,1,2,8,5,11,12,4,15,13,8,11,5,6,15,0,3,4,7,2,12,1,10,14,9,10,6,9,0,12,11,7,13,15,1,3,14,5,2,8,4,3,15,0,6,10,10,13,8,9,4,5,11,12,7,2,14],
+        [2,12,4,1,7,10,11,6,8,5,3,15,13,0,14,9,14,11,2,12,4,7,13,1,5,0,15,10,3,9,8,6,4,2,1,11,10,13,7,8,15,9,12,5,6,3,0,14,11,8,12,7,1,14,2,13,6,15,0,9,10,4,5,3],
+        [12,1,10,15,9,2,6,8,0,13,3,4,14,7,5,11,10,15,4,2,7,12,9,5,6,1,13,14,0,11,3,8,9,14,15,5,2,8,12,3,7,0,4,10,1,13,11,6,4,3,2,12,9,5,15,10,11,14,1,7,6,0,8,13],
+        [4,11,2,14,15,0,8,13,3,12,9,7,5,10,6,1,13,0,11,7,4,9,1,10,14,3,5,12,2,15,8,6,1,4,11,13,12,3,7,14,10,15,6,8,0,5,9,2,6,11,13,8,1,4,10,7,9,5,0,15,14,2,3,12],
+        [13,2,8,4,6,15,11,1,10,9,3,14,5,0,12,7,1,15,13,8,10,3,7,4,12,5,6,11,0,14,9,2,7,11,4,1,9,12,14,2,0,6,10,13,15,3,5,8,2,1,14,7,4,10,8,13,15,12,9,0,3,5,6,11]
+      ];
+      const KEY_ROUND_SHIFT = [1,1,2,2,2,2,2,2,1,2,2,2,2,2,2,1];
+      const KEY_PERM_C = [56,48,40,32,24,16,8,0,57,49,41,33,25,17,9,1,58,50,42,34,26,18,10,2,59,51,43,35];
+      const KEY_PERM_D = [62,54,46,38,30,22,14,6,61,53,45,37,29,21,13,5,60,52,44,36,28,20,12,4,27,19,11,3];
+      const KEY_COMP = [13,16,10,23,0,4,2,27,14,5,20,9,22,18,11,3,25,7,15,6,26,19,12,1,40,51,30,36,46,54,29,39,50,44,32,47,43,48,38,55,33,52,45,41,49,35,28,31];
+      const IP_S0 = [57,49,41,33,25,17,9,1,59,51,43,35,27,19,11,3,61,53,45,37,29,21,13,5,63,55,47,39,31,23,15,7];
+      const IP_S1 = [56,48,40,32,24,16,8,0,58,50,42,34,26,18,10,2,60,52,44,36,28,20,12,4,62,54,46,38,30,22,14,6];
+      const P_PERM = [15,6,19,20,28,11,27,16,0,14,22,25,4,17,30,9,1,7,23,13,31,26,2,8,18,12,29,5,21,10,3,24];
+      const FP_ROW = [
+        [3, 7], [2, 6], [1, 5], [0, 4], [7, 3], [6, 2], [5, 1], [4, 0]
+      ];
+
+      function bitnum(bytes, bitIdx, shift) {
+        const byteIdx = Math.floor(bitIdx / 32) * 4 + 3 - Math.floor((bitIdx % 32) / 8);
+        if (byteIdx < 0 || byteIdx >= bytes.length) return 0;
+        return (((bytes[byteIdx] >>> (7 - (bitIdx % 8))) & 1) << shift) >>> 0;
+      }
+      function bitnumIntr(val, bitIdx, shift) {
+        return (((val >>> (31 - bitIdx)) & 1) << shift) >>> 0;
+      }
+      function bitnumIntl(val, bitIdx, shift) {
+        return ((((val << bitIdx) & 0x80000000) >>> 0) >>> shift) >>> 0;
+      }
+      function sboxBit(v) {
+        return (v & 32) | ((v & 31) >>> 1) | ((v & 1) << 4);
+      }
+      function desKeySchedule(key8, isDecrypt) {
+        const schedule = [];
+        for (let i = 0; i < 16; i++) schedule.push([0, 0, 0, 0, 0, 0]);
+        let c = 0;
+        let d = 0;
+        for (let i = 0; i < 28; i++) c = (c | bitnum(key8, KEY_PERM_C[i], 31 - i)) >>> 0;
+        for (let i = 0; i < 28; i++) d = (d | bitnum(key8, KEY_PERM_D[i], 31 - i)) >>> 0;
+        for (let i = 0; i < 16; i++) {
+          const sh = KEY_ROUND_SHIFT[i];
+          c = (((c << sh) | (c >>> (28 - sh))) & 0xfffffff0) >>> 0;
+          d = (((d << sh) | (d >>> (28 - sh))) & 0xfffffff0) >>> 0;
+          const target = isDecrypt ? 15 - i : i;
+          for (let j = 0; j < 24; j++) {
+            schedule[target][j >> 3] |= bitnumIntr(c, KEY_COMP[j], 7 - (j & 7));
+          }
+          for (let j = 24; j < 48; j++) {
+            schedule[target][j >> 3] |= bitnumIntr(d, KEY_COMP[j] - 27, 7 - (j & 7));
+          }
+        }
+        return schedule;
+      }
+      function desF(state, rk) {
+        const s = state >>> 0;
+        const t1 = (
+          bitnumIntl(s, 31, 0) | ((s & 0xf0000000) >>> 1) |
+          bitnumIntl(s, 4, 5) | bitnumIntl(s, 3, 6) | ((s & 0x0f000000) >>> 3) |
+          bitnumIntl(s, 8, 11) | bitnumIntl(s, 7, 12) | ((s & 0x00f00000) >>> 5) |
+          bitnumIntl(s, 12, 17) | bitnumIntl(s, 11, 18) | ((s & 0x000f0000) >>> 7) |
+          bitnumIntl(s, 16, 23)
+        ) >>> 0;
+        const t2 = (
+          bitnumIntl(s, 15, 0) | ((s & 0x0000f000) << 15) |
+          bitnumIntl(s, 20, 5) | bitnumIntl(s, 19, 6) | ((s & 0x00000f00) << 13) |
+          bitnumIntl(s, 24, 11) | bitnumIntl(s, 23, 12) | ((s & 0x000000f0) << 11) |
+          bitnumIntl(s, 28, 17) | bitnumIntl(s, 27, 18) | ((s & 0x0000000f) << 9) |
+          bitnumIntl(s, 0, 23)
+        ) >>> 0;
+        const e0 = ((t1 >>> 24) & 0xff) ^ rk[0];
+        const e1 = ((t1 >>> 16) & 0xff) ^ rk[1];
+        const e2 = ((t1 >>> 8) & 0xff) ^ rk[2];
+        const e3 = ((t2 >>> 24) & 0xff) ^ rk[3];
+        const e4 = ((t2 >>> 16) & 0xff) ^ rk[4];
+        const e5 = ((t2 >>> 8) & 0xff) ^ rk[5];
+        const res = (
+          (DES_SBOX[0][sboxBit(e0 >>> 2)] << 28) |
+          (DES_SBOX[1][sboxBit(((e0 & 0x03) << 4) | (e1 >>> 4))] << 24) |
+          (DES_SBOX[2][sboxBit(((e1 & 0x0f) << 2) | (e2 >>> 6))] << 20) |
+          (DES_SBOX[3][sboxBit(e2 & 0x3f)] << 16) |
+          (DES_SBOX[4][sboxBit(e3 >>> 2)] << 12) |
+          (DES_SBOX[5][sboxBit(((e3 & 0x03) << 4) | (e4 >>> 4))] << 8) |
+          (DES_SBOX[6][sboxBit(((e4 & 0x0f) << 2) | (e5 >>> 6))] << 4) |
+          DES_SBOX[7][sboxBit(e5 & 0x3f)]
+        ) >>> 0;
+        let out = 0;
+        for (let i = 0; i < 32; i++) out = (out | bitnumIntl(res, P_PERM[i], i)) >>> 0;
+        return out;
+      }
+      function desCryptBlock(blk, schedule) {
+        let s0 = 0;
+        let s1 = 0;
+        for (let i = 0; i < 32; i++) {
+          s0 = (s0 | bitnum(blk, IP_S0[i], 31 - i)) >>> 0;
+          s1 = (s1 | bitnum(blk, IP_S1[i], 31 - i)) >>> 0;
+        }
+        for (let r = 0; r < 15; r++) {
+          const prev = s1;
+          s1 = (desF(s1, schedule[r]) ^ s0) >>> 0;
+          s0 = prev;
+        }
+        s0 = (desF(s1, schedule[15]) ^ s0) >>> 0;
+        const out = new Uint8Array(8);
+        for (let i = 0; i < 8; i++) {
+          const dst = FP_ROW[i][0];
+          const base = FP_ROW[i][1];
+          out[dst] = (
+            bitnumIntr(s1, base, 7) | bitnumIntr(s0, base, 6) |
+            bitnumIntr(s1, base + 8, 5) | bitnumIntr(s0, base + 8, 4) |
+            bitnumIntr(s1, base + 16, 3) | bitnumIntr(s0, base + 16, 2) |
+            bitnumIntr(s1, base + 24, 1) | bitnumIntr(s0, base + 24, 0)
+          ) & 0xff;
+        }
+        return out;
+      }
+      async function decryptQrcHex(rawHex) {
+        try {
+          const hex = String(rawHex || '').replace(/[^0-9A-Fa-f]/g, '');
+          if (!hex || (hex.length & 1) || (hex.length / 2) % 8 !== 0) return '';
+          const enc = new Uint8Array(hex.length / 2);
+          for (let i = 0; i < enc.length; i++) {
+            enc[i] = parseInt(hex.substr(i * 2, 2), 16);
+          }
+          const keyBytes = host.utils.buffer.from(QRC_KEY, 'utf8');
+          const schedules = [
+            desKeySchedule(keyBytes.subarray(16, 24), true),
+            desKeySchedule(keyBytes.subarray(8, 16), false),
+            desKeySchedule(keyBytes.subarray(0, 8), true)
+          ];
+          const dec = new Uint8Array(enc.length);
+          for (let off = 0; off + 8 <= enc.length; off += 8) {
+            let blk = enc.subarray(off, off + 8);
+            blk = desCryptBlock(blk, schedules[0]);
+            blk = desCryptBlock(blk, schedules[1]);
+            blk = desCryptBlock(blk, schedules[2]);
+            dec.set(blk, off);
+          }
+          const inflated = await host.utils.zlib.inflate(dec);
+          return host.utils.buffer.bufToString(inflated, 'utf8');
+        } catch (_) {
+          return '';
+        }
+      }
+      function extractQrcContent(text) {
+        const m = /<Lyric_1\s+LyricType="1"\s+LyricContent="([\s\S]*?)"\s*\/>/.exec(String(text || ''));
+        if (!m) return String(text || '');
+        return m[1]
+          .replace(/&quot;/g, '"')
+          .replace(/&apos;/g, "'")
+          .replace(/&lt;/g, '<')
+          .replace(/&gt;/g, '>')
+          .replace(/&amp;/g, '&')
+          .replace(/&#10;/g, '\n')
+          .replace(/&#xA;/gi, '\n');
+      }
+      function formatLrcTime(ms) {
+        const safe = Math.max(0, Math.round(Number(ms) || 0));
+        const m = String(Math.floor(safe / 60000)).padStart(2, '0');
+        const s = String(Math.floor((safe % 60000) / 1000)).padStart(2, '0');
+        const rem = String(safe % 1000).padStart(3, '0');
+        return m + ':' + s + '.' + rem;
+      }
+      function qrcToLrc(qrcText, wordSep) {
+        const content = extractQrcContent(qrcText);
+        const lines = content.replace(/\r/g, '').split('\n');
+        const out = [];
+        const sep = wordSep || '';
+        for (let i = 0; i < lines.length; i++) {
+          const line = lines[i].trim();
+          if (!line || /^\[\w+:[^\]]*\]$/.test(line)) continue;
+          const lm = /^\[(\d+),(\d+)\](.*)$/.exec(line);
+          if (!lm) continue;
+          const startMs = parseInt(lm[1], 10) || 0;
+          const body = lm[3] || '';
+          const words = [];
+          const wr = /(.*?)\((\d+),(\d+)\)/g;
+          let wm;
+          while ((wm = wr.exec(body)) !== null) {
+            if (wm[1]) words.push(wm[1]);
+          }
+          const txt = (words.length ? words.join(sep) : body.replace(/\(\d+,\d+\)/g, '')).trim();
+          if (!txt) continue;
+          out.push('[' + formatLrcTime(startMs) + ']' + txt);
+        }
+        return out.join('\n');
+      }
+      function qrcOrLrcToLrc(raw, wordSep) {
+        const text = String(raw || '').trim();
+        if (!text) return null;
+        if (text.indexOf('<Lyric_1') !== -1 || /^\[\d+,\d+\]/m.test(text)) {
+          const converted = qrcToLrc(text, wordSep).trim();
+          return converted || null;
+        }
+        return text;
+      }
+
+      // 1. Primary path: GetPlayLyricInfo (QRC verbatim + translation + romanization)
+      try {
+        let numericId = parseInt(String(extra.songid || extra.songId || extra.id || ''), 10);
+        if (!numericId || isNaN(numericId)) {
+          if (/^\d+$/.test(songmid)) {
+            numericId = parseInt(songmid, 10);
+          } else {
+            const detailResp = await host.net.request({
+              url: 'https://u.y.qq.com/cgi-bin/musicu.fcg',
+              method: 'POST',
+              headers: {
+                'User-Agent': 'okhttp/3.14.9',
+                Referer: 'https://y.qq.com/',
+                'Content-Type': 'application/json'
+              },
+              body: JSON.stringify({
+                comm: { uin: '0', format: 'json', ct: 24, cv: 0 },
+                req_1: {
+                  module: 'music.pf_song_detail_svr',
+                  method: 'get_song_detail_yqq',
+                  param: { song_mid: songmid, song_id: 0, song_type: 0 }
+                }
+              })
+            });
+            const req1 = detailResp.body && detailResp.body.req_1;
+            const tid = req1 && req1.data && req1.data.track_info && req1.data.track_info.id;
+            if (tid) numericId = parseInt(String(tid), 10);
+          }
+        }
+
+        if (numericId > 0) {
+          const qrcResp = await host.net.request({
+            url: 'https://u.y.qq.com/cgi-bin/musicu.fcg',
+            method: 'POST',
+            headers: {
+              'User-Agent': 'okhttp/3.14.9',
+              Referer: 'https://y.qq.com/',
+              'Content-Type': 'application/json'
+            },
+            body: JSON.stringify({
+              comm: {
+                ct: '11',
+                cv: '1003006',
+                v: '1003006',
+                os_ver: '15',
+                phonetype: '24122RKC7C',
+                tmeAppID: 'qqmusiclight',
+                nettype: 'NETWORK_WIFI'
+              },
+              req_0: {
+                method: 'GetPlayLyricInfo',
+                module: 'music.musichallSong.PlayLyricInfo',
+                param: {
+                  songID: numericId,
+                  crypt: 1,
+                  qrc: 1,
+                  trans: 1,
+                  roma: 1,
+                  cv: 2111,
+                  ct: 19,
+                  lrc_t: 0,
+                  qrc_t: 0,
+                  roma_t: 0,
+                  trans_t: 0,
+                  type: -1,
+                  interval: 0
+                }
+              }
+            })
+          });
+          const req0 = qrcResp.body && qrcResp.body.req_0;
+          const data = req0 && (req0.code === 0 || req0.code == null) ? req0.data : null;
+          if (data) {
+            const qrcRaw = data.lyric ? await decryptQrcHex(data.lyric) : '';
+            const transRaw = data.trans ? await decryptQrcHex(data.trans) : '';
+            const romaRaw = data.roma ? await decryptQrcHex(data.roma) : '';
+            const qrcContent = extractQrcContent(qrcRaw).trim();
+            const isVerbatimQrc = Boolean(qrcContent && /\(\d+,\d+\)/.test(qrcContent));
+            const lrc = isVerbatimQrc ? qrcToLrc(qrcContent, '').trim() : qrcContent;
+            const tlyric = qrcOrLrcToLrc(transRaw, '');
+            const rlyric = qrcOrLrcToLrc(romaRaw, ' ');
+            if (lrc || isVerbatimQrc) {
+              return {
+                lyric: lrc || qrcContent,
+                ...(tlyric ? { tlyric } : {}),
+                ...(rlyric ? { rlyric } : {}),
+                ...(isVerbatimQrc ? { lxlyric: qrcContent } : {})
+              };
+            }
+          }
+        }
+      } catch (_) {}
+
+      // 2. Fallback: legacy fcg_query_lyric_new.fcg (line-synced LRC + translation)
+      const resp = await host.net.request({
         url: 'https://c.y.qq.com/lyric/fcgi-bin/fcg_query_lyric_new.fcg?songmid=' + encodeURIComponent(songmid) + '&format=json&nobase64=0',
         method: 'GET',
         headers: { Referer: 'https://y.qq.com/' }
@@ -3071,6 +4346,220 @@
         const res = await importAndVerifyQq(payload.credential || payload.cookie || '');
         if (!res.ok) return { toast: res.message || '凭证格式无效' };
         return { accountChanged: true, refreshView: true, toast: 'QQ 音乐登录凭证已保存' };
+      }
+      if (actionId === 'sendTxSmsCode') {
+        const phone = String(payload.phone || '').trim();
+        if (!/^1\d{10}$/.test(phone)) return { toast: '请输入 11 位有效手机号' };
+        try {
+          const rpc = await qimeiRpc(null, 'music.login.LoginServer', 'SendPhoneAuthCode', {
+            tmeAppid: 'qqmusic',
+            areaCode: '86',
+            phoneNo: phone
+          }, { tmeLoginMethod: 3 });
+          if (rpc.code === 0) return { toast: '短信验证码已发送，请查收短信' };
+          const secUrl = String((rpc.data && (rpc.data.securityURL || rpc.data.securityUrl)) || '').trim();
+          if (rpc.code === 20276 && /^https:\/\/[^/]*(?:qq\.com|tencentmusic\.com)\//i.test(secUrl)) {
+            return {
+              webAuth: {
+                sessionId: 'tx_sec_' + Date.now(),
+                title: 'QQ 音乐安全验证',
+                url: secUrl,
+                userAgent: ANDROID_QIMEI_UA,
+                desktopMode: false,
+                captureDomains: ['https://y.qq.com/'],
+                requiredCookies: [],
+                completeActionId: 'completeTxSecurityCheck',
+                helperText: '请完成滑块安全验证后点击右上角「完成登录」，再重新点击发送验证码'
+              }
+            };
+          }
+          return { toast: '发送短信失败（错误码 ' + rpc.code + '），可改用 QQ/微信扫码登录' };
+        } catch (e) {
+          return { toast: '发送短信异常：' + String(e) };
+        }
+      }
+      if (actionId === 'completeTxSecurityCheck') {
+        return { refreshView: true, toast: '安全验证完成，请再次点击「发送验证码」' };
+      }
+      if (actionId === 'submitTxSmsLogin') {
+        const phone = String(payload.phone || '').trim();
+        const code = String(payload.code || '').replace(/\s+/g, '');
+        if (!/^1\d{10}$/.test(phone)) return { toast: '请输入 11 位有效手机号' };
+        if (!code) return { toast: '请输入短信验证码' };
+        try {
+          const rpc = await qimeiRpc(null, 'music.login.LoginServer', 'Login', {
+            phoneNo: phone,
+            code,
+            loginMode: 1
+          }, { tmeLoginMethod: 3, tmeLoginType: 0 });
+          if (rpc.code !== 0 || !rpc.data || !rpc.data.musickey) {
+            return { toast: '短信登录失败（错误码 ' + rpc.code + '），请检查验证码' };
+          }
+          const merged = Object.assign({ loginType: 0 }, rpc.data);
+          const res = await importAndVerifyQq(JSON.stringify(merged), { cookies: mergeDomainCookies({}, rpc.setCookies) });
+          if (!res.ok) return { toast: res.message || '凭证校验失败' };
+          return { accountChanged: true, refreshView: true, toast: 'QQ 音乐手机号登录成功' };
+        } catch (e) {
+          return { toast: '手机号登录异常：' + String(e) };
+        }
+      }
+      if (actionId === 'openCollectedAlbums') {
+        const { cred } = await loadAccountWithRev();
+        if (!cred) return { openAccountPanel: true, toast: '请先登录 QQ 音乐账号' };
+        const albums = await fetchCollectedAlbums(cred).catch(() => []);
+        return {
+          page: {
+            id: 'tx_collected_albums',
+            title: 'QQ 音乐 · 收藏专辑',
+            subtitle: '共 ' + albums.length + ' 张收藏专辑',
+            headerActions: [{ id: 'openMine', label: '返回我的', iconName: 'back' }],
+            blocks: [
+              albums.length
+                ? {
+                    id: 'tx_col_albums_grid',
+                    type: 'dial_grid',
+                    title: '收藏的专辑（' + albums.length + '）',
+                    columns: 2,
+                    items: albums.map(a => ({
+                      id: 'alb_' + a.id,
+                      title: a.name,
+                      subtitle: a.artist,
+                      coverUrl: a.coverUrl,
+                      actionId: 'openAlbum',
+                      payload: { albumMid: a.id, name: a.name, artist: a.artist, coverUrl: a.coverUrl }
+                    }))
+                  }
+                : { id: 'tx_col_albums_empty', type: 'empty_state', title: '暂无收藏专辑', subtitle: '收藏专辑后会同步显示在此处' }
+            ]
+          }
+        };
+      }
+      if (actionId === 'openFollowedArtists') {
+        const { cred } = await loadAccountWithRev();
+        if (!cred) return { openAccountPanel: true, toast: '请先登录 QQ 音乐账号' };
+        const artists = await fetchFollowedArtists(cred).catch(() => []);
+        return {
+          page: {
+            id: 'tx_followed_artists',
+            title: 'QQ 音乐 · 关注歌手',
+            subtitle: '共关注 ' + artists.length + ' 位歌手',
+            headerActions: [{ id: 'openMine', label: '返回我的', iconName: 'back' }],
+            blocks: [
+              artists.length
+                ? {
+                    id: 'tx_fol_artists_grid',
+                    type: 'dial_grid',
+                    title: '关注的歌手（' + artists.length + '）',
+                    columns: 2,
+                    items: artists.map(ar => ({
+                      id: 'art_' + ar.id,
+                      title: ar.name,
+                      subtitle: 'QQ 音乐歌手',
+                      coverUrl: ar.coverUrl,
+                      actionId: 'openArtist',
+                      payload: { artistMid: ar.id, name: ar.name, coverUrl: ar.coverUrl },
+                      presentation: { coverShape: 'circle' }
+                    }))
+                  }
+                : { id: 'tx_fol_artists_empty', type: 'empty_state', title: '暂无关注歌手', subtitle: '关注歌手后会同步显示在此处' }
+            ]
+          }
+        };
+      }
+      if (actionId === 'openWeiyunCloud') {
+        const { cred } = await loadAccountWithRev();
+        if (!cred) return { openAccountPanel: true, toast: '请先登录 QQ 音乐账号' };
+        const tracks = await fetchWeiyunCloudTracks(cred).catch(() => []);
+        cachedTxExtras.weiyun = tracks;
+        return {
+          page: buildTrackCollectionPage(
+            'tx_weiyun_cloud',
+            'QQ 音乐 · 微云云盘',
+            '共 ' + tracks.length + ' 首微云音乐',
+            tracks,
+            'playCachedTxExtra',
+            { backActionId: 'openMine', backLabel: '返回我的', playPayloadBase: { key: 'weiyun' } }
+          )
+        };
+      }
+      if (actionId === 'openListenRank') {
+        const { cred } = await loadAccountWithRev();
+        if (!cred) return { openAccountPanel: true, toast: '请先登录 QQ 音乐账号' };
+        const rankType = Number(payload.rankType || 2);
+        const tracks = await fetchListenRank(cred, rankType).catch(() => []);
+        const cacheKey = 'rank_' + rankType;
+        cachedTxExtras[cacheKey] = tracks;
+        const tabs = [
+          { type: 1, label: '今日' },
+          { type: 2, label: '近一周' },
+          { type: 3, label: '近一月' },
+          { type: 4, label: '本年' }
+        ];
+        return {
+          page: buildTrackCollectionPage(
+            'tx_listen_rank_' + rankType,
+            'QQ 音乐 · 听歌排行',
+            '共 ' + tracks.length + ' 首听歌记录',
+            tracks,
+            'playCachedTxExtra',
+            {
+              backActionId: 'openMine',
+              backLabel: '返回我的',
+              playPayloadBase: { key: cacheKey },
+              extraBlocks: [{
+                id: 'tx_rank_period_chips',
+                type: 'chips_bar',
+                chips: tabs.map(tb => ({
+                  id: 'rank_t_' + tb.type,
+                  label: tb.label,
+                  selected: tb.type === rankType,
+                  actionId: 'openListenRank',
+                  payload: { rankType: tb.type }
+                }))
+              }]
+            }
+          )
+        };
+      }
+      if (actionId === 'openRadios') {
+        const { cred } = await loadAccountWithRev();
+        const stations = await fetchQqRadioStations(cred).catch(() => []);
+        return {
+          page: {
+            id: 'tx_radios_page',
+            title: 'QQ 音乐 · 音乐电台',
+            subtitle: '共 ' + stations.length + ' 个电台',
+            headerActions: [{ id: 'openMine', label: '返回我的', iconName: 'back' }],
+            blocks: [
+              stations.length
+                ? {
+                    id: 'tx_radios_grid',
+                    type: 'dial_grid',
+                    title: '精选电台',
+                    columns: 2,
+                    items: stations.slice(0, 40).map(st => ({
+                      id: 'rad_' + st.id,
+                      title: st.name,
+                      subtitle: st.groupName + (st.listenNum ? ' · ' + st.listenNum : ''),
+                      coverUrl: st.coverUrl,
+                      actionId: 'playRadioStation',
+                      payload: { radioId: st.id, name: st.name }
+                    }))
+                  }
+                : { id: 'tx_radios_empty', type: 'empty_state', title: '电台加载失败', subtitle: '请稍后重试' }
+            ]
+          }
+        };
+      }
+      if (actionId === 'playRadioStation') {
+        const { cred } = await loadAccountWithRev();
+        const tracks = await fetchQqRadioTracks(cred, payload.radioId).catch(() => []);
+        if (!tracks.length) return { toast: '暂未获取到该电台曲目' };
+        return { playTracks: tracks, startIndex: 0, toast: '正在播放电台：' + String(payload.name || 'QQ 电台') };
+      }
+      if (actionId === 'playCachedTxExtra') {
+        const list = cachedTxExtras[String(payload.key || '')] || [];
+        return { playTracks: list, startIndex: Number(payload.index || 0) };
       }
       if (actionId === 'openMine') {
         const mine = await fetchMineData(Boolean(payload.force));
@@ -3214,15 +4703,11 @@
         const tagId = String(payload.tagId || '');
         const tagName = String(payload.tagName || '');
         const page = Number(payload.page || 1);
-        try {
-          const [squareData, tagData] = await Promise.all([
-            fetchSongListSquare(sortId, tagId, page),
-            fetchTags()
-          ]);
-          return { page: buildSquarePage(sortId, tagId, tagName, page, squareData, tagData) };
-        } catch (_) {
-          return { page: buildSquarePage(sortId, tagId, tagName, page, { list: [], hasMore: false }, null, true) };
-        }
+        const [squareData, tagData] = await Promise.all([
+          fetchSongListSquare(sortId, tagId, page),
+          fetchTags()
+        ]);
+        return { page: buildSquarePage(sortId, tagId, tagName, page, squareData, tagData) };
       }
       if (actionId === 'openTags') {
         const tagData = await fetchTags();
@@ -3342,262 +4827,6 @@
       };
     }
   };
-})();
-
-// ---------------------------------------------------------------------------
-// 页内返回条：宿主页面头部没有渲染 headerActions 里的返回按钮，这里在由
-// invokeAction 返回的每个子页顶部插入一条「← 返回」chips_bar。
-// 返回目标由本插件内的小型页面栈决定；栈空时调用 getLibraryPage() 回到主页。
-// 不改动原有 actionId 与页面内容，只在 blocks 头部追加返回条。
-// ---------------------------------------------------------------------------
-;(function () {
-  var plugin = globalThis.sollinPlugin;
-  if (!plugin || typeof plugin.invokeAction !== 'function') return;
-  var PREFIX = 'tx';
-  var ROOT_PREFIXES = ["tx_recommend_page", "tx_recommend_guest", "tx_square_"];
-  var BACK_ACTION = PREFIX + '_navBack';
-  var rawInvoke = plugin.invokeAction.bind(plugin);
-  var rawLibrary = typeof plugin.getLibraryPage === 'function' ? plugin.getLibraryPage.bind(plugin) : null;
-  var stack = [];
-  var current = null;
-  var knownRoots = {};
-  var marked = typeof WeakSet !== 'undefined' ? new WeakSet() : null;
-  var depth = 0;
-
-  function keyOf(page) {
-    if (!page) return '';
-    return String(page.id || page.title || '');
-  }
-  function isRootPage(page) {
-    var k = keyOf(page);
-    if (!k) return false;
-    if (knownRoots[k]) return true;
-    for (var i = 0; i < ROOT_PREFIXES.length; i++) {
-      if (k.indexOf(ROOT_PREFIXES[i]) === 0) return true;
-    }
-    return false;
-  }
-  function alreadyHasBack(page) {
-    var blocks = page && Array.isArray(page.blocks) ? page.blocks : [];
-    for (var i = 0; i < blocks.length; i++) {
-      var b = blocks[i];
-      if (!b || b.type !== 'chips_bar' || !Array.isArray(b.chips)) continue;
-      if (/(^|[-_])back/i.test(String(b.id || ''))) return true;
-      for (var j = 0; j < b.chips.length; j++) {
-        var c = b.chips[j] || {};
-        var label = String(c.label || '');
-        if (label.indexOf('返回') !== -1 || label.indexOf('←') !== -1) return true;
-      }
-    }
-    return false;
-  }
-  function trimText(s, n) {
-    s = String(s || '').replace(/\s+/g, ' ').trim();
-    return s.length > n ? s.slice(0, n) + '…' : s;
-  }
-  function decorate(page) {
-    if (!page || typeof page !== 'object' || !Array.isArray(page.blocks)) return page;
-    if (marked && marked.has(page)) return page;
-    if (isRootPage(page) || alreadyHasBack(page)) return page;
-    var label = '返回首页';
-    if (stack.length) {
-      var prev = stack[stack.length - 1];
-      var t = trimText(prev && (prev.title || prev.id), 10);
-      label = t ? ('返回 ' + t) : '返回上一页';
-    }
-    try {
-      page.blocks.unshift({
-        id: PREFIX + '_back_bar',
-        type: 'chips_bar',
-        chips: [{
-          id: PREFIX + '_back_chip',
-          label: '← ' + label,
-          selected: false,
-          actionId: BACK_ACTION,
-          payload: {}
-        }]
-      });
-      if (marked) marked.add(page);
-    } catch (_) {}
-    return page;
-  }
-  async function homePage() {
-    if (!rawLibrary) return null;
-    try {
-      var p = await rawLibrary({});
-      if (p && typeof p === 'object' && Array.isArray(p.blocks)) {
-        knownRoots[keyOf(p)] = true;
-        return p;
-      }
-    } catch (_) {}
-    return null;
-  }
-
-  plugin.invokeAction = async function (args) {
-    var actionId = args && args.actionId;
-    if (actionId === BACK_ACTION) {
-      if (stack.length) {
-        current = stack.pop();
-        return { page: current, replacePage: true };
-      }
-      var home = await homePage();
-      if (home) {
-        current = home;
-        return { page: home, replacePage: true };
-      }
-      return { toast: '已到最上层' };
-    }
-    if (depth > 0) return rawInvoke(args);
-    depth++;
-    var res;
-    try {
-      res = await rawInvoke(args);
-    } finally {
-      depth--;
-    }
-    var page = res && res.page;
-    if (page && typeof page === 'object' && Array.isArray(page.blocks)) {
-      var k = keyOf(page);
-      var curKey = current ? keyOf(current) : '';
-      if (!current) {
-        current = page;
-      } else if (k && k === curKey) {
-        current = page;
-      } else if (isRootPage(page)) {
-        current = page;
-        stack.length = 0;
-      } else {
-        stack.push(current);
-        if (stack.length > 20) stack.shift();
-        current = page;
-      }
-      decorate(page);
-    }
-    return res;
-  };
-})();
-
-;/* V3 official-style home quick navigation: generated without changing platform APIs. */
-(function(){
- var p=globalThis.sollinPlugin; if(!p||typeof p.getLibraryPage!=="function") return;
- var original=p.getLibraryPage.bind(p); var actions=["openRecommend", "openDailyRecommend", "openNewSongs", "openRecommendPlaylists"]; var labels=["为你推荐", "每日推荐", "新歌速递", "推荐歌单"]; var prefix="tx";
- p.getLibraryPage=async function(args){
-  var page=await original(args); if(!page||!Array.isArray(page.blocks)) return page;
-  var chip=args&&args.filterChipId!=null?String(args.filterChipId):"";
-  var isRoot=!chip||chip==="default";
-  if(!isRoot) return page;
-  if(page.blocks.some(function(b){return b&&b.id===prefix+"_v4_home_quick";})) return page;
-  page.blocks.forEach(function(b){
-   if(!b||typeof b!=="object") return;
-   
-   if(b.type==="grouped_cards") b.columns=2;
-  });
-  var items=actions.map(function(a,i){return {id:prefix+"_v4_quick_"+i,title:labels[i],subtitle:"快速进入",actionId:a,payload:{}};});
-  page.blocks.unshift({id:prefix+"_v4_home_quick",type:"grouped_cards",title:"快捷入口",columns:2,items:items});
-  return page;
- };
-})();
-
-;/* V7 album layout: album collections use a consistent three-column grid. */
-(function(){
- var p=globalThis.sollinPlugin; if(!p) return;
- function normalize(page){
-  if(!page||!Array.isArray(page.blocks)) return page;
-  page.blocks.forEach(function(b){
-   if(!b||typeof b!=="object") return;
-   var title=String(b.title||""); var id=String(b.id||"");
-   var items=Array.isArray(b.items)?b.items:[];
-   var albumLike=/专辑|album/i.test(title+" "+id) || items.some(function(it){return it&&(/openAlbum/i.test(String(it.actionId||"")) || /^al_/.test(String(it.id||"")));});
-   if(albumLike){
-    if(b.type==="horizontal_shelf") b.type="dial_grid";
-    if(b.type==="dial_grid") b.columns=3;
-   }
-  });
-  return page;
- }
- if(typeof p.getLibraryPage==="function"){
-  var get=p.getLibraryPage.bind(p);
-  p.getLibraryPage=async function(args){return normalize(await get(args));};
- }
- if(typeof p.invokeAction==="function"){
-  var invoke=p.invokeAction.bind(p);
-  p.invokeAction=async function(args){var result=await invoke(args); if(result&&result.page) result.page=normalize(result.page); return result;};
- }
-})();
-
-;/* V10 action error feedback: convert uncaught action failures into a safe user-facing toast. */
-(function(){
- var p=globalThis.sollinPlugin; if(!p||p.__v10ActionErrorFeedback||typeof p.invokeAction!=="function") return;
- p.__v10ActionErrorFeedback=true;
- var invoke=p.invokeAction.bind(p);
- p.invokeAction=async function(args){
-  try { return await invoke(args); }
-  catch(err) {
-   return {toast:"操作暂时失败，请检查网络连接或稍后重试。"};
-  }
- };
-})();
-
-;/* V16 page cache: short-lived, bounded, in-memory only. */
-(function(){
-  var p=globalThis.sollinPlugin;
-  if(!p||p.__v16PageCache||typeof p.getLibraryPage!=='function') return;
-  p.__v16PageCache=true;
-  var store=new Map(), totalBytes=0, MAX_ENTRIES=40, MAX_BYTES=4*1024*1024;
-  function stable(v){
-    if(v===null||typeof v!=='object') return JSON.stringify(v);
-    if(Array.isArray(v)) return '['+v.map(stable).join(',')+']';
-    return '{'+Object.keys(v).sort().map(function(k){return JSON.stringify(k)+':'+stable(v[k]);}).join(',')+'}';
-  }
-  function ttl(args, actionId){
-    var a=args||{}, q=String(a.query||a.q||a.keyword||a.searchQuery|| (a.payload&&(a.payload.query||a.payload.keyword)) || '').trim();
-    var path=String(a.path||'');
-    var act=String(actionId||a.actionId||'').toLowerCase();
-    if(a.force===true||(a.payload&&a.payload.force===true)||/refresh|reload|force|retry|clearcache/.test(act)) return 0;
-    if(q||/search/i.test(path)||/search/i.test(act)) return 60*1000;
-    if(/mine|history|recent|favorite|fav|starred|account|profile/i.test(path+' '+act)) return 90*1000;
-    if(/album|podcast|book|course|artist|playlist|detail/i.test(path+' '+act)) return 5*60*1000;
-    return 3*60*1000;
-  }
-  function read(key){
-    var x=store.get(key); if(!x) return null;
-    if(x.expires<=Date.now()){store.delete(key);totalBytes-=x.bytes;return null;}
-    store.delete(key);store.set(key,x);return x.value;
-  }
-  function write(key,value,life){
-    if(!life||!value) return;
-    var copy, raw;
-    try{raw=JSON.stringify(value);if(!raw||raw.length>MAX_BYTES)return;copy=JSON.parse(raw);}catch(_){return;}
-    var bytes=raw.length;
-    if(store.has(key)){totalBytes-=store.get(key).bytes;store.delete(key);}
-    while(store.size>=MAX_ENTRIES||totalBytes+bytes>MAX_BYTES){var first=store.keys().next().value;if(first===undefined)break;totalBytes-=store.get(first).bytes;store.delete(first);}
-    store.set(key,{value:copy,bytes:bytes,expires:Date.now()+life});totalBytes+=bytes;
-  }
-  function clear(){store.clear();totalBytes=0;}
-  function isMutation(action){return /^(?:toggle|like|unlike|favorite|unfavorite|collect|uncollect|save|delete|remove|add|create|edit|update|login|logout|complete|switch|follow|unfollow|subscribe|unsubscribe|mark|clear|renew|refresh|reload|retry)/i.test(String(action||''));}
-  var originalPage=p.getLibraryPage.bind(p);
-  p.getLibraryPage=async function(args){
-    var life=ttl(args,'');
-    if(!life)return await originalPage(args);
-    var key='library:'+stable(args||{}), cached=read(key);
-    if(cached)return cached;
-    var result=await originalPage(args);
-    write(key,result,life);
-    return result;
-  };
-  if(typeof p.invokeAction==='function'){
-    var originalAction=p.invokeAction.bind(p);
-    p.invokeAction=async function(args){
-      var action=String(args&&(args.actionId||args.id)||''), payload=(args&&args.payload)||{};
-      if(isMutation(action))clear();
-      var life=ttl(args,action), key='action:'+action+':'+stable(payload);
-      if(life){var cached=read(key);if(cached)return cached;}
-      var result=await originalAction(args);
-      if(result&&result.page&&life)write(key,result,life);
-      if(result&&(result.accountChanged||result.refreshView||result.refreshLibrary||result.invalidateCache))clear();
-      return result;
-    };
-  }
 })();
 
 ;/* P1 net deadline: race host.net.request against a JS timer.

@@ -1,7 +1,7 @@
 {
   "name": "Extension Registry",
   "description": "Extension package index.",
-  "updatedAt": "2026-12-16T07:09:51.000Z",
+  "updatedAt": "2026-12-16T07:17:16.000Z",
   "plugins": [
     {
       "id": "sollin.plugin.lx_loader",
@@ -21,7 +21,7 @@
       "category": "音乐平台 SDK",
       "description": "网易云曲库扩展，支持账号登录、个性推荐、歌单、榜单与歌词（社区修复版：API 全链路 HTTPS）",
       "author": "Community",
-      "sha256": "b5e646361ccc9dbb13dc57a7d409f02c027fd5a28b2e03895475387a598bbc26",
+      "sha256": "0bf160c11926f921fc089f5ca042b6e66d7dc2c2361628f807a7b361014f2080",
       "minApiVersion": 1,
       "slpUrl": "platform-wy.slp"
     },
@@ -32,7 +32,7 @@
       "category": "音乐平台 SDK",
       "description": "QQ 曲库扩展，支持账号登录、个性推荐、歌单、榜单与歌词（社区修复版：API 全链路 HTTPS）",
       "author": "Community",
-      "sha256": "d1bc80dd66f17cb214da9f4e0e3c88b9a70c32b27bfd6fa97944ba4b89ce3da6",
+      "sha256": "2cbc07a20cd1c0354df28919593b435b7e734c7d9474a5d3d8f2681e216fa208",
       "minApiVersion": 1,
       "slpUrl": "platform-tx.slp"
     },
@@ -54,7 +54,7 @@
       "category": "音乐平台 SDK",
       "description": "酷狗曲库扩展，支持账号登录、推荐、歌单、榜单与歌词",
       "author": "Community",
-      "sha256": "d8aa34c179ae008d22e537b9760dd15a2cec4c75e9071113009ac52a48eb22b2",
+      "sha256": "7046d554eda6d97349f05b89b6054e3b9ec0b1d96d6781fdf5981f922e3aad96",
       "minApiVersion": 1,
       "slpUrl": "platform-kg.slp"
     },
@@ -76,7 +76,7 @@
       "category": "音乐平台 SDK",
       "description": "汽水曲库扩展，支持扫码登录、推荐漫游、歌单、搜索与歌词",
       "author": "Community",
-      "sha256": "5399071b5d3fd729fc9fb37e52e231393b36a77129d51dac098d482c17c0aeb8",
+      "sha256": "ae37aa36723bdf91244a682430492fef37a95929cbfafa47616e465287e22e3c",
       "minApiVersion": 1,
       "slpUrl": "platform-sd.slp"
     },
