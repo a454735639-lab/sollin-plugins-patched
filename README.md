@@ -352,3 +352,9 @@ https://raw.githubusercontent.com/<你的用户名>/<仓库名>/main/repo.json
 - **喜马拉雅 2.4.6**：首页精选（3 张）+ 新闻专区（6 张）改用内置真实专辑元数据，`getHomeSections()` 零网络请求、秒开；子页才走网络；剔除精选里失效专辑。sha256：`0ea47566471421774ba2e7e65417e0e812b856079740042ff42bc9acb5d2a156`
 - **蜻蜓FM 0.1.1**：内置 27 分类 + 三组推荐（各 4 张）静态数据，网络可用用实时、失败回退静态；子页才走网络。sha256：`b06a2c23a11d14e54556079a05bbc1cfb1dd9bff6dd504720b8c45ef26c76277`
 - **验证**：`node --check` 通过；VM 模拟宿主断网（`host.net.request` 全抛错）首页仍完整（喜马拉雅 8 板块含新闻 6 张，蜻蜓 6 板块含 27 分类+12 推荐）；联网状态回归正常。插件 id 均不变，升级不丢登录态/收藏/历史。
+
+### 5.29 喜马拉雅 2.4.7 + 蜻蜓FM 0.1.2：修复宿主网络挂起导致首页卡死/空白（2026-12-16）
+- **问题**：5.28 的静态兜底只防「请求报错」，防不住「请求永久 pending」——宿主若忽略 `host.net.request` 的 `timeoutMs`，请求既不返回也不报错，`await` 无限挂起，`try/catch` / `.catch()` 均无法触发（pending 非 reject），整页 `getHomeSections()` 卡死 → 喜马拉雅看不到新闻入口、蜻蜓只剩搜索框/入口但内容空。VM 用真实 fetch 模拟时请求会返回故未复现，改用「永不 settle」的请求才复现蜻蜓整页卡死。
+- **修复**：给 `httpJson` 增加 `withDeadline()`（setTimeout + Promise.race 的 JS 层超时竞速，不依赖宿主遵守 timeoutMs，`clearTimeout` 用 typeof 保护）；喜马拉雅首页账号查询 2.5s 短超时兜底，蜻蜓分类/推荐 1.2s 短超时兜底。三种宿主网络（报错/挂起/异常响应）首页均秒开且内容完整。
+- **喜马拉雅 2.4.7** sha256：`c39d383be4b83f2ffd301ac0f314dee018557c0cebc50325cdff74079f0ba938`
+- **蜻蜓FM 0.1.2** sha256：`25b6e020f2030ca1b024f17e680c4c7e69498ea953e222bbdd0596120074a652`
