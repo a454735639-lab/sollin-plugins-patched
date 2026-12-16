@@ -358,3 +358,9 @@ https://raw.githubusercontent.com/<你的用户名>/<仓库名>/main/repo.json
 - **修复**：给 `httpJson` 增加 `withDeadline()`（setTimeout + Promise.race 的 JS 层超时竞速，不依赖宿主遵守 timeoutMs，`clearTimeout` 用 typeof 保护）；喜马拉雅首页账号查询 2.5s 短超时兜底，蜻蜓分类/推荐 1.2s 短超时兜底。三种宿主网络（报错/挂起/异常响应）首页均秒开且内容完整。
 - **喜马拉雅 2.4.7** sha256：`c39d383be4b83f2ffd301ac0f314dee018557c0cebc50325cdff74079f0ba938`
 - **蜻蜓FM 0.1.2** sha256：`25b6e020f2030ca1b024f17e680c4c7e69498ea953e222bbdd0596120074a652`
+
+### 5.30 喜马拉雅回退 2.4.8（移除新闻专区）+ 移除蜻蜓FM（2026-12-16）
+- **喜马拉雅**：按用户要求去掉「新闻专区」，代码回退到 2.4.4 / official-home-v19 基线原版（`8aa31fc` 的包内容，`main.js` 逐字节一致，无 `NEWS_GROUPS` / `buildNewsPage` / `openNews` / `/news` / 首页金刚区「新闻专区」）。账号信息置顶、发现分类四类榜单、内嵌搜索、专辑 ID 直开、按集数跳转、章节逐集免费/付费标注全部保留。
+- **版本号用 2.4.8 而非退回 2.4.4**：已安装 2.4.7 的 App 按版本号比较更新，降版本不会触发升级，故用递增版本号承载原版内容以确保覆盖。sha256：`7eafc814e647ba6f4719dd13413cf484feed11a8383e6407b6828ab010614de2`
+- **蜻蜓FM 清理**：删除 `platform-qingting.slp` 与 `repo.json` 中 `sollin.plugin.platform_qingting` 条目，订阅里不再出现该插件（否则 CI 会报 UNLISTED）。仓库插件数回到 22。
+- 本地模拟 CI 指纹校验 PASS（22 条目 / 22 个 slp，无 MISMATCH / MISSING / UNLISTED）。历史变更记录 5.27–5.29 保留作为审计。
