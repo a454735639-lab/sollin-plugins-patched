@@ -1,7 +1,7 @@
 {
   "name": "Extension Registry",
   "description": "Extension package index.",
-  "updatedAt": "2026-12-15T14:29:27.867043Z",
+  "updatedAt": "2026-12-16T00:33:41.738Z",
   "plugins": [
     {
       "id": "sollin.plugin.lx_loader",
@@ -10,73 +10,73 @@
       "category": "音源加载器",
       "description": "多脚本自定义解析源管理与加载扩展，支持脚本批量导入、平台路由映射与音质降级切换",
       "author": "Community",
-      "sha256": "0e1e2258a88b67b8edd670835c80c34394e58330312d6e8f74c135a5f16fe793",
+      "sha256": "d7c81fe531664aab7a3b6534e5af99f0f7fdc2a63a57996fd8e755e55b4b8743",
       "minApiVersion": 1,
       "slpUrl": "lx-source-loader.slp"
     },
     {
       "id": "sollin.plugin.platform_wy",
       "name": "网易云音乐 (WY)",
-      "version": "1.6.2",
+      "version": "1.6.9",
       "category": "音乐平台 SDK",
       "description": "网易云曲库扩展，支持账号登录、个性推荐、歌单、榜单与歌词（社区修复版：API 全链路 HTTPS）",
       "author": "Community",
-      "sha256": "183da6c0d303ed343dc570beef939a947ea85724c44a7cf16f6e9dc9b5a87892",
+      "sha256": "93358f90e747b59f13f857a769dfd7bc6bf7b74bcc69eea374d33f04c8420996",
       "minApiVersion": 1,
       "slpUrl": "platform-wy.slp"
     },
     {
       "id": "sollin.plugin.platform_tx",
       "name": "QQ 音乐 (TX)",
-      "version": "1.6.2",
+      "version": "1.6.9",
       "category": "音乐平台 SDK",
       "description": "QQ 曲库扩展，支持账号登录、个性推荐、歌单、榜单与歌词（社区修复版：API 全链路 HTTPS）",
       "author": "Community",
-      "sha256": "64165a00ee30230d9b9a1a82b8ba55507bd9c41982b0351bb39658101a4b0dbb",
+      "sha256": "3e3c1f08a01f8c4dde3365638df11f6cab5ead46aafe1a992d928636ec11eca3",
       "minApiVersion": 1,
       "slpUrl": "platform-tx.slp"
     },
     {
       "id": "sollin.plugin.platform_kw",
       "name": "酷我音乐 (KW)",
-      "version": "1.4.1",
+      "version": "1.4.4",
       "category": "音乐平台 SDK",
       "description": "酷我曲库扩展，提供歌单广场、榜单、搜索与歌词（社区修复版：API 全链路 HTTPS）",
       "author": "Community",
-      "sha256": "f3d94df0fd4cfdcecb40c062ea89667ba19cf96964c39524c30cfdb99cbf8335",
+      "sha256": "4e5bc666e1e73a88d6a25ac3e23265bb9b09ad2ddd596e70dd262b52d5df2dd9",
       "minApiVersion": 1,
       "slpUrl": "platform-kw.slp"
     },
     {
       "id": "sollin.plugin.platform_kg",
       "name": "酷狗音乐 (KG)",
-      "version": "1.6.0",
+      "version": "1.6.4",
       "category": "音乐平台 SDK",
       "description": "酷狗曲库扩展，支持账号登录、推荐、歌单、榜单与歌词",
       "author": "Community",
-      "sha256": "2bcfdb7381503c46aded0253adad49de3235fd0c69dff5f3deaf2ab374844885",
+      "sha256": "964fcc3b731a886d42fcfb44b9592a598cba7bf789869a4387891b362fe5869a",
       "minApiVersion": 1,
       "slpUrl": "platform-kg.slp"
     },
     {
       "id": "sollin.plugin.platform_mg",
       "name": "咪咕音乐 (MG)",
-      "version": "1.4.1",
+      "version": "1.4.4",
       "category": "音乐平台 SDK",
       "description": "咪咕曲库扩展，提供歌单广场、榜单、搜索与歌词（社区修复版：API 全链路 HTTPS）",
       "author": "Community",
-      "sha256": "f7aaf9807cba1c9b68c8ee754ae8effc08a578aca2ba80e5975cf0f735299877",
+      "sha256": "38ca0e300e0e23b5ee68ea36f77a1f20984dad0298d186b77111841802e4cdf6",
       "minApiVersion": 1,
       "slpUrl": "platform-mg.slp"
     },
     {
       "id": "sollin.plugin.platform_sd",
       "name": "汽水音乐 (SD)",
-      "version": "1.0.1",
+      "version": "1.0.3",
       "category": "音乐平台 SDK",
       "description": "汽水曲库扩展，支持扫码登录、推荐漫游、歌单、搜索与歌词",
       "author": "Community",
-      "sha256": "a21a00c5ec32202d9e7a35b94eaafde3668ecd704d9b96db6298c78f75a3ba60",
+      "sha256": "f1fe7004e91164458a508f307f0fce02746cfedb949d09d4a74198a1d5ca6f74",
       "minApiVersion": 1,
       "slpUrl": "platform-sd.slp"
     },
@@ -87,7 +87,7 @@
       "category": "音乐平台 SDK",
       "description": "JOOX 曲库扩展，支持多地区切换、榜单、歌单、搜索与歌词",
       "author": "Community",
-      "sha256": "0caa6d7d55b87a5baa4918d378fcb1d7765e80cf0ea5f9382cfedcc6b503c9ba",
+      "sha256": "26631adf9cfddadedf4ae3b27c6907773054f621a5e45c33e5ac731301f30435",
       "minApiVersion": 1,
       "slpUrl": "platform-jo.slp"
     },
@@ -98,18 +98,18 @@
       "category": "音乐平台 SDK",
       "description": "Apple 曲库扩展，支持多地区切换、榜单、歌单、搜索与歌词（社区修复版：移除默认第三方音源）",
       "author": "Community",
-      "sha256": "84df74b755d48a8fe0592196674ca7f3e62885400cfd92b8fbf135bb1af04f1b",
+      "sha256": "ca98a0bd7b5317893b6454d30aa8d7cad024deed02ad9e6a1b9b20a288521200",
       "minApiVersion": 1,
       "slpUrl": "platform-am.slp"
     },
     {
       "id": "sollin.plugin.platform_bili",
       "name": "哔哩哔哩音乐 (BILI)",
-      "version": "1.2.6",
+      "version": "1.2.8",
       "category": "音乐平台 SDK",
       "description": "哔哩哔哩音乐（合并版）：保留 1.1.0 原版界面，并整合社区修订版 3.0.89 的增量能力——字幕歌词、视频评论页、收藏夹/订阅（宿主歌单）、热搜与搜索建议、视频流(MV)播放。设置与登录态沿用原 B 站插件，无需重新登录。",
       "author": "Community",
-      "sha256": "d380b11c021014f49fcd4c7e877212110035be7e9f218e3bbbac775abeb973fd",
+      "sha256": "641f26948ba3f8f2eb4493a7561c82c51afc692100b9ad00030476619cabb384",
       "minApiVersion": 1,
       "slpUrl": "platform-bili.slp"
     },
@@ -120,7 +120,7 @@
       "category": "私有云 / WebDAV",
       "description": "WebDAV 云盘扩展，支持目录浏览、同步与同目录歌词",
       "author": "Community",
-      "sha256": "ae25719cf40640712f71fd23cb8aecc9f4ca7b6dea88066e725267efa73b9787",
+      "sha256": "06026067fe0ebda74e81f53320c3533c9ec43ee269806879a56e97f981b4d6a0",
       "minApiVersion": 1,
       "slpUrl": "provider-webdav.slp"
     },
@@ -131,7 +131,7 @@
       "category": "自建音乐服务",
       "description": "Navidrome / OpenSubsonic 私有库扩展，支持同步与歌词",
       "author": "Community",
-      "sha256": "4f367c818b9e3ccfc433f70c5412b11f7947bcf1f2e77d0d3797474aca76befa",
+      "sha256": "e59c3d38840328e02ce23d1eb7a702f613907b0bbba7ec35b5e45edf5c75e149",
       "minApiVersion": 1,
       "slpUrl": "provider-navidrome.slp"
     },
@@ -142,7 +142,7 @@
       "category": "全球直播电台",
       "description": "全球网络电台扩展，支持按地区与风格浏览、检索与收藏",
       "author": "Community",
-      "sha256": "16e8b427c37e33d11411b586dfe08c8278c5017e510be7a7a355acd4b8dbb014",
+      "sha256": "0644fb4fc7cec9b1c6e9c07ad3a6e077a388b61b37197452b6faf483616e711c",
       "minApiVersion": 1,
       "slpUrl": "global-radio.slp"
     },
@@ -153,7 +153,7 @@
       "category": "音效与调音",
       "description": "耳机均衡器预设扩展，支持型号检索与频响配置",
       "author": "Community",
-      "sha256": "254d7c3489200a863612100b98bb5e5a7177d5a4a099bccd8e55e9653ee99185",
+      "sha256": "acc0925876ccd41c84f9f6a20fc87b6f874ca10a2e4ff322c5d62214373e095e",
       "minApiVersion": 2,
       "slpUrl": "creative-autoeq.slp"
     },
@@ -164,7 +164,7 @@
       "category": "互动与盲盒",
       "description": "曲库互动猜歌与随机推荐扩展",
       "author": "Community",
-      "sha256": "4b0e69632e58295e668d5509231b0f9775c50ceb106e1497396354d877538bc5",
+      "sha256": "6e1e11a599cd9a2211dfc3722dcd7daa99fb7e84cbf798583e23f923cb60bafb",
       "minApiVersion": 2,
       "slpUrl": "creative-music-quiz.slp"
     },
@@ -175,7 +175,7 @@
       "category": "AI 副驾驶",
       "description": "AI 对话与歌词辅助扩展，支持自定义 OpenAI 兼容接口",
       "author": "Community",
-      "sha256": "fb76f4f717e1de289057e203ae304f37c7a9f552c5349efc12e9779f13a59084",
+      "sha256": "da41f141933ea46bacd29e2ae85b741ae877e90c98c03bfe8339ca8523c64487",
       "minApiVersion": 2,
       "slpUrl": "creative-ai-companion.slp"
     },
@@ -186,7 +186,7 @@
       "category": "洞察与刮削",
       "description": "本地播放统计与元数据补全扩展",
       "author": "Community",
-      "sha256": "6141cc7703998e9b86c8e4c4b841b26897235e150481d3abf04dd916ab59f565",
+      "sha256": "cf0ef8e3bda05f33f2bd77edda54a1fe7eaf96739d5d4b15ad0682ed65188852",
       "minApiVersion": 2,
       "slpUrl": "creative-listening-insights.slp"
     },
@@ -197,17 +197,17 @@
       "category": "智能联动",
       "description": "外部状态联动扩展，支持 Home Assistant 与 Webhook 推送",
       "author": "Community",
-      "sha256": "68454443a5420a134ebdfff1b9cefe46de0afef42f5182c5bd3f8610635ca9ae",
+      "sha256": "48044373ce286692fa1e309fa08eb51e27731da72c88edfd2b12f456fa5b838f",
       "minApiVersion": 2,
       "slpUrl": "creative-ambient-bridge.slp"
     },
     {
       "id": "sollin.plugin.platform_ximalaya",
       "name": "喜马拉雅",
-      "version": "2.1.1",
+      "version": "2.4.4",
       "category": "有声书平台 SDK",
       "description": "喜马拉雅有声书：扫码/Cookie 登录、分类与榜单浏览、分段选集整本连播、搜索专辑/单集/主播、账号收藏订阅、本机记录，并融合 HYW 聚合源做取流兜底与失败重试。（社区修复版：按 Sollin V3 开发文档修正权限/能力声明）",
-      "sha256": "583d4a6f09c3c39f66c4e8e8bf07a3d84b94a57deb824ecd0121142b2bd34a1b",
+      "sha256": "5d4abc2eff5209769de0e0f7ba4e3bc2d61bc370a845bf3b48b5e9fc19c8c9fb",
       "minApiVersion": 1,
       "slpUrl": "platform-ximalaya.slp"
     },
@@ -218,7 +218,7 @@
       "category": "播客平台 SDK",
       "description": "Apple Podcasts 官方公开源：iTunes 搜索/查询取 feed，RSS enclosure 取公开音频直链；发现页接入 Apple 公开榜单与编辑板块（逐块隔离降级）。",
       "author": "Sollin Community",
-      "sha256": "df970547bf90673ac70b26a55f13a9a217ffa4687a2175a513dee6c3f8156c20",
+      "sha256": "6bb924c5921587c0e5e14a98fb2a833ed79a63aa0bd10f19b42884f2fd2b05d2",
       "minApiVersion": 1,
       "slpUrl": "platform-applepodcast.slp"
     }
