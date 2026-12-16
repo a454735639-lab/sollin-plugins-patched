@@ -370,3 +370,4 @@ https://raw.githubusercontent.com/<你的用户名>/<仓库名>/main/repo.json
 - 结构：17 个插件仅 `main.js` + `manifest.json`；`platform-bili` 另有 `icon.png`；`platform-ximalaya` / `platform-applepodcast` / `platform-fanshu` / `bili33333-merged` 另有 `README.md` + `icon.png`。
 - `src/README.md` 为索引表（目录 ↔ 插件 id / 版本 / 名称 / 源包 / 解包文件），并注明本仓库是改版/修复版插件库，与上游客隆仓库的原版源码不同。
 - `src/` 不参与 CI 指纹校验（`repo.json` 的 sha256 针对根目录 slp 包）；`verify-sha256.yml` 的 `on.push.paths` 只监听 `repo.json` / `*.slp`，故本次提交不触发 CI，本地模拟校验 PASS。发布新版本需同时更新 slp、`repo.json` 与 `src/` 三处。
+- 修订：新增 `.gitattributes`（`src/** -text`，仅 `src/README.md` 保留 text），禁止 git 对解包源码做 CRLF→LF 规范化。喜马拉雅包内文件本身是 CRLF，首次提交被规范化导致与包内字节不符；已重新逐字节解包并校验全部 53 个文件的 git blob 与 slp 内内容一致。

@@ -1,0 +1,4 @@
+# src/ 下的解包源码逐字节取自 slp，禁止任何换行转换（含 CRLF 的包不能被规范化）
+src/** -text
+# 索引文件仍按文本处理，便于在 GitHub 上查看 diff
+src/README.md text
