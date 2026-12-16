@@ -426,3 +426,11 @@ https://raw.githubusercontent.com/<你的用户名>/<仓库名>/main/repo.json
 **验证**：`node --check` 4/4；VM 冒烟（脚本 `verify_v3_ui.cjs`）4 个包全部 PASS —— 正常 mock 下首页前两块恰为 `*.brand,*.quick`、返回 block id 无越出白名单、新增块所有 actionId ⊆ 作者新代码动作集、库页快捷入口 `columns=2` 且动作合法、`wrapped=true`；永不 settle 的 `net.request` 下首页均约 10s settle（空态兜底）。本地 CI 等价校验 PASS（22 slp / 22 条目，无 MISMATCH / UNLISTED，slp 内文件与 `src/` 逐字节一致，三者版本一致）。
 
 ⚠️ **已知副作用**：`bili33333-merged` 由 `3.4.82` 降到 `3.0.0`，已安装该版本的 App 按版本比较不会触发升级，需卸载重装或等后续更高 3.x；本线与作者版本号已脱钩，同时订阅两个仓库时同 id 不同版本内容不同，请勿混用。
+
+### 5.36 跟进作者 platform-kg 1.11.0（2026-12-16）
+
+- 作者源订阅于 `2026-12-16T07:48:51Z` 再次更新，`platform-kg` 由 1.10.0 升到 **1.11.0**（索引仍 21 个插件）。patched 的 kg 代码基线是 5.34 合并的 1.10.0，已落后一版，按「先单独跟进 kg」的顺序优先处理。
+- 作者 1.11.0 是**私人 FM 大升级**：+670 行，新增 `normalizeKgFmPrefs` / `loadKgFmPrefs` / `saveKgFmPrefs` / `fetchKgSceneRadioConfig` / `fetchKgSceneRadioSongs` / `fetchKgPersonalFm` / `buildPersonalFmPage` 等，支持发现/小众/30s 高潮/电台模式、AI 偏好引擎与实时场景电台；manifest description 同步更新。相似度 0.927（vs 旧基线）。
+- 以作者 1.11.0 包（`main.js` + `manifest.json`，sha256 与作者索引一致）为基线重新合并，再按 5.35 的方式追加 **3.x UI 片段**并重新注入 **P1 到最外层**；`ui.homeSections` 加回 `kg.brand`/`kg.quick`。核对 3.x UI 用到的 `openRecommend` / `openDailyRecommend` / `openNewSongs` / `openRecommendPlaylists` / `openSquare` / `selectBoard` 在 1.11.0 动作集中**全部仍存在**，无需重映射。
+- **版本 3.0.1**：合并后代码内容变化，若维持 3.0.0 已安装用户不会触发升级，故 kg 单独升 `3.0.1`，其余 21 个仍为 3.0.0。内部无 `PLUGIN_VERSION` 常量需同步。
+- 验证：`node --check` 通过；`verify_v3_ui.cjs` 中 kg 全项 PASS（首页 `kg.brand,kg.quick`、白名单无越界、动作合法、库页快捷入口 columns=2、永不 settle 时 10s 收敛、`wrapped=true`）；本地 CI 等价校验 PASS（22 slp / 22 条目逐字节一致）。

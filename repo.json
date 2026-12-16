@@ -1,7 +1,7 @@
 {
   "name": "Extension Registry",
   "description": "Extension package index.",
-  "updatedAt": "2026-12-16T07:41:09.000Z",
+  "updatedAt": "2026-12-16T08:23:45.000Z",
   "plugins": [
     {
       "id": "sollin.plugin.lx_loader",
@@ -50,11 +50,11 @@
     {
       "id": "sollin.plugin.platform_kg",
       "name": "酷狗音乐 (KG)",
-      "version": "3.0.0",
+      "version": "3.0.1",
       "category": "音乐平台 SDK",
       "description": "酷狗曲库扩展，支持账号登录、推荐、歌单、榜单与歌词",
       "author": "Community",
-      "sha256": "23829156f15a80b3f2e677f6a6bd391ed42ce6fa0b861c627eaa5d1278a07eba",
+      "sha256": "fb3249398ccb58cc15ceb38dccf61d1c216c290320944f616ae2968a0db6e394",
       "minApiVersion": 1,
       "slpUrl": "platform-kg.slp"
     },

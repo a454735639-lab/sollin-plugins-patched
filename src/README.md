@@ -12,7 +12,7 @@
 | `platform-wy/` | `sollin.plugin.platform_wy` | 3.0.0 | 网易云音乐 (WY) | `platform-wy.slp` | `main.js`, `manifest.json` |
 | `platform-tx/` | `sollin.plugin.platform_tx` | 3.0.0 | QQ 音乐 (TX) | `platform-tx.slp` | `main.js`, `manifest.json` |
 | `platform-kw/` | `sollin.plugin.platform_kw` | 3.0.0 | 酷我音乐 (KW) | `platform-kw.slp` | `main.js`, `manifest.json` |
-| `platform-kg/` | `sollin.plugin.platform_kg` | 3.0.0 | 酷狗音乐 (KG) | `platform-kg.slp` | `main.js`, `manifest.json` |
+| `platform-kg/` | `sollin.plugin.platform_kg` | 3.0.1 | 酷狗音乐 (KG) | `platform-kg.slp` | `main.js`, `manifest.json` |
 | `platform-mg/` | `sollin.plugin.platform_mg` | 3.0.0 | 咪咕音乐 (MG) | `platform-mg.slp` | `main.js`, `manifest.json` |
 | `platform-sd/` | `sollin.plugin.platform_sd` | 3.0.0 | 汽水音乐 (SD) | `platform-sd.slp` | `main.js`, `manifest.json` |
 | `platform-jo/` | `sollin.plugin.platform_jo` | 3.0.0 | JOOX 音乐 (JO) | `platform-jo.slp` | `main.js`, `manifest.json` |

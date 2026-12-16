@@ -32,10 +32,29 @@
 
   const CONCEPT_APPID = '3116';
   const CONCEPT_CLIENTVER = '11440';
+  const CONCEPT_FM_CLIENTVER = '11621';
   const CONCEPT_SIGN_KEY = 'LnT6xpN3khm36zse0QzvmgTZ3waWdRSA';
   const WEB_SIGN_KEY = 'NVPh5oo715z5DIWAeQlhMDsWXXQV4hwt';
   const CONCEPT_ANDROID_UA = 'Android15-1070-11440-46-0-DiscoveryDRADProtocol-wifi';
   const CONCEPT_BROWSER_UA = 'Mozilla/5.0 (iPhone; CPU iPhone OS 16_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148';
+  const KG_FM_U_INFO_KEY = '269b560a2955ee7c8aeeeefaafe136da';
+  const KG_FM_U_INFO_IV = '6a74a4b145d6a017';
+  const KG_FM_FAKEM = 'ca981cfc583a4c37f28d2d49000013c16a0a';
+  const KG_FM_PREFS_KV_KEY = 'kg_personal_fm_prefs_v1';
+
+  const KG_FM_MODES = [
+    { id: 'normal', label: '发现 / 红心', subtitle: '综合红心与日常听歌口味' },
+    { id: 'small', label: '小众', subtitle: '挖掘冷门与小众宝藏' },
+    { id: 'peak', label: '30s 高潮', subtitle: '偏副歌与快节奏切歌发现' },
+    { id: 'radio', label: '电台', subtitle: '连贯氛围流式电台' }
+  ];
+
+  const KG_FM_POOLS = [
+    { id: 0, label: 'Alpha · 口味相似', subtitle: '按个人历史红心与听歌口味推荐' },
+    { id: 1, label: 'Beta · 风格相似', subtitle: '按曲风、编曲与听感相近度推荐' },
+    { id: 2, label: 'Gamma · 探索混合', subtitle: '跨风格与新鲜探索混合推荐' }
+  ];
+
   const CONCEPT_RSA_PUBLIC_KEY =
     '-----BEGIN PUBLIC KEY-----\n' +
     'MIGfMA0GCSqGSIb3DQEBAQUAA4GNADCBiQKBgQDECi0Np2UR87scwrvTr72L6oO01rBbbBPriSDFPxr3Z5syug0O24QyQO8bg27+0+4kBzTBTBOZ/WWU0WryL1JSXRTXLgFVxtzIY41Pe7lPOgsfTCn5kZcvKhYKJesKnnJDNr5/abvTGf+rHG3YRwsCHcQ08/q6ifSioBszvb3QiwIDAQAB\n' +
@@ -43,7 +62,16 @@
 
   const qrSessions = {};
   const cachedKgExtras = {};
-  let fmLastTrack = null;
+  let cachedKgScenes = null;
+  const fmSession = {
+    lastTrack: null,
+    curMark: '',
+    markList: '',
+    syncPoint: 0,
+    tracks: [],
+    recentIds: [],
+    isSceneEnd: false
+  };
 
   function sortedJsonKg(val) {
     if (val === null || typeof val !== 'object') return JSON.stringify(val);
@@ -219,48 +247,323 @@
     return list;
   }
 
-  async function fetchKgPersonalFm(cred, lastTrack) {
-    const device = { dfid: (cred && cred.dfid) || '-', mid: (cred && cred.mid) || newDevice().mid };
-    const nowMs = Date.now();
-    const bodyObj = {
-      appid: KG_APPID,
-      clienttime: nowMs,
-      mid: device.mid,
-      action: 'play',
-      recommend_source_locked: 0,
-      song_pool_id: 0,
-      callerid: 0,
-      m_type: 1,
-      platform: 'ios',
-      area_code: 1,
-      remain_songcnt: 0,
-      clientver: KG_CLIENTVER,
-      is_overplay: lastTrack ? 1 : 0,
-      mode: 'normal',
-      fakem: 'ca981cfc583a4c37f28d2d49000013c16a0a',
-      key: host.utils.crypto.md5(KG_APPID + KG_SALT + KG_CLIENTVER + nowMs),
-      userid: Number((cred && cred.userId) || 0),
-      kguid: Number((cred && cred.userId) || 0),
-      token: String((cred && cred.token) || ''),
-      vip_type: Number((cred && cred.vipType) || 0)
-    };
-    if (lastTrack && lastTrack.pluginExtra && lastTrack.pluginExtra.hash) {
-      bodyObj.hash = String(lastTrack.pluginExtra.hash);
-      if (lastTrack.pluginExtra.albumAudioId) bodyObj.songid = Number(lastTrack.pluginExtra.albumAudioId) || 0;
-      if (lastTrack.durationMs) bodyObj.playtime = Math.round(lastTrack.durationMs / 1000);
+  function normalizeKgFmPrefs(raw) {
+    const src = (raw && typeof raw === 'object') ? raw : {};
+    const validModes = new Set(KG_FM_MODES.map(m => m.id));
+    const mode = validModes.has(String(src.mode || '')) ? String(src.mode) : 'normal';
+    const poolRaw = Number(src.songPoolId != null ? src.songPoolId : (src.song_pool_id != null ? src.song_pool_id : 0));
+    const songPoolId = (poolRaw === 1 || poolRaw === 2) ? poolRaw : 0;
+    const tagRaw = Number(src.sceneTagId != null ? src.sceneTagId : (src.tagid != null ? src.tagid : 0));
+    const sceneTagId = (Number.isFinite(tagRaw) && tagRaw > 0) ? Math.floor(tagRaw) : 0;
+    const sceneName = sceneTagId > 0 ? String(src.sceneName || '').trim() : '';
+    return { mode, songPoolId, sceneTagId, sceneName };
+  }
+
+  function loadKgFmPrefs() {
+    try {
+      const raw = host.storage && host.storage.kvGet ? host.storage.kvGet(KG_FM_PREFS_KV_KEY) : null;
+      if (raw) return normalizeKgFmPrefs(JSON.parse(raw));
+    } catch (_) {}
+    return { mode: 'normal', songPoolId: 0, sceneTagId: 0, sceneName: '' };
+  }
+
+  function saveKgFmPrefs(prefs) {
+    const norm = normalizeKgFmPrefs(prefs);
+    try {
+      if (host.storage && host.storage.kvSet) {
+        host.storage.kvSet(KG_FM_PREFS_KV_KEY, JSON.stringify(norm));
+      }
+    } catch (_) {}
+    return norm;
+  }
+
+  function formatKgFmPreferenceLabel(prefs) {
+    const p = normalizeKgFmPrefs(prefs);
+    if (p.sceneTagId > 0) {
+      return '场景电台 · ' + (p.sceneName || ('场景 #' + p.sceneTagId));
     }
-    const resp = await kgSignedPost(
-      'https://gateway.kugou.com/v2/personal_recommend',
-      device,
-      bodyObj,
-      {},
-      { 'x-router': 'persnfm.service.kugou.com', Cookie: cred ? buildKgCookie(cred) : '' }
-    );
-    const d = (resp.body && resp.body.data) || {};
-    const rows = Array.isArray(d.song_list) ? d.song_list : (Array.isArray(d.songs) ? d.songs : (Array.isArray(d.list) ? d.list : []));
+    const modeObj = KG_FM_MODES.find(m => m.id === p.mode) || KG_FM_MODES[0];
+    const poolObj = KG_FM_POOLS.find(x => x.id === p.songPoolId) || KG_FM_POOLS[0];
+    return modeObj.label + ' · ' + poolObj.label;
+  }
+
+  function buildKgFmUInfo(token) {
+    if (!token) return '';
+    try {
+      const cipher = host.utils.crypto.aesEncrypt(
+        JSON.stringify({ token: String(token) }),
+        'aes-256-cbc',
+        KG_FM_U_INFO_KEY,
+        KG_FM_U_INFO_IV
+      );
+      return host.utils.buffer.bufToString(cipher, 'hex');
+    } catch (_) {
+      return '';
+    }
+  }
+
+  function recordKgFmTracks(tracks, resetRecent) {
+    if (resetRecent) fmSession.recentIds = [];
+    if (Array.isArray(tracks) && tracks.length) {
+      fmSession.lastTrack = tracks[tracks.length - 1];
+      for (const t of tracks) {
+        if (t && t.id && fmSession.recentIds.indexOf(t.id) === -1) {
+          fmSession.recentIds.push(t.id);
+        }
+      }
+      if (fmSession.recentIds.length > 80) {
+        fmSession.recentIds = fmSession.recentIds.slice(-80);
+      }
+    }
+  }
+
+  async function fetchKgSceneRadioConfig(cred, force) {
+    if (!force && cachedKgScenes && cachedKgScenes.expiresAt > Date.now()) {
+      return cachedKgScenes.items;
+    }
+    const device = { dfid: (cred && cred.dfid) || '-', mid: (cred && cred.mid) || newDevice().mid };
+    const ts = String(nowSec());
+    const query = {
+      dfid: device.dfid,
+      mid: device.mid,
+      uuid: '-',
+      appid: CONCEPT_APPID,
+      clientver: CONCEPT_FM_CLIENTVER,
+      clienttime: ts
+    };
+    query.signature = kugouSignWithSalt(CONCEPT_SIGN_KEY, query, '');
+    try {
+      const resp = await host.net.request({
+        url: 'https://gateway.kugou.com/concepts/v1/scene_radio/config?' + buildQuery(query),
+        method: 'GET',
+        timeoutMs: 10000,
+        headers: {
+          'User-Agent': 'Android16-1070-' + CONCEPT_FM_CLIENTVER + '-130-0-GetSceneRadioConfigProtocol',
+          mid: device.mid,
+          dfid: device.dfid,
+          ...(cred ? { Cookie: buildKgCookie(cred) } : {})
+        }
+      });
+      const raw = (resp && resp.body && resp.body.data && Array.isArray(resp.body.data.scenes))
+        ? resp.body.data.scenes
+        : [];
+      const items = raw
+        .filter(s => s && Number(s.tagid) > 0 && String(s.scene_name || '').trim())
+        .sort((a, b) => Number(a.sort || 0) - Number(b.sort || 0))
+        .map(s => ({
+          sceneId: String(s.scene_id || s.tagid),
+          name: decodeHtml(String(s.scene_name || '').trim()),
+          tagId: Math.floor(Number(s.tagid)),
+          iconUrl: normalizeCover(s.icon_url || s.home_icon_url, 240)
+        }));
+      cachedKgScenes = { items, expiresAt: Date.now() + 10 * 60 * 1000 };
+      return items;
+    } catch (_) {
+      return (cachedKgScenes && cachedKgScenes.items) || [];
+    }
+  }
+
+  async function fetchKgSceneRadioSongs(cred, tagId, pageSize) {
+    const tid = Math.floor(Number(tagId || 0));
+    if (tid <= 0) return { tracks: [], isEnd: true };
+    const device = { dfid: (cred && cred.dfid) || '-', mid: (cred && cred.mid) || newDevice().mid };
+    const ts = String(nowSec());
+    const bodyObj = {
+      recall_type: 'song',
+      pagesize: Math.max(1, Math.min(20, Number(pageSize) || 6)),
+      filter_list: []
+    };
+    const bodyStr = JSON.stringify(bodyObj);
+    const query = {
+      dfid: device.dfid,
+      mid: device.mid,
+      uuid: '-',
+      appid: CONCEPT_APPID,
+      clientver: CONCEPT_FM_CLIENTVER,
+      clienttime: ts,
+      tagid: String(tid),
+      userid: String((cred && cred.userId) || '0'),
+      token: String((cred && cred.token) || '')
+    };
+    query.signature = kugouSignWithSalt(CONCEPT_SIGN_KEY, query, bodyStr);
+    const resp = await host.net.request({
+      url: 'https://gateway.kugou.com/concepts/v1/scene/concept_scene_song?' + buildQuery(query),
+      method: 'POST',
+      timeoutMs: 12000,
+      headers: {
+        'User-Agent': 'Android16-1070-' + CONCEPT_FM_CLIENTVER + '-130-0-GetSceneRadioRecommendProtocol',
+        'Content-Type': 'application/json; charset=utf-8',
+        mid: device.mid,
+        dfid: device.dfid,
+        ...(cred ? { Cookie: buildKgCookie(cred) } : {})
+      },
+      body: bodyStr
+    });
+    const d = (resp && resp.body && resp.body.data) || {};
+    const rows = Array.isArray(d.list) ? d.list : [];
     const tracks = rows.map(mapRecSong).filter(Boolean);
-    if (tracks.length) fmLastTrack = tracks[tracks.length - 1];
+    if (d.cur_mark) fmSession.curMark = String(d.cur_mark);
+    fmSession.isSceneEnd = Number(d.is_end) === 1;
+    recordKgFmTracks(tracks, false);
+    return { tracks, isEnd: fmSession.isSceneEnd };
+  }
+
+  async function fetchKgPersonalFm(cred, optsOrLastTrack) {
+    const opts = (optsOrLastTrack && typeof optsOrLastTrack === 'object' && !optsOrLastTrack.pluginExtra && !optsOrLastTrack.sourceId)
+      ? optsOrLastTrack
+      : { lastTrack: optsOrLastTrack || null };
+    const prefs = normalizeKgFmPrefs(opts.prefs || opts);
+    const action = String(opts.action || (opts.lastTrack ? 'play' : 'login'));
+    const lastTrack = opts.lastTrack || null;
+    const device = { dfid: (cred && cred.dfid) || '-', mid: (cred && cred.mid) || newDevice().mid };
+    const uidNum = Number((cred && cred.userId) || 0);
+    const tokenStr = String((cred && cred.token) || '');
+    const vipTypeNum = Number((cred && cred.vipType) || 0);
+    const remainSongCnt = Math.max(0, Number(opts.remainSongCnt != null ? opts.remainSongCnt : 0));
+    const curMark = String(opts.curMark || fmSession.curMark || '');
+    const markList = String(opts.markList != null ? opts.markList : (fmSession.markList || ''));
+    const syncPoint = Number(opts.syncPoint || fmSession.syncPoint || 0);
+
+    function extractTracksAndState(resp) {
+      const root = (resp && resp.body && typeof resp.body === 'object') ? resp.body : {};
+      const d = (root.data && typeof root.data === 'object') ? root.data : {};
+      const rows = Array.isArray(d.song_list)
+        ? d.song_list
+        : (Array.isArray(d.songs) ? d.songs : (Array.isArray(d.list) ? d.list : []));
+      const tracks = rows.map(mapRecSong).filter(Boolean);
+      if (d.cur_mark) fmSession.curMark = String(d.cur_mark);
+      if (typeof d.mark_list === 'string') fmSession.markList = d.mark_list;
+      if (Number(d.sync_point) > 0) fmSession.syncPoint = Number(d.sync_point);
+      return tracks;
+    }
+
+    let tracks = [];
+    try {
+      const tsSec = String(nowSec());
+      const conceptBody = {
+        userid: uidNum,
+        appid: CONCEPT_APPID,
+        clienttime: tsSec,
+        mid: device.mid,
+        action,
+        recommend_source_locked: 0,
+        song_pool_id: prefs.songPoolId,
+        callerid: 0,
+        m_type: 0,
+        platform: 'android',
+        area_code: 1,
+        mode: prefs.mode,
+        playlist_ver: 2,
+        vip_type: vipTypeNum,
+        vip_flags: 0,
+        remain_songcnt: remainSongCnt,
+        clientver: CONCEPT_FM_CLIENTVER,
+        key: host.utils.crypto.md5(CONCEPT_APPID + CONCEPT_SIGN_KEY + CONCEPT_FM_CLIENTVER + tsSec),
+        fakem: KG_FM_FAKEM
+      };
+      if (tokenStr) conceptBody.token = tokenStr;
+      if (curMark) conceptBody.cur_mark = curMark;
+      if (markList) conceptBody.mark_list = markList;
+      if (action === 'login' && syncPoint > 0) conceptBody.new_sync_point = syncPoint;
+      if (lastTrack && lastTrack.pluginExtra && lastTrack.pluginExtra.hash) {
+        conceptBody.hash = String(lastTrack.pluginExtra.hash).toLowerCase();
+        if (lastTrack.pluginExtra.albumAudioId) conceptBody.songid = String(lastTrack.pluginExtra.albumAudioId);
+        if (lastTrack.durationMs) conceptBody.playtime = Math.round(lastTrack.durationMs / 1000);
+        if (opts.isOverplay !== false) conceptBody.is_overplay = 1;
+      }
+      const conceptBodyStr = JSON.stringify(conceptBody);
+      const conceptQuery = {
+        dfid: device.dfid,
+        mid: device.mid,
+        uuid: '-',
+        appid: CONCEPT_APPID,
+        clientver: CONCEPT_FM_CLIENTVER,
+        clienttime: tsSec
+      };
+      conceptQuery.signature = kugouSignWithSalt(CONCEPT_SIGN_KEY, conceptQuery, conceptBodyStr);
+      const conceptResp = await host.net.request({
+        url: 'https://gateway.kugou.com/persnfm.service/v2/personal_recommend?' + buildQuery(conceptQuery),
+        method: 'POST',
+        timeoutMs: 12000,
+        headers: {
+          'User-Agent': 'Android16-1070-' + CONCEPT_FM_CLIENTVER + '-130-0-b',
+          'Content-Type': 'application/json; charset=utf-8',
+          mid: device.mid,
+          dfid: device.dfid,
+          ...(cred ? { Cookie: buildKgCookie(cred) } : {})
+        },
+        body: conceptBodyStr
+      });
+      tracks = extractTracksAndState(conceptResp);
+    } catch (_) {
+      tracks = [];
+    }
+
+    if (!tracks.length) {
+      const nowMs = Date.now();
+      const uInfo = buildKgFmUInfo(tokenStr);
+      const stdBody = {
+        appid: KG_APPID,
+        clienttime: nowMs,
+        mid: device.mid,
+        action,
+        recommend_source_locked: 0,
+        song_pool_id: prefs.songPoolId,
+        callerid: 0,
+        m_type: 1,
+        platform: 'android',
+        area_code: 1,
+        remain_songcnt: remainSongCnt,
+        clientver: KG_CLIENTVER,
+        is_overplay: lastTrack && opts.isOverplay !== false ? 1 : 0,
+        mode: prefs.mode,
+        playlist_ver: 2,
+        fakem: KG_FM_FAKEM,
+        key: host.utils.crypto.md5(KG_APPID + KG_SALT + KG_CLIENTVER + nowMs),
+        userid: uidNum,
+        kguid: uidNum,
+        token: tokenStr,
+        vip_type: vipTypeNum
+      };
+      if (uInfo) stdBody.u_info = uInfo;
+      if (curMark) stdBody.cur_mark = curMark;
+      if (markList) stdBody.mark_list = markList;
+      if (action === 'login' && syncPoint > 0) stdBody.new_sync_point = syncPoint;
+      if (lastTrack && lastTrack.pluginExtra && lastTrack.pluginExtra.hash) {
+        stdBody.hash = String(lastTrack.pluginExtra.hash).toLowerCase();
+        if (lastTrack.pluginExtra.albumAudioId) stdBody.songid = Number(lastTrack.pluginExtra.albumAudioId) || 0;
+        if (lastTrack.durationMs) stdBody.playtime = Math.round(lastTrack.durationMs / 1000);
+      }
+      const stdResp = await kgSignedPost(
+        'https://gateway.kugou.com/v2/personal_recommend',
+        device,
+        stdBody,
+        {},
+        { 'x-router': 'persnfm.service.kugou.com', Cookie: cred ? buildKgCookie(cred) : '' }
+      );
+      tracks = extractTracksAndState(stdResp);
+    }
+
+    if (!tracks.length && (action === 'change_song_pool' || action === 'garbage') && !opts._retriedLogin) {
+      return fetchKgPersonalFm(cred, Object.assign({}, opts, {
+        action: 'login',
+        lastTrack: null,
+        _retriedLogin: true
+      }));
+    }
+
+    recordKgFmTracks(tracks, action === 'login' || action === 'change_song_pool');
     return tracks;
+  }
+
+  async function fetchKgFmBatchByPrefs(cred, prefs, opts) {
+    const p = normalizeKgFmPrefs(prefs);
+    const options = opts || {};
+    if (p.sceneTagId > 0) {
+      const res = await fetchKgSceneRadioSongs(cred, p.sceneTagId, options.pageSize || 6);
+      return res.tracks || [];
+    }
+    return fetchKgPersonalFm(cred, Object.assign({ prefs: p }, options));
   }
 
   async function fetchKgRecentHistory(cred) {
@@ -994,12 +1297,13 @@
     const parts = rawName.split(' - ');
     const authorsArr = Array.isArray(item.authors) ? item.authors : (Array.isArray(item.singerinfo) ? item.singerinfo : []);
     const authorsJoined = authorsArr.map(a => a && (a.author_name || a.name)).filter(Boolean).join('、');
-    const singer = item.author_name || item.singername || audio.singername || authorsJoined || (parts.length > 1 ? parts[0] : '未知歌手');
+    const singer = item.author_name || item.singer_name || item.singername || audio.singername || authorsJoined || (parts.length > 1 ? parts[0] : '未知歌手');
     const title = item.songname || audio.songname || item.ori_audio_name || (parts.length > 1 ? parts.slice(1).join(' - ') : rawName) || '未知歌曲';
     const albumName = item.album_name || audio.album_name || albumInfo.album_name || albumInfo.name || '';
     const rawDur = Number(item.time_length || item.timelength || item.timelen || item.duration || audio.timelength || audio.duration || 0);
     const durSec = rawDur > 10000 ? Math.round(rawDur / 1000) : rawDur;
     const rawCover = item.sizable_cover ||
+      item.cover ||
       item.image ||
       audio.image ||
       item.album_sizable_cover ||
@@ -1677,6 +1981,13 @@
           payload: {}
         },
         {
+          id: 'mode_fm',
+          label: '私人 FM',
+          selected: mode === 'fm',
+          actionId: 'openPersonalFm',
+          payload: {}
+        },
+        {
           id: 'mode_square',
           label: '歌单广场',
           selected: mode === 'square',
@@ -1762,6 +2073,7 @@
       type: 'chips_bar',
       title: '专属功能入口',
       chips: [
+        { id: 'ent_fm', label: '私人 FM · ' + formatKgFmPreferenceLabel(loadKgFmPrefs()), selected: false, actionId: 'openPersonalFm', payload: {} },
         { id: 'ent_daily', label: '每日推荐' + (dailySongs.length ? ' (' + dailySongs.length + ')' : ''), selected: false, actionId: 'openDailyRecommend', payload: {} },
         { id: 'ent_new', label: '新歌速递' + (newSongs.length ? ' (' + newSongs.length + ')' : ''), selected: false, actionId: 'openNewSongs', payload: {} },
         { id: 'ent_rec_pl', label: '推荐歌单', selected: false, actionId: 'openRecommendPlaylists', payload: {} },
@@ -2035,7 +2347,7 @@
       });
     }
     quickChips.push(
-      { id: 'kg_mine_fm', label: '私人漫游 FM', selected: false, actionId: 'startPersonalFm', payload: {} },
+      { id: 'kg_mine_fm', label: '私人 FM（偏好）', selected: false, actionId: 'openPersonalFm', payload: {} },
       { id: 'kg_mine_daily', label: '每日推荐', selected: false, actionId: 'openDailyRecommend', payload: {} },
       { id: 'kg_mine_recent', label: '最近播放', selected: false, actionId: 'openRecentHistory', payload: {} },
       { id: 'kg_mine_rank', label: '听歌排行', selected: false, actionId: 'openListenRank', payload: { week: true } },
@@ -2097,6 +2409,199 @@
       headerActions: [
         { id: 'openAccountPanel', label: '账号管理', iconName: 'person' }
       ],
+      blocks
+    };
+  }
+
+  async function buildPersonalFmPage(opts) {
+    const options = opts || {};
+    const { cred } = await loadAccountWithRev();
+    const loggedIn = Boolean(cred && cred.userId && cred.token);
+    const prefs = normalizeKgFmPrefs(options.prefs || loadKgFmPrefs());
+    const scenes = await fetchKgSceneRadioConfig(cred, Boolean(options.forceScenes)).catch(() => []);
+
+    let tracks = Array.isArray(options.tracks) ? options.tracks : null;
+    if (!tracks) {
+      if (prefs.sceneTagId > 0 || loggedIn) {
+        tracks = await fetchKgFmBatchByPrefs(cred, prefs, {
+          action: options.action || 'login',
+          lastTrack: options.lastTrack || null,
+          pageSize: 6
+        }).catch(() => []);
+      } else {
+        tracks = [];
+      }
+    }
+    fmSession.tracks = tracks;
+
+    const activeLabel = formatKgFmPreferenceLabel(prefs);
+    const activeModeObj = KG_FM_MODES.find(m => m.id === prefs.mode) || KG_FM_MODES[0];
+    const activePoolObj = KG_FM_POOLS.find(p => p.id === prefs.songPoolId) || KG_FM_POOLS[0];
+    const coverPreview = (tracks[0] && tracks[0].coverUrl) || null;
+    const blocks = [buildModeChips('fm')];
+
+    blocks.push({
+      id: 'kg_fm_hero',
+      type: 'hero_banner',
+      title: '酷狗私人 FM · ' + activeLabel,
+      subtitle: prefs.sceneTagId > 0
+        ? '当前正在收听场景电台「' + (prefs.sceneName || ('场景 #' + prefs.sceneTagId)) + '」，支持无限自动续播'
+        : (activeModeObj.subtitle + ' · ' + activePoolObj.subtitle),
+      items: [
+        {
+          id: 'kg_fm_hero_card',
+          title: '开启 ' + activeLabel,
+          subtitle: tracks.length
+            ? ('已为你准备 ' + tracks.length + ' 首推荐曲目 · 点击立即播放并无限续播')
+            : (loggedIn ? '点击切换偏好或刷新获取推荐歌曲' : '登录酷狗账号开启个性化私人 FM，或直接选择下方场景电台收听'),
+          coverUrl: coverPreview,
+          actionId: tracks.length ? 'playPersonalFmTrack' : (loggedIn ? 'refreshPersonalFm' : 'openAccountPanel'),
+          payload: tracks.length ? { index: 0 } : {},
+          presentation: {
+            badges: [{ text: prefs.sceneTagId > 0 ? '场景电台' : '无限漫游' }]
+          }
+        }
+      ]
+    });
+
+    if (!loggedIn && prefs.sceneTagId === 0) {
+      blocks.push({
+        id: 'kg_fm_guest_tip',
+        type: 'grouped_cards',
+        title: '登录解锁个性化私人 FM',
+        items: [
+          {
+            id: 'kg_fm_guest_login',
+            title: '登录酷狗音乐账号',
+            subtitle: '登录后可按「发现/红心、小众、30s 高潮、电台」与「Alpha/Beta/Gamma AI 引擎」定制专属漫游，也可直接选择下方场景电台试听',
+            actionId: 'openAccountPanel',
+            payload: {},
+            presentation: { badges: [{ text: '去登录' }] }
+          }
+        ]
+      });
+    }
+
+    blocks.push({
+      id: 'kg_fm_mode_chips',
+      type: 'chips_bar',
+      title: '收听模式',
+      chips: KG_FM_MODES.map(m => ({
+        id: 'kg_fm_mode_' + m.id,
+        label: m.label,
+        selected: prefs.sceneTagId === 0 && prefs.mode === m.id,
+        actionId: 'selectKgFmMode',
+        payload: { mode: m.id }
+      }))
+    });
+
+    if (prefs.sceneTagId === 0) {
+      blocks.push({
+        id: 'kg_fm_pool_chips',
+        type: 'chips_bar',
+        title: 'AI 推荐偏好',
+        chips: KG_FM_POOLS.map(p => ({
+          id: 'kg_fm_pool_' + p.id,
+          label: p.label,
+          selected: prefs.songPoolId === p.id,
+          actionId: 'selectKgFmPool',
+          payload: { songPoolId: p.id }
+        }))
+      });
+    }
+
+    if (scenes.length) {
+      blocks.push({
+        id: 'kg_fm_scene_chips',
+        type: 'chips_bar',
+        title: '场景电台（实时配置）',
+        chips: [
+          {
+            id: 'kg_fm_scene_default',
+            label: '私人 FM',
+            selected: prefs.sceneTagId === 0,
+            actionId: 'selectKgFmScene',
+            payload: { tagId: 0, sceneName: '' }
+          }
+        ].concat(
+          scenes.map(sc => ({
+            id: 'kg_fm_scene_' + sc.tagId,
+            label: sc.name,
+            selected: prefs.sceneTagId === sc.tagId,
+            actionId: 'selectKgFmScene',
+            payload: { tagId: sc.tagId, sceneName: sc.name }
+          }))
+        )
+      });
+    }
+
+    if (tracks.length) {
+      const actionChips = [
+        { id: 'kg_fm_play_all', label: '▶ 播放全部并无限续播', selected: true, actionId: 'playPersonalFmTrack', payload: { index: 0 } },
+        { id: 'kg_fm_refresh_batch', label: '换一批推荐', selected: false, actionId: 'refreshPersonalFm', payload: {} }
+      ];
+      if (loggedIn && prefs.sceneTagId === 0) {
+        actionChips.push({
+          id: 'kg_fm_dislike_first',
+          label: '不喜欢首曲 · 调教口味',
+          selected: false,
+          actionId: 'dislikePersonalFmTrack',
+          payload: { index: 0 }
+        });
+      }
+      blocks.push({
+        id: 'kg_fm_controls',
+        type: 'chips_bar',
+        chips: actionChips
+      });
+      blocks.push({
+        id: 'kg_fm_track_list',
+        type: 'media_list',
+        title: '当前推荐曲目（' + tracks.length + ' 首 · 自动续播）',
+        items: tracks.map((t, i) => ({
+          id: t.id,
+          title: t.title,
+          subtitle: t.artist + (t.album ? ' · ' + t.album : ''),
+          coverUrl: t.coverUrl,
+          actionId: 'playPersonalFmTrack',
+          payload: { index: i },
+          presentation: {
+            rank: i + 1,
+            badges: [{ text: t.quality === 'flac24bit' ? 'Hi-Res' : String(t.quality || '320K').toUpperCase() }]
+          }
+        }))
+      });
+    } else if (loggedIn || prefs.sceneTagId > 0) {
+      blocks.push({
+        id: 'kg_fm_empty',
+        type: 'empty_state',
+        title: '暂未获取到推荐歌曲',
+        subtitle: '可尝试点击右上角「换一批」或切换其他收听模式 / AI 偏好'
+      });
+    }
+
+    const headerActions = [];
+    if (tracks.length) {
+      headerActions.push({
+        id: 'playPersonalFmTrack',
+        label: '开启 FM',
+        iconName: 'radio',
+        isPrimary: true,
+        payload: { index: 0 }
+      });
+    }
+    headerActions.push({
+      id: 'refreshPersonalFm',
+      label: '换一批',
+      iconName: 'refresh',
+      payload: {}
+    });
+
+    return {
+      id: 'kg_personal_fm_' + (prefs.sceneTagId > 0 ? ('scene_' + prefs.sceneTagId) : (prefs.mode + '_' + prefs.songPoolId)),
+      title: '酷狗 · 私人 FM',
+      subtitle: activeLabel,
+      headerActions,
       blocks
     };
   }
@@ -4042,6 +4547,9 @@
         const mine = await fetchMineData(false);
         return buildMinePage(mine);
       }
+      if (chip === 'fm') {
+        return buildPersonalFmPage({});
+      }
       if (chip === 'recommend') {
         return buildRecommendPage(false);
       }
@@ -4351,28 +4859,140 @@
         const mine = await fetchMineData(Boolean(payload.force));
         return { page: buildMinePage(mine) };
       }
-      if (actionId === 'startPersonalFm') {
+      if (actionId === 'openPersonalFm') {
+        return { page: await buildPersonalFmPage({ forceScenes: Boolean(payload.force) }) };
+      }
+      if (actionId === 'selectKgFmMode') {
+        const prev = loadKgFmPrefs();
+        const next = saveKgFmPrefs({
+          mode: String(payload.mode || 'normal'),
+          songPoolId: prev.songPoolId,
+          sceneTagId: 0,
+          sceneName: ''
+        });
+        fmSession.curMark = '';
+        fmSession.markList = '';
+        const modeObj = KG_FM_MODES.find(m => m.id === next.mode) || KG_FM_MODES[0];
+        return {
+          page: await buildPersonalFmPage({ prefs: next, action: 'login' }),
+          replacePage: true,
+          toast: '已切换收听模式：' + modeObj.label
+        };
+      }
+      if (actionId === 'selectKgFmPool') {
+        const prev = loadKgFmPrefs();
+        const next = saveKgFmPrefs({
+          mode: prev.mode,
+          songPoolId: Number(payload.songPoolId != null ? payload.songPoolId : 0),
+          sceneTagId: 0,
+          sceneName: ''
+        });
+        const poolObj = KG_FM_POOLS.find(p => p.id === next.songPoolId) || KG_FM_POOLS[0];
+        return {
+          page: await buildPersonalFmPage({ prefs: next, action: 'change_song_pool' }),
+          replacePage: true,
+          toast: '已切换 AI 推荐偏好：' + poolObj.label
+        };
+      }
+      if (actionId === 'selectKgFmScene') {
+        const prev = loadKgFmPrefs();
+        const tagId = Math.max(0, Math.floor(Number(payload.tagId || 0)));
+        const sceneName = tagId > 0 ? String(payload.sceneName || '') : '';
+        const next = saveKgFmPrefs({
+          mode: prev.mode,
+          songPoolId: prev.songPoolId,
+          sceneTagId: tagId,
+          sceneName
+        });
+        return {
+          page: await buildPersonalFmPage({ prefs: next, action: 'login' }),
+          replacePage: true,
+          toast: tagId > 0 ? ('已切换场景电台：' + (sceneName || ('场景 #' + tagId))) : '已切换回私人 FM'
+        };
+      }
+      if (actionId === 'refreshPersonalFm') {
+        const prefs = loadKgFmPrefs();
+        return {
+          page: await buildPersonalFmPage({
+            prefs,
+            action: fmSession.lastTrack ? 'play' : 'login',
+            lastTrack: fmSession.lastTrack
+          }),
+          replacePage: true,
+          toast: '已刷新酷狗私人 FM 推荐'
+        };
+      }
+      if (actionId === 'dislikePersonalFmTrack') {
         const { cred } = await loadAccountWithRev();
-        if (!cred) return { openAccountPanel: true, toast: '请先登录酷狗音乐账号后开启私人漫游' };
-        const tracks = await fetchKgPersonalFm(cred, null).catch(() => []);
-        if (!tracks.length) return { toast: '暂未获取到酷狗私人漫游歌曲' };
+        if (!cred) return { openAccountPanel: true, toast: '请先登录酷狗音乐账号' };
+        const prefs = loadKgFmPrefs();
+        const idx = Math.max(0, Number(payload.index || 0));
+        const target = (fmSession.tracks && fmSession.tracks[idx]) || fmSession.lastTrack || null;
+        return {
+          page: await buildPersonalFmPage({
+            prefs,
+            action: 'garbage',
+            lastTrack: target,
+            isOverplay: false
+          }),
+          replacePage: true,
+          toast: target ? ('已标记不喜欢「' + target.title + '」，为你重新匹配口味') : '已重新匹配口味'
+        };
+      }
+      if (actionId === 'playPersonalFmTrack' || actionId === 'startPersonalFm') {
+        const { cred } = await loadAccountWithRev();
+        const prefs = normalizeKgFmPrefs(
+          payload && (payload.mode != null || payload.songPoolId != null || payload.sceneTagId != null)
+            ? payload
+            : loadKgFmPrefs()
+        );
+        if (!cred && prefs.sceneTagId === 0) {
+          return { openAccountPanel: true, toast: '请先登录酷狗音乐账号后开启私人 FM' };
+        }
+        let tracks = (actionId === 'playPersonalFmTrack' && Array.isArray(fmSession.tracks) && fmSession.tracks.length)
+          ? fmSession.tracks.slice()
+          : [];
+        if (!tracks.length) {
+          tracks = await fetchKgFmBatchByPrefs(cred, prefs, { action: 'login', pageSize: 6 }).catch(() => []);
+          fmSession.tracks = tracks;
+        }
+        if (!tracks.length) return { toast: '暂未获取到酷狗私人 FM 歌曲' };
+        const startIdx = Math.max(0, Math.min(tracks.length - 1, Number(payload.index || 0)));
+        const label = '酷狗 · ' + formatKgFmPreferenceLabel(prefs);
         return {
           playTracks: tracks,
-          startIndex: 0,
-          toast: '酷狗私人漫游 FM 已开始播放',
+          startIndex: startIdx,
+          toast: label + ' 已开始播放',
           queueContinuation: {
             sessionId: 'kg_fm_' + Date.now(),
-            label: '酷狗 · 私人漫游 FM',
+            label,
             nextBatchActionId: 'nextPersonalFmBatch',
-            payload: {}
+            payload: {
+              mode: prefs.mode,
+              songPoolId: prefs.songPoolId,
+              sceneTagId: prefs.sceneTagId,
+              sceneName: prefs.sceneName
+            }
           }
         };
       }
       if (actionId === 'nextPersonalFmBatch') {
         const { cred } = await loadAccountWithRev();
-        if (!cred) return { playTracks: [] };
-        const tracks = await fetchKgPersonalFm(cred, fmLastTrack).catch(() => []);
-        return { playTracks: tracks };
+        const prefs = normalizeKgFmPrefs(
+          payload && (payload.mode != null || payload.songPoolId != null || payload.sceneTagId != null)
+            ? payload
+            : loadKgFmPrefs()
+        );
+        if (!cred && prefs.sceneTagId === 0) return { playTracks: [] };
+        const prevRecent = new Set(fmSession.recentIds.slice(-30));
+        const tracks = await fetchKgFmBatchByPrefs(cred, prefs, {
+          action: 'play',
+          lastTrack: fmSession.lastTrack,
+          remainSongCnt: 0,
+          pageSize: 5
+        }).catch(() => []);
+        const fresh = tracks.filter(t => t && t.id && !prevRecent.has(t.id));
+        return { playTracks: fresh.length ? fresh : tracks };
       }
       if (actionId === 'openRecentHistory') {
         const { cred } = await loadAccountWithRev();
@@ -4612,6 +5232,7 @@
     }
   };
 })();
+
 ;/* V3-UI (3.x 改版 UI 线): 官方风格首页头图/金刚区 + 库页快捷入口 + 专辑三列网格.
    Append-only patch: wraps the exported plugin object, never edits author business code.
    V10 (action error feedback) / V16 (page cache) intentionally NOT restored. */
