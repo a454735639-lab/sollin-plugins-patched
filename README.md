@@ -463,3 +463,8 @@ https://raw.githubusercontent.com/<你的用户名>/<仓库名>/main/repo.json
 - **JOOX 精选歌单**：移除始终为空的精选歌单板块（首页 `jo.playlists`、库页主题选择/歌单货架/空态），清理 `manifest.ui.homeSections` 中 `jo.playlists`。
 - **B站音乐登录按钮**：库页头部「登录」动作改为仅在未保存 Cookie 时显示，已登录后隐藏。
 - **版本与打包**：上述 11 个内容变更包（wy/tx/kg/sd/kw/mg/am/sp/yt/jo/bili）统一升 `3.0.1`，重打 11 个 slp 并刷新 sha256；`repo.json` / 包内 manifest / `src/` 三相一致，`node --check` 全部通过，`verify_v3_ui.cjs` 9 包 PASS，本地 CI 等价校验 PASS（25 slp / 25 条目，BAD 0）。
+
+### 5.40 移除快捷入口 UI（2026-12-16）
+- 按反馈不再展示「快捷入口」：V3 UI 线移除首页 `*.quick` 快捷 chips 条，移除库页根 `*_v4_home_quick` 快捷入口卡片网格，并同步从各包 `manifest.ui.homeSections` 白名单中清掉 `*.quick`（仅保留官方风格首页头图 `*.brand` 与专辑三列网格）。
+- 改动包共 9 个：wy、tx、kg、sd、kw、mg、am、sp、yt；版本统一由 3.0.1 升至 `3.0.2` 并重打 `.slp`、刷新 sha256。
+- 校验通过：`node --check` 全部通过，`verify_v3_ui.cjs` 9 包 PASS（首页仅 brand、库页无快捷入口、首页 10s 兜底正常），本地 CI 等价校验 PASS（25 包 / 25 条目，BAD 0）。

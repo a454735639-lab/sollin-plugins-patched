@@ -1985,13 +1985,12 @@
     }
   };
 })();
-;/* V3-UI (3.x 改版 UI 线): 官方风格首页头图/金刚区 + 库页快捷入口 + 专辑三列网格.
+;/* V3-UI (3.x 改版 UI 线): 官方风格首页头图 + 专辑三列网格（不含快捷入口）.
    Append-only patch: wraps the exported plugin object, never edits author business code.
    V10 (action error feedback) / V16 (page cache) intentionally NOT restored. */
 (function () {
   var p = globalThis.sollinPlugin;
   if (!p) return;
-  var PREFIX = "mg";
   var BRAND = {
   "id": "mg.brand",
   "type": "hero_banner",
@@ -2015,107 +2014,19 @@
     }
   ]
 };
-  var QUICK = {
-  "id": "mg.quick",
-  "type": "chips_bar",
-  "chips": [
-    {
-      "id": "mg_q_square",
-      "label": "歌单广场",
-      "selected": false,
-      "actionId": "openSquare",
-      "payload": {
-        "tagId": "",
-        "page": 1
-      }
-    },
-    {
-      "id": "mg_q_tags",
-      "label": "分类",
-      "selected": false,
-      "actionId": "openTags",
-      "payload": {}
-    },
-    {
-      "id": "mg_q_hot",
-      "label": "尖叫热歌榜",
-      "selected": false,
-      "actionId": "selectBoard",
-      "payload": {
-        "columnId": "27186466"
-      }
-    },
-    {
-      "id": "mg_q_new",
-      "label": "尖叫新歌榜",
-      "selected": false,
-      "actionId": "selectBoard",
-      "payload": {
-        "columnId": "27553319"
-      }
-    }
-  ]
-};
-  var V3_ACTIONS = [
-  "openSquare",
-  "openTags",
-  "selectBoard"
-];
-  var V3_LABELS = [
-  "歌单广场",
-  "全部分类",
-  "排行榜"
-];
-  var ROOT_RE = new RegExp("^mg_square_");
 
-  /* L1: official-style home header + quick navigation */
+  /* L1: official-style home header (quick-entry chips intentionally removed) */
   if (typeof p.getHomeSections === 'function' && !p.__v3HomeUi) {
     var rawHome = p.getHomeSections.bind(p);
     p.getHomeSections = async function () {
       var sections = await rawHome.apply(p, arguments);
       if (!Array.isArray(sections)) return sections;
       if (!sections.some(function (b) { return b && b.id === BRAND.id; })) {
-        sections.unshift(BRAND, QUICK);
+        sections.unshift(BRAND);
       }
       return sections;
     };
     p.__v3HomeUi = true;
-  }
-
-  /* L2 (V3 corrected): quick-entry card grid at the root of the library page.
-     decorate root pages from both getLibraryPage and invokeAction so the grid
-     survives page-local refresh / filter actions (e.g. openRecommend / openSquare). */
-  function decorateRootPage(page) {
-    if (!page || !Array.isArray(page.blocks)) return page;
-    if (!ROOT_RE.test(String(page.id || ''))) return page;
-    if (page.blocks.some(function (b) { return b && b.id === PREFIX + '_v4_home_quick'; })) return page;
-    page.blocks.forEach(function (b) {
-      if (b && typeof b === 'object' && b.type === 'grouped_cards') b.columns = 2;
-    });
-    var items = V3_ACTIONS.map(function (a, i) {
-      return { id: PREFIX + '_v4_quick_' + i, title: V3_LABELS[i], subtitle: '快速进入', actionId: a, payload: {} };
-    });
-    page.blocks.unshift({
-      id: PREFIX + '_v4_home_quick', type: 'grouped_cards',
-      title: '快捷入口', columns: 2, items: items
-    });
-    return page;
-  }
-  if (typeof p.getLibraryPage === 'function' && !p.__v3LibraryUi) {
-    var rawLib = p.getLibraryPage.bind(p);
-    p.getLibraryPage = async function (args) {
-      return decorateRootPage(await rawLib(args));
-    };
-    p.__v3LibraryUi = true;
-  }
-  if (typeof p.invokeAction === 'function' && !p.__v3LibraryActionUi) {
-    var rawInvokeForLib = p.invokeAction.bind(p);
-    p.invokeAction = async function (args) {
-      var result = await rawInvokeForLib(args);
-      if (result && result.page) result.page = decorateRootPage(result.page);
-      return result;
-    };
-    p.__v3LibraryActionUi = true;
   }
 
   /* L3 (V7): album collections use a consistent three-column grid */

@@ -1,7 +1,7 @@
 {
   "id": "sollin.plugin.platform_yt",
   "name": "YouTube Music (YT)",
-  "version": "3.0.1",
+  "version": "3.0.2",
   "apiVersion": 1,
   "description": "YouTube Music 曲库与播放扩展：支持网页与 Cookie 登录、个人资料库、首页与榜单、聚合搜索与联想、时间轴歌词、自适应音频流、红心同步与播放/观看时长上报（含失效检测）。",
   "author": "Community",
@@ -36,7 +36,6 @@
     },
     "homeSections": [
       "yt.brand",
-      "yt.quick",
       "yt.home",
       "yt.charts"
     ]
