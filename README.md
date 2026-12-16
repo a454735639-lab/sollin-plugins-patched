@@ -310,3 +310,27 @@ https://raw.githubusercontent.com/<你的用户名>/<仓库名>/main/repo.json
 - 回填 1.2.6 独有能力：多P「查看分P/选集」连续播放队列 + 显式分P cid 豁免（选中 P 不回落第一集，`delegateOnly` 下分P仍内置解析）。
 - manifest 补 `scrobbler` 能力；静态校验通过（`node --check` + JSON 解析 + 包结构）。
 - 注意：apiVersion 2，需宿主支持 api2；升级/首次使用详情页与视频面板会按提示重新授权新增权限。
+
+
+### 8. 整体替换为 official-home-v19（2026-12-16）
+
+按用户要求用上传包 `sollin-plugins-official-home-v19.zip` **整体替换**仓库全部内容（旧版已备份 `sollin-plugins-patched-backup-20261216-083320.tar.gz`）。
+
+**通用包装层（22 个包全部追加，不改原 action / 数据流）**
+- V3/V6「官方风格首页层」：包装 `getLibraryPage`，补页面副标题并在首位插入一张说明卡（`grouped_cards`）。
+- V10「动作错误兜底」：包装 `invokeAction`，未捕获异常转成一句安全 toast（「操作暂时失败，请检查网络连接或稍后重试。」），不再让整页崩掉。
+
+**业务改动（按包）**
+
+| 插件 | 业务改动 |
+|---|---|
+| platform_wy / tx / kw / kg / mg | 同一时刻完全相同的只读 GET 请求合并（`_inflight`，不缓存响应）；wy/kg 封面尺寸 400→500 |
+| platform_ximalaya | V12：同一专辑窗口/页码并发加载共享同一 Promise（只合并进行中的请求，不缓存失败） |
+| platform_jo | 歌曲字段映射扩展（id / artist_list / play_duration 等多来源兜底） |
+| platform_applepodcast | 搜索失败页加「重新搜索」原地重试（不重复压导航栈） |
+| lx-source-loader | 显式 audio mime 归一化（含 HLS / octet-stream） |
+| provider-webdav / navidrome / bili / am / fanshu / global-radio | 小幅业务补丁（+15~56 行） |
+
+**repo.json 重建**：8 个条目的版本标签按包内 manifest 同步——wy/tx 1.6.2→1.6.9、kw 1.4.1→1.4.4、kg 1.6.0→1.6.4、mg 1.4.1→1.4.4、sd 1.0.1→1.0.3、bili 1.2.6→1.2.8、ximalaya 2.1.1→2.4.4；`sha256` 全部按实际文件重算。线上逐文件核对 20/20 一致。
+
+**随包上传但未登记**：`platform-fanshu.slp`（0.3.1）、`bili33333-merged.slp`（3.4.81）——与上传包内的 repo.json 保持一致，未加条目。
