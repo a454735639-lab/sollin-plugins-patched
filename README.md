@@ -468,3 +468,10 @@ https://raw.githubusercontent.com/<你的用户名>/<仓库名>/main/repo.json
 - 按反馈不再展示「快捷入口」：V3 UI 线移除首页 `*.quick` 快捷 chips 条，移除库页根 `*_v4_home_quick` 快捷入口卡片网格，并同步从各包 `manifest.ui.homeSections` 白名单中清掉 `*.quick`（仅保留官方风格首页头图 `*.brand` 与专辑三列网格）。
 - 改动包共 9 个：wy、tx、kg、sd、kw、mg、am、sp、yt；版本统一由 3.0.1 升至 `3.0.2` 并重打 `.slp`、刷新 sha256。
 - 校验通过：`node --check` 全部通过，`verify_v3_ui.cjs` 9 包 PASS（首页仅 brand、库页无快捷入口、首页 10s 兜底正常），本地 CI 等价校验 PASS（25 包 / 25 条目，BAD 0）。
+
+### 5.41 专辑/歌单封面三列网格 + 超 50 首长列表换页（2026-12-16）
+- **统一三列中卡片**：新增 `V3-UI-POLISH` 层，所有封面网格 `dial_grid` 统一 `columns: 3`；专辑/歌单/歌单合集类的 `horizontal_shelf`、`grouped_cards` 统一转换为三列 `dial_grid`；首页区块与库页、动作返回页均生效。
+- **超过 50 条自动换页**：所有页面中 `items` 超过 50 条的列表块统一按 50 条/页切分展示，并在列表下方附加「上一页 / 第 x-y 页（共 N 首）/ 下一页」分页条（内置动作 `v3uiPage`，仅切片展示，不改变条目原始 payload 索引，单页可继续正常播放）。
+- **作者原有分页同步为 50/页**：wy `TRACK_PAGE_SIZE` 300→50；tx `TRACK_PAGE_SIZE` 500→50；kg `KG_API_LIMIT` 100→50、`KG_VIEW_PAGES` 5→1；kw `PLAYLIST_PAGE_SIZE` 500→50；mg `MG_PL_VIEW_PAGES` 6→1。
+- **覆盖包**：wy、tx、kg、sd、kw、mg、am、sp、yt、jo（jo 仅加 UI-POLISH，不注入首页头图）；统一升至 `3.0.3` 并重打 `.slp`、刷新 sha256。
+- 校验通过：`node --check` 全部通过；`verify_v3_ui.cjs` 10 包 PASS（无快捷入口、首页仅 brand、`dial_grid` 三列、长列表分页）；分页切片单元测试通过（120 首 → 50/50/20，索引保持 0..119）；本地 CI 等价校验 PASS（25 包 / 25 条目，BAD 0）。

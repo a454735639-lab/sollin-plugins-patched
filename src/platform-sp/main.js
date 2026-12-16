@@ -1348,7 +1348,7 @@
     }
   };
 })();
-;/* V3-UI (3.x 改版 UI 线): 官方风格首页头图 + 专辑三列网格（不含快捷入口）.
+;/* V3-UI (3.x 改版 UI 线): 官方风格首页头图（不含快捷入口）.
    Append-only patch: wraps the exported plugin object, never edits author business code.
    V10 (action error feedback) / V16 (page cache) intentionally NOT restored. */
 (function () {
@@ -1388,39 +1388,153 @@
     };
     p.__v3HomeUi = true;
   }
+})();
 
-  /* L3 (V7): album collections use a consistent three-column grid */
-  if (!p.__v3AlbumGrid) {
-    function normalize(page) {
-      if (!page || !Array.isArray(page.blocks)) return page;
-      page.blocks.forEach(function (b) {
-        if (!b || typeof b !== 'object') return;
-        var title = String(b.title || ''), id = String(b.id || '');
-        var items = Array.isArray(b.items) ? b.items : [];
-        var albumLike = /专辑|album/i.test(title + ' ' + id) || items.some(function (it) {
-          return it && (/openAlbum/i.test(String(it.actionId || '')) || /^al_/.test(String(it.id || '')));
-        });
-        if (albumLike) {
-          if (b.type === 'horizontal_shelf') b.type = 'dial_grid';
-          if (b.type === 'dial_grid') b.columns = 3;
-        }
-      });
-      return page;
-    }
-    if (typeof p.getLibraryPage === 'function') {
-      var get = p.getLibraryPage.bind(p);
-      p.getLibraryPage = async function (args) { return normalize(await get(args)); };
-    }
-    if (typeof p.invokeAction === 'function') {
-      var invoke = p.invokeAction.bind(p);
-      p.invokeAction = async function (args) {
-        var result = await invoke(args);
-        if (result && result.page) result.page = normalize(result.page);
-        return result;
-      };
-    }
-    p.__v3AlbumGrid = true;
+;/* V3-UI-POLISH: 专辑/歌单封面统一三列中卡片 + 超过 50 条的列表自动换页.
+   换页由内置动作 v3uiPage 完成（仅改写返回的展示页，不改作者业务代码与原始索引）。 */
+(function () {
+  var p = globalThis.sollinPlugin;
+  if (!p || p.__v3UiPolish) return;
+  var PAGE_SIZE = 50;
+  var PAGE_ACTION = 'v3uiPage';
+  var MAX_ENTRIES = 24;
+  var pageCache = new Map();
+  var pageSeq = 0;
+
+  function isCoverItem(it) {
+    if (!it || typeof it !== 'object') return false;
+    var a = String(it.actionId || '');
+    if (/^open(?:Sub)?(?:Album|Playlist)s?$/i.test(a)) return true;
+    var pl = it.payload && typeof it.payload === 'object' ? it.payload : null;
+    if (pl && pl.index == null && /(?:album|playlist)/i.test(a) && (pl.albumId || pl.playlistId)) return true;
+    return false;
   }
+  function isCoverBlock(b) {
+    var t = String(b.type || '');
+    if (t !== 'dial_grid' && t !== 'horizontal_shelf' && t !== 'grouped_cards') return false;
+    var items = Array.isArray(b.items) ? b.items : [];
+    if (items.length) {
+      var hits = 0;
+      for (var i = 0; i < items.length; i++) if (isCoverItem(items[i])) hits++;
+      if (hits >= Math.max(1, Math.ceil(items.length * 0.6))) return true;
+    }
+    if (t === 'dial_grid' && items.some(function (x) { return x && (x.coverUrl || x.cover); })) return true;
+    var label = String(b.id || '') + ' ' + String(b.title || '');
+    return /(?:专辑|歌单)/.test(label) || /(?:album|playlist)/i.test(label);
+  }
+  function normalizeBlock(b) {
+    if (!b || typeof b !== 'object') return b;
+    var t = String(b.type || '');
+    if (t === 'dial_grid') {
+      b.columns = 3;
+    } else if ((t === 'horizontal_shelf' || t === 'grouped_cards') && isCoverBlock(b)) {
+      b.type = 'dial_grid';
+      b.columns = 3;
+    }
+    return b;
+  }
+  function cloneBlock(b) {
+    var c = {};
+    for (var k in b) if (Object.prototype.hasOwnProperty.call(b, k)) c[k] = b[k];
+    return c;
+  }
+  function unitOf(b) {
+    var t = String(b.type || '');
+    if (t === 'media_list' || t === 'ranked_list') return ' 首';
+    if (t === 'dial_grid') return ' 个';
+    return ' 项';
+  }
+  function buildPager(key, cur, totalPages, total, unit, token) {
+    var chips = [];
+    if (cur > 1) chips.push({ id: key + '_prev', label: '← 上一页', selected: false, actionId: PAGE_ACTION, payload: { token: token, key: key, page: cur - 1 } });
+    chips.push({ id: key + '_cur', label: '第 ' + cur + ' / ' + totalPages + ' 页（共 ' + total + unit + '）', selected: true, actionId: PAGE_ACTION, payload: { token: token, key: key, page: cur } });
+    if (cur < totalPages) chips.push({ id: key + '_next', label: '下一页 →', selected: false, actionId: PAGE_ACTION, payload: { token: token, key: key, page: cur + 1 } });
+    return { id: key + '_v3pager', type: 'chips_bar', chips: chips };
+  }
+  function renderPage(entry, token, target) {
+    if (target && target.key) entry.pages[target.key] = Math.max(1, Number(target.page) || 1);
+    var base = entry.base || {};
+    var page = {};
+    for (var k in base) if (Object.prototype.hasOwnProperty.call(base, k)) page[k] = base[k];
+    var blocks = Array.isArray(base.blocks) ? base.blocks : [];
+    var out = [];
+    for (var i = 0; i < blocks.length; i++) {
+      var b = blocks[i];
+      if (!b || typeof b !== 'object') { out.push(b); continue; }
+      var nb = normalizeBlock(cloneBlock(b));
+      if (Array.isArray(nb.items) && nb.items.length > PAGE_SIZE) {
+        var key = String(b.id || ('block' + i));
+        var total = nb.items.length;
+        var totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+        var cur = Math.min(Math.max(1, Number(entry.pages[key]) || 1), totalPages);
+        entry.pages[key] = cur;
+        var start = (cur - 1) * PAGE_SIZE;
+        nb.items = nb.items.slice(start, start + PAGE_SIZE);
+        out.push(nb);
+        out.push(buildPager(key, cur, totalPages, total, unitOf(b), token));
+      } else {
+        out.push(nb);
+      }
+    }
+    page.blocks = out;
+    if (target) {
+      page.id = String(page.id || 'page') + '_v3p' + (Number(target.page) || 1);
+    }
+    return page;
+  }
+  function decoratePage(page) {
+    if (!page || !Array.isArray(page.blocks)) return page;
+    var token = 'v3p' + (++pageSeq) + '_' + Date.now();
+    var entry = { base: page, pages: {} };
+    pageCache.set(token, entry);
+    while (pageCache.size > MAX_ENTRIES) {
+      var first = pageCache.keys().next().value;
+      if (first === undefined) break;
+      pageCache.delete(first);
+    }
+    return renderPage(entry, token, null);
+  }
+  function decorateHome(sections) {
+    if (!Array.isArray(sections)) return sections;
+    var out = [];
+    for (var i = 0; i < sections.length; i++) {
+      var b = sections[i];
+      out.push(b && typeof b === 'object' ? normalizeBlock(cloneBlock(b)) : b);
+    }
+    return out;
+  }
+
+  if (typeof p.getHomeSections === 'function' && !p.__v3PolishHome) {
+    var rawHome = p.getHomeSections.bind(p);
+    p.getHomeSections = async function () {
+      return decorateHome(await rawHome.apply(p, arguments));
+    };
+    p.__v3PolishHome = true;
+  }
+  if (typeof p.getLibraryPage === 'function' && !p.__v3PolishLib) {
+    var rawLib = p.getLibraryPage.bind(p);
+    p.getLibraryPage = async function (args) {
+      return decoratePage(await rawLib(args));
+    };
+    p.__v3PolishLib = true;
+  }
+  if (typeof p.invokeAction === 'function' && !p.__v3PolishAct) {
+    var rawAct = p.invokeAction.bind(p);
+    p.invokeAction = async function (args) {
+      if (args && args.actionId === PAGE_ACTION) {
+        var pl = args.payload || {};
+        var token = String(pl.token || '');
+        var entry = pageCache.get(token);
+        if (!entry) return { toast: '列表已刷新，请重新打开页面' };
+        return { page: renderPage(entry, token, { key: String(pl.key || ''), page: Number(pl.page) || 1 }) };
+      }
+      var result = await rawAct(args);
+      if (result && result.page) result.page = decoratePage(result.page);
+      return result;
+    };
+    p.__v3PolishAct = true;
+  }
+  p.__v3UiPolish = true;
 })();
 
 ;/* P1 net deadline: race host.net.request against a JS timer.
