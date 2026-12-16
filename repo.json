@@ -1,7 +1,7 @@
 {
   "name": "Extension Registry",
   "description": "Extension package index.",
-  "updatedAt": "2026-12-16T08:23:45.000Z",
+  "updatedAt": "2026-12-16T08:29:34.000Z",
   "plugins": [
     {
       "id": "sollin.plugin.lx_loader",
@@ -39,11 +39,11 @@
     {
       "id": "sollin.plugin.platform_kw",
       "name": "酷我音乐 (KW)",
-      "version": "3.0.0",
+      "version": "3.0.1",
       "category": "音乐平台 SDK",
       "description": "酷我曲库扩展，提供歌单广场、榜单、搜索与歌词（社区修复版：API 全链路 HTTPS）",
       "author": "Community",
-      "sha256": "104ea2e0f7651199ad2e0efd58891a6b3395aab8fc2893340043ef1e64a23f1f",
+      "sha256": "030b7c8b6b0bffeb8248bc1ba02bef606caa05eab4556b0bc24e45edfb3acec0",
       "minApiVersion": 1,
       "slpUrl": "platform-kw.slp"
     },
@@ -61,11 +61,11 @@
     {
       "id": "sollin.plugin.platform_mg",
       "name": "咪咕音乐 (MG)",
-      "version": "3.0.0",
+      "version": "3.0.1",
       "category": "音乐平台 SDK",
       "description": "咪咕曲库扩展，提供歌单广场、榜单、搜索与歌词（社区修复版：API 全链路 HTTPS）",
       "author": "Community",
-      "sha256": "6bc715cca017c4a8b75481eef9b365f9f83089d5950cb3b1a19e555eeb982bed",
+      "sha256": "ec3d953c109c2c970f9ac278b64005c2652176d4b0d9ed39e9a8e558bcc6c7d5",
       "minApiVersion": 1,
       "slpUrl": "platform-mg.slp"
     },
@@ -94,11 +94,11 @@
     {
       "id": "sollin.plugin.platform_am",
       "name": "Apple Music (AM)",
-      "version": "3.0.0",
+      "version": "3.0.1",
       "category": "音乐平台 SDK",
       "description": "Apple 曲库扩展，支持多地区切换、榜单、歌单、搜索与歌词（社区修复版：移除默认第三方音源）",
       "author": "Community",
-      "sha256": "42dcb5280eb422a070487c5cc693ed80d9184fa9d37b3f8ca385c3ec73684702",
+      "sha256": "46dd137301ac93307385d386c78342626b1c4c57fc57ec492e433f10c87fc41b",
       "minApiVersion": 1,
       "slpUrl": "platform-am.slp"
     },

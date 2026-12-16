@@ -1,6 +1,676 @@
 (function() {
   const WBD_AES_KEY = new Uint8Array([112, 87, 39, 61, 199, 250, 41, 191, 57, 68, 45, 114, 221, 94, 140, 228]);
   const WBD_APP_ID = 'y67sprxhhpws';
+  const ACCOUNT_SECRET_KEY = 'kw_account_cred';
+  const MOBILE_UA = 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1';
+  const APP_UA = 'Mozilla/5.0 (iPhone; CPU iPhone OS 16_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 KWMusic/11.2.3.0 DeviceModel/iPhone13,2 NetType/WIFI kuwopage';
+  const DESKTOP_UA = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36';
+  const FALLBACK_HM_KEY = 'Hm_Iuvt_cdb524f42f23cer9b268564v7y735ewrq2324';
+  const FALLBACK_HM_VAL = 'T3WtFh7AT3ZMkFrrhEGe8iRhA85SdM8b';
+  const FALLBACK_HM_SECRET = '7763dcd6574f5f6a8a16fadc20fcc35f608ab6b20f93ce6f48b84ecae2cb5dee02995b3b';
+
+  const LOGIN_METHODS = [
+    { id: 'qr', label: '酷我 App 扫码登录', kind: 'qr', subtitle: '打开酷我音乐 App 扫码确认' },
+    { id: 'phone_sms', label: '手机号验证码登录', kind: 'web', subtitle: '手机号 + 图形验证码 + 短信验证码' },
+    { id: 'web', label: '酷我网页登录', kind: 'web', subtitle: '打开酷我音乐网页版登录并提取凭证' },
+    { id: 'cookie', label: '手动导入 Cookie', kind: 'cookie', subtitle: '粘贴包含 userid 与 sid 的 Cookie 或 JSON' }
+  ];
+
+  const KW_SMS_INJECT_SCRIPT = '(function(){' +
+    'if(window.__kwLoginPanelReady)return;window.__kwLoginPanelReady=true;' +
+    'var CSS="*{box-sizing:border-box}#kwlp{position:fixed;inset:0;z-index:2147483600;background:#f2f2f7;display:flex;align-items:center;justify-content:center;padding:20px;font-family:-apple-system,PingFang SC,Helvetica,Arial,sans-serif}' +
+    '#kwlp .card{width:min(100%,400px);background:#fff;border-radius:20px;padding:24px 20px 18px;box-shadow:0 16px 40px rgba(0,0,0,.1)}' +
+    '#kwlp h1{margin:0 0 6px;font-size:21px;color:#111}#kwlp .sub{margin:0 0 18px;font-size:13px;color:#8e8e93}' +
+    '#kwlp .fld{margin-bottom:12px}#kwlp .label{font-size:12px;color:#8e8e93;margin:0 0 6px 4px}' +
+    '#kwlp input{width:100%;height:46px;border:1px solid #e5e5ea;border-radius:12px;padding:0 12px;font-size:16px;color:#111;background:#fafafa;outline:none}' +
+    '#kwlp .row{display:flex;gap:8px;align-items:center}#kwlp .grow{flex:1;min-width:0}' +
+    '#kwlp .captcha{width:108px;height:46px;flex:none;border:1px solid #e5e5ea;border-radius:10px;background:#fff;object-fit:contain;cursor:pointer}' +
+    '#kwlp .send{flex:none;height:46px;min-width:98px;padding:0 12px;border-radius:12px;border:none;background:#fff6cc;color:#8a6100;font-size:14px;font-weight:600}' +
+    '#kwlp .go{width:100%;height:48px;border:none;border-radius:14px;background:#ffd400;color:#2f2400;font-size:16px;font-weight:700;margin-top:6px}' +
+    '#kwlp .tip{min-height:20px;margin-top:10px;font-size:13px;color:#e0453a;text-align:center}#kwlp .tip.ok{color:#1a9c53}";' +
+    'function ready(){if(!document.body)return false;if(document.getElementById("kwlp"))return true;' +
+    'var st=document.createElement("style");st.textContent=CSS;document.head.appendChild(st);' +
+    'var w=document.createElement("div");w.id="kwlp";w.innerHTML="<div class=card><h1>酷我手机号登录</h1><p class=sub>登录成功后点击右上角「完成登录」即可保存</p>"' +
+    '+"<div class=fld><input id=kwlp-phone type=tel maxlength=11 placeholder=请输入11位手机号></div>"' +
+    '+"<div class=fld><div class=label>图形验证码（点击图片可刷新）</div><div class=row><input id=kwlp-code class=grow maxlength=8 placeholder=右侧图形码><img id=kwlp-img class=captcha></div></div>"' +
+    '+"<div class=fld><div class=label>短信验证码</div><div class=row><input id=kwlp-sms class=grow type=tel maxlength=8 placeholder=短信验证码><button id=kwlp-send class=send type=button>获取验证码</button></div></div>"' +
+    '+"<button id=kwlp-go class=go type=button>登录</button><div id=kwlp-tip class=tip></div></div>";' +
+    'document.body.appendChild(w);var $=function(i){return document.getElementById(i)};var tip=$("kwlp-tip"),img=$("kwlp-img"),tk="",tm="",left=0;' +
+    'function say(t,ok){tip.textContent=t||"";tip.className=ok?"tip ok":"tip"}' +
+    'function post(u,b){return fetch(u,{method:"POST",credentials:"include",headers:{"Content-Type":"application/json"},body:JSON.stringify(b)}).then(function(r){return r.json()})}' +
+    'function loadC(){tk="";fetch("/api/common/captcha/getcode",{credentials:"include"}).then(function(r){return r.json()}).then(function(j){var d=(j&&j.data)||{};if(!d.img)throw new Error("获取失败");img.src=String(d.img).indexOf("data:")===0?d.img:"data:image/png;base64,"+d.img;tk=d.token||""}).catch(function(){say("图形验证码加载失败，点击图片重试")})}' +
+    'img.onclick=function(){say("");loadC()};' +
+    'function tick(){var b=$("kwlp-send");if(left<=0){b.disabled=false;b.textContent="获取验证码";return}b.disabled=true;b.textContent=left+"s";left--;setTimeout(tick,1000)}' +
+    '$("kwlp-send").onclick=function(){var p=($("kwlp-phone").value||"").trim(),c=($("kwlp-code").value||"").trim();if(!/^1\\d{10}$/.test(p))return say("请输入11位手机号");if(!c||!tk)return say("请先填写图形验证码");say("正在发送…",true);post("/api/sms/mobileLoginCode",{mobile:p,verifyCode:c,verifyCodeToken:tk,userIp:""}).then(function(j){if(j&&j.code===200){tm=String((j.data&&j.data.tm)||"");say("验证码已发送",true);left=60;tick()}else{say((j&&j.msg)||"发送失败，请重试");loadC()}}).catch(function(){say("网络异常")})};' +
+    '$("kwlp-go").onclick=function(){var p=($("kwlp-phone").value||"").trim(),s=($("kwlp-sms").value||"").replace(/\\s+/g,"");if(!/^1\\d{10}$/.test(p))return say("请输入11位手机号");if(!s)return say("请输入短信验证码");say("正在登录…",true);var pl={mobile:p,smsCode:s};if(tm)pl.tm=tm;post("https://wapi.kuwo.cn/api/www/login/loginByMobile",pl).catch(function(){return null}).then(function(j){if(j&&(j.code===200||j.code==="200")){say("登录成功！请点击右上角「完成登录」",true);return}return post("https://www.kuwo.cn/api/www/login/loginByMobile",pl).then(function(k){if(k&&(k.code===200||k.code==="200"))say("登录成功！请点击右上角「完成登录」",true);else say((k&&k.msg)||(j&&j.msg)||"登录失败，请重新获取验证码")})})};' +
+    'loadC();return true}var n=0,t=setInterval(function(){if(ready()||++n>40)clearInterval(t)},250);})();';
+
+  let cachedHmToken = null;
+  let cachedMineState = null;
+  const cachedKwCollections = {};
+  const qrSessions = {};
+
+  function maskId(id) {
+    const s = String(id || '').trim();
+    if (!s) return '';
+    if (s.length <= 4) return s;
+    return s.slice(0, 2) + '****' + s.slice(-2);
+  }
+
+  function formatBytes(bytes) {
+    const n = Number(bytes) || 0;
+    if (n <= 0) return '0 B';
+    if (n >= 1024 * 1024 * 1024) return (n / (1024 * 1024 * 1024)).toFixed(2) + ' GB';
+    if (n >= 1024 * 1024) return (n / (1024 * 1024)).toFixed(1) + ' MB';
+    return Math.round(n / 1024) + ' KB';
+  }
+
+  function formatDateYmd(ms) {
+    const n = Number(ms) || 0;
+    if (n <= 0) return '';
+    const d = new Date(n < 1e12 ? n * 1000 : n);
+    return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+  }
+
+  function randomHex(len) {
+    try {
+      const bytes = host.utils.crypto.randomBytes(Math.ceil(len / 2));
+      return host.utils.buffer.bufToString(bytes, 'hex').slice(0, len);
+    } catch (_) {
+      let out = '';
+      for (let i = 0; i < len; i++) out += Math.floor(Math.random() * 16).toString(16);
+      return out;
+    }
+  }
+
+  function randomUuid() {
+    const h = randomHex(32);
+    return h.slice(0, 8) + '-' + h.slice(8, 12) + '-4' + h.slice(13, 16) + '-a' + h.slice(17, 20) + '-' + h.slice(20, 32);
+  }
+
+  function parseCookieMap(raw) {
+    const out = {};
+    const str = String(raw || '').trim();
+    if (!str) return out;
+    if (str.startsWith('{') && str.endsWith('}')) {
+      try {
+        const obj = JSON.parse(str);
+        if (obj && typeof obj === 'object') {
+          for (const k of Object.keys(obj)) {
+            if (obj[k] != null && obj[k] !== '') out[k] = String(obj[k]);
+          }
+          return out;
+        }
+      } catch (_) {}
+    }
+    for (const part of str.split(/[;\n]+/)) {
+      const idx = part.indexOf('=');
+      if (idx <= 0) continue;
+      const k = part.slice(0, idx).trim();
+      const v = part.slice(idx + 1).trim();
+      if (k && v) out[k] = v;
+    }
+    return out;
+  }
+
+  async function loadAccountCred() {
+    if (!host.storage || !host.storage.secretGet) return null;
+    try {
+      const raw = await host.storage.secretGet(ACCOUNT_SECRET_KEY);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      if (!parsed || !parsed.userid || !parsed.sid) return null;
+      return parsed;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  async function saveAccountCred(cred) {
+    if (!host.storage || !host.storage.secretSet) return;
+    await host.storage.secretSet(ACCOUNT_SECRET_KEY, JSON.stringify(cred));
+    cachedMineState = null;
+  }
+
+  async function clearAccountCred() {
+    if (host.storage && host.storage.secretDelete) {
+      await host.storage.secretDelete(ACCOUNT_SECRET_KEY);
+    }
+    cachedMineState = null;
+  }
+
+  function buildKuwoSecret(token, key) {
+    try {
+      let digits = '';
+      const keyBytes = host.utils.buffer.from(String(key), 'utf8');
+      for (let i = 0; i < keyBytes.length; i++) digits += String(keyBytes[i]);
+      const span = Math.floor(digits.length / 5);
+      let oStr = '';
+      for (let i = 1; i <= 5; i++) {
+        const idx = i * span;
+        if (idx < digits.length) oStr += digits[idx];
+      }
+      const o = BigInt(parseInt(oStr, 10) || 2);
+      const l = BigInt(Math.ceil(String(key).length / 2));
+      const c = BigInt(2147483647);
+      const d = Math.floor(Math.random() * 100000000);
+      let n = digits + String(d);
+      while (n.length > 10) {
+        if (n.length - 10 > 19) {
+          const a = BigInt(n[10]);
+          const b = Math.round(Number(n.slice(19, 28)) / 10);
+          n = String(a + BigInt(b));
+        } else {
+          n = String(BigInt(n.slice(0, 10)) + BigInt(n.slice(10)));
+        }
+      }
+      let value = (o * BigInt(n) + l) % c;
+      const tokBytes = host.utils.buffer.from(String(token), 'utf8');
+      let hex = '';
+      for (let i = 0; i < tokBytes.length; i++) {
+        const offset = Math.floor((Number(value) / 2147483647) * 255);
+        hex += (tokBytes[i] ^ offset).toString(16).padStart(2, '0');
+        value = (o * value + l) % c;
+      }
+      return hex + d.toString(16).padStart(8, '0');
+    } catch (_) {
+      return FALLBACK_HM_SECRET;
+    }
+  }
+
+  async function ensureHmToken() {
+    if (cachedHmToken && Date.now() - cachedHmToken.ts < 30 * 60 * 1000) {
+      return cachedHmToken;
+    }
+    try {
+      const resp = await host.net.request({
+        url: 'https://www.kuwo.cn/',
+        method: 'GET',
+        headers: { 'User-Agent': DESKTOP_UA }
+      });
+      const cookies = Array.isArray(resp.setCookies) ? resp.setCookies : [];
+      for (const line of cookies) {
+        const m = String(line || '').match(/(Hm_Iuvt_[^=;\s]+)=([^;\s]+)/);
+        if (m && m[1] && m[2]) {
+          cachedHmToken = {
+            key: m[1],
+            val: m[2],
+            secret: buildKuwoSecret(m[2], m[1]),
+            ts: Date.now()
+          };
+          return cachedHmToken;
+        }
+      }
+    } catch (_) {}
+    cachedHmToken = { key: FALLBACK_HM_KEY, val: FALLBACK_HM_VAL, secret: FALLBACK_HM_SECRET, ts: Date.now() };
+    return cachedHmToken;
+  }
+
+  async function kuwoWebApi(path, queryObj, cred) {
+    const hm = await ensureHmToken();
+    const parts = [];
+    const params = Object.assign({}, queryObj || {}, { httpsStatus: '1', reqId: randomUuid() });
+    for (const k of Object.keys(params)) {
+      if (params[k] !== undefined && params[k] !== null) {
+        parts.push(encodeURIComponent(k) + '=' + encodeURIComponent(String(params[k])));
+      }
+    }
+    const cookieParts = [hm.key + '=' + hm.val];
+    if (cred && cred.userid) cookieParts.push('userid=' + cred.userid);
+    if (cred && cred.sid) {
+      cookieParts.push('sid=' + cred.sid);
+      cookieParts.push('websid=' + (cred.websid || cred.sid));
+    }
+    if (cred && cred.kwToken) cookieParts.push('kw_token=' + cred.kwToken);
+    const resp = await host.net.request({
+      url: 'https://www.kuwo.cn' + path + (parts.length ? '?' + parts.join('&') : ''),
+      method: 'GET',
+      headers: {
+        'User-Agent': DESKTOP_UA,
+        Referer: 'https://www.kuwo.cn/',
+        Cookie: cookieParts.join('; '),
+        Secret: hm.secret
+      }
+    });
+    return parseLooseKuwoJson(resp);
+  }
+
+  async function fetchKuwoUserProfile(cred) {
+    if (!cred || !cred.userid) return {};
+    try {
+      const resp = await host.net.request({
+        url: 'https://integralapi.kuwo.cn/api/v1/online/sign/v1/music/userBase?loginUid=' + encodeURIComponent(cred.userid),
+        method: 'GET',
+        headers: { Origin: 'https://h5app.kuwo.cn', Referer: 'https://h5app.kuwo.cn/', 'User-Agent': APP_UA }
+      });
+      const data = resp && resp.body && resp.body.data;
+      if (data && (data.nickname || data.img || data.userPic || data.pic)) {
+        return {
+          nickname: decodeHtml(data.nickname || cred.nickname || ''),
+          avatarUrl: normalizeCover(data.img || data.userPic || data.pic || cred.avatarUrl)
+        };
+      }
+    } catch (_) {}
+    try {
+      const resp = await host.net.request({
+        url: 'https://nplserver.kuwo.cn/pl.svc?op=userinfo&uid=' + encodeURIComponent(cred.userid) + '&sid=' + encodeURIComponent(cred.sid) + '&encode=utf8&plat=ar&prod=kwplayer_ar&newver=3',
+        method: 'GET'
+      });
+      const body = parseLooseKuwoJson(resp);
+      if (body && (body.uname || body.nickname || body.pic)) {
+        return {
+          nickname: decodeHtml(body.uname || body.nickname || cred.nickname || ''),
+          avatarUrl: normalizeCover(body.pic || body.headPic || cred.avatarUrl)
+        };
+      }
+    } catch (_) {}
+    return { nickname: cred.nickname || '', avatarUrl: cred.avatarUrl || null };
+  }
+
+  async function fetchKuwoVipInfo(cred) {
+    if (!cred || !cred.userid || !cred.sid) return { vipLabel: '非会员', vipExpire: '' };
+    try {
+      const resp = await host.net.request({
+        url: 'https://vip1.kuwo.cn/vip/v2/user/vip?op=ui&uid=' + encodeURIComponent(cred.userid) + '&sid=' + encodeURIComponent(cred.sid) + '&signver=new',
+        method: 'GET',
+        headers: { Origin: 'https://h5app.kuwo.cn', Referer: 'https://h5app.kuwo.cn/', 'User-Agent': APP_UA }
+      });
+      const body = resp && resp.body;
+      const d = body && body.data;
+      if (d && typeof d === 'object') {
+        const now = Date.now();
+        const checks = [
+          { key: 'svipExpire', label: '超级VIP' },
+          { key: 'vipLuxuryExpire', label: '豪华VIP' },
+          { key: 'vipExpire', label: 'VIP会员' },
+          { key: 'vipmExpire', label: '音乐包' },
+          { key: 'vipWatch1Expire', label: '音乐包' },
+          { key: 'experienceExpire', label: 'VIP会员' }
+        ];
+        for (const item of checks) {
+          const raw = Number(d[item.key] || 0);
+          const ms = raw > 0 ? (raw < 1e12 ? raw * 1000 : raw) : 0;
+          if (ms > now) {
+            return { vipLabel: item.label, vipExpire: formatDateYmd(ms) };
+          }
+        }
+      }
+    } catch (_) {}
+    return { vipLabel: '非会员', vipExpire: '' };
+  }
+
+  async function fetchKuwoUserPlaylists(cred) {
+    if (!cred || !cred.userid || !cred.sid) return { ok: false, liked: null, created: [], collected: [] };
+    const resp = await host.net.request({
+      url: 'https://nplserver.kuwo.cn/pl.svc?op=getlistbyuid&bigid=1&uid=' + encodeURIComponent(cred.userid) + '&encode=utf8&pn=0&rn=1000&loginUid=' + encodeURIComponent(cred.userid) + '&loginSid=' + encodeURIComponent(cred.sid) + '&plat=ar&prod=kwplayer_ar&newver=3',
+      method: 'GET',
+      headers: { 'User-Agent': APP_UA }
+    });
+    const body = parseLooseKuwoJson(resp);
+    const plist = Array.isArray(body && body.plist) ? body.plist : null;
+    if (!plist) return { ok: false, liked: null, created: [], collected: [] };
+    let liked = null;
+    const created = [];
+    const collected = [];
+    for (const item of plist) {
+      if (!item || !item.id) continue;
+      const mapped = {
+        id: String(item.id),
+        name: decodeHtml(item.title || item.name || '未命名歌单'),
+        coverUrl: normalizeCover(item.pic || item.img),
+        total: Number(item.musicnum || item.total || 0),
+        playCount: formatPlayCount(item.playnum),
+        type: String(item.type || '').toUpperCase(),
+        isPrivate: true
+      };
+      if (mapped.type === 'MYFAVORITE') {
+        liked = mapped;
+      } else if (mapped.type === 'COLLECT' || mapped.type === 'SUBSCRIBE') {
+        collected.push(mapped);
+      } else {
+        created.push(mapped);
+      }
+    }
+    return { ok: true, liked, created, collected };
+  }
+
+  async function fetchKuwoPrivatePlaylistPage(pid, page, cred, fallbackMeta) {
+    const pg = Math.max(1, Number(page) || 1);
+    const idStr = String(pid || '').trim();
+    const info = {
+      id: idStr,
+      name: (fallbackMeta && fallbackMeta.name) || '我的歌单',
+      coverUrl: normalizeCover(fallbackMeta && fallbackMeta.coverUrl),
+      author: (cred && cred.nickname) || '',
+      playCount: '',
+      desc: '',
+      total: 0
+    };
+    if (cred && cred.userid && cred.sid) {
+      try {
+        const webBody = await kuwoWebApi('/api/www/playlist/playListInfo', { pid: idStr, pn: pg, rn: 50, uid: cred.userid }, cred);
+        const wd = webBody && webBody.data;
+        const wlist = Array.isArray(wd && wd.musicList) ? wd.musicList : [];
+        if (wlist.length) {
+          const tracks = wlist.map(item => mapSong({
+            MUSICRID: 'MUSIC_' + String(item.rid || item.id || ''),
+            SONGNAME: item.name,
+            ARTIST: item.artist,
+            ALBUM: item.album,
+            ALBUMID: item.albumid,
+            DURATION: item.duration,
+            pic: item.pic || item.albumpic
+          }));
+          const total = Math.max(Number(wd.total || 0), (pg - 1) * 50 + tracks.length);
+          info.name = decodeHtml(wd.name || info.name);
+          info.coverUrl = normalizeCover(wd.img || wd.img300) || info.coverUrl;
+          info.total = total;
+          return { info, tracks, total, page: pg, startOffset: (pg - 1) * 50, totalPages: Math.max(1, Math.ceil(total / 50)) };
+        }
+      } catch (_) {}
+      try {
+        const cookieVal = 'loginUid=' + cred.userid + ',loginSid=' + cred.sid + ',appUid=0';
+        const resp = await host.net.request({
+          url: 'https://nplserver.kuwo.cn/pl.svc?op=pl3_getlist&pid=' + encodeURIComponent(idStr) + '&sig=0&uid=' + encodeURIComponent(cred.userid) + '&sid=' + encodeURIComponent(cred.sid) + '&encode=utf-8&plat=ar&devid=0&user=0&prod=kwplayer_ar_12.2.2.0&corp=kuwo&locationid=1&approval=false&pn=' + (pg - 1) + '&allpay=0&notrace=1&vipMode=0',
+          method: 'GET',
+          headers: { Cookie: cookieVal, Cookies: cookieVal, Accept: 'application/json', 'User-Agent': APP_UA }
+        });
+        const body = parseLooseKuwoJson(resp);
+        const list = (body && body.info && Array.isArray(body.info.musiclist)) ? body.info.musiclist : [];
+        if (list.length || body.result === 'ok') {
+          const tracks = list.map(item => mapSong({
+            MUSICRID: 'MUSIC_' + String(item.id || item.rid || '').replace(/^MUSIC_/, ''),
+            SONGNAME: item.NAME || item.name,
+            ARTIST: item.ARTIST || item.artist,
+            ALBUM: item.ALBUM || item.album,
+            ALBUMID: item.ALBUMID || item.albumid,
+            DURATION: item.DURATION || item.duration,
+            N_MINFO: item.N_MINFO || item.n_minfo,
+            pic: item.pic || item.albumpic
+          }));
+          const totalPages = Math.max(1, Number(body.pagenum || 1));
+          const total = Math.max(Number((body.info && body.info.total) || 0), tracks.length);
+          info.total = total;
+          return { info, tracks, total, page: pg, startOffset: (pg - 1) * 50, totalPages };
+        }
+      } catch (_) {}
+    }
+    return null;
+  }
+
+  async function fetchKuwoCloudDisk(cred, page) {
+    if (!cred || !cred.userid || !cred.sid) return { tracks: [], usedBytes: 0, totalBytes: 0 };
+    const tail = '&devid=' + randomHex(16) + '&client=android&src=kwplayer_ar_11.1.2.0_debug_channel.apk&3333';
+    const headers = { 'User-Agent': APP_UA, Accept: 'application/json' };
+    const pi = Math.max(0, (Number(page) || 1) - 1);
+    const [listResp, spaceResp] = await Promise.all([
+      host.net.request({
+        url: 'https://pan.kuwo.cn/pan?type=get&sign=&uid=' + encodeURIComponent(cred.userid) + '&sid=' + encodeURIComponent(cred.sid) + tail + '&newflag=1&pi=' + pi + '&pn=100',
+        method: 'GET',
+        headers
+      }).catch(() => null),
+      host.net.request({
+        url: 'https://pan.kuwo.cn/pan?type=space&sign=&uid=' + encodeURIComponent(cred.userid) + '&sid=' + encodeURIComponent(cred.sid) + tail,
+        method: 'GET',
+        headers
+      }).catch(() => null)
+    ]);
+    const listBody = parseLooseKuwoJson(listResp);
+    const spaceBody = parseLooseKuwoJson(spaceResp);
+    const rawList = Array.isArray(listBody.list) ? listBody.list : [];
+    const tracks = rawList.map(item => ({
+      id: 'kw:cloud_' + String(item.sign || item.id || ''),
+      sourceId: 'kw',
+      title: decodeHtml(item.songname || item.name || '云盘歌曲'),
+      artist: decodeHtml(item.artist || '未知歌手'),
+      album: decodeHtml(item.album || '酷我云盘'),
+      durationMs: Number(item.duration || 0) * 1000,
+      coverUrl: normalizeCover(item.albumpic || item.pic),
+      quality: String(item.format || '').toLowerCase() === 'flac' ? 'flac' : (Number(item.bitrate) >= 320 ? '320k' : '128k'),
+      pluginExtra: {
+        songmid: String(item.rid || item.mid || ''),
+        cloudSign: String(item.sign || ''),
+        isCloud: true
+      }
+    }));
+    return {
+      tracks,
+      usedBytes: Number(spaceBody.use || 0),
+      totalBytes: Number(spaceBody.total || 0)
+    };
+  }
+
+  async function buildKuwoDailyRecommendations() {
+    const [b93, b17, b16] = await Promise.all([
+      fetchBoardPreview('93', 15).catch(() => []),
+      fetchBoardPreview('17', 15).catch(() => []),
+      fetchBoardPreview('16', 15).catch(() => [])
+    ]);
+    const merged = [];
+    const seen = new Set();
+    for (const list of [b93, b17, b16]) {
+      for (const t of list) {
+        if (!t || !t.id || seen.has(t.id)) continue;
+        seen.add(t.id);
+        merged.push(t);
+      }
+    }
+    const daySeed = Math.floor(Date.now() / 86400000);
+    merged.sort((a, b) => {
+      const ha = parseInt(host.utils.crypto.md5(daySeed + ':' + a.id).slice(0, 8), 16);
+      const hb = parseInt(host.utils.crypto.md5(daySeed + ':' + b.id).slice(0, 8), 16);
+      return ha - hb;
+    });
+    return merged.slice(0, 30);
+  }
+
+  function buildAccountSummary(cred) {
+    if (!cred || !cred.userid || !cred.sid) {
+      return {
+        pluginName: '酷我音乐 (KW)',
+        loggedIn: false,
+        status: 'loggedOut',
+        description: '支持酷我 App 扫码、手机号验证码、网页或 Cookie 登录，解锁我喜欢、个人歌单与酷我云盘',
+        supportsRenewal: false,
+        canRenew: false,
+        loginMethods: LOGIN_METHODS
+      };
+    }
+    const details = { '用户 ID': maskId(cred.userid) };
+    if (cred.vipLabel) details['会员状态'] = cred.vipLabel;
+    if (cred.vipExpire) details['VIP 到期'] = cred.vipExpire;
+    if (cred.loginMethod) details['登录方式'] = cred.loginMethod;
+    return {
+      pluginName: '酷我音乐 (KW)',
+      loggedIn: true,
+      status: cred.status || 'healthy',
+      accountIdMasked: maskId(cred.userid),
+      nickname: cred.nickname || ('酷我用户 ' + maskId(cred.userid)),
+      avatarUrl: cred.avatarUrl || null,
+      description: cred.vipLabel ? ('当前会员：' + cred.vipLabel + (cred.vipExpire ? '（至 ' + cred.vipExpire + '）' : '')) : '已连接酷我音乐账号',
+      details,
+      supportsRenewal: false,
+      canRenew: false,
+      lastVerifiedAt: cred.lastVerifiedAt || null,
+      loginMethods: LOGIN_METHODS
+    };
+  }
+
+  async function hydrateAndSaveKuwoAccount(rawCred, loginMethodLabel) {
+    const base = {
+      userid: String(rawCred.userid || '').trim(),
+      sid: String(rawCred.sid || '').trim(),
+      websid: String(rawCred.websid || rawCred.sid || '').trim(),
+      kwToken: String(rawCred.kwToken || '').trim(),
+      nickname: decodeHtml(rawCred.nickname || ''),
+      avatarUrl: normalizeCover(rawCred.avatarUrl),
+      loginMethod: loginMethodLabel || '酷我登录',
+      status: 'healthy',
+      lastVerifiedAt: Math.floor(Date.now() / 1000)
+    };
+    const [profile, vip] = await Promise.all([
+      fetchKuwoUserProfile(base).catch(() => ({})),
+      fetchKuwoVipInfo(base).catch(() => ({ vipLabel: '', vipExpire: '' }))
+    ]);
+    if (profile.nickname) base.nickname = profile.nickname;
+    if (profile.avatarUrl) base.avatarUrl = profile.avatarUrl;
+    if (vip.vipLabel) base.vipLabel = vip.vipLabel;
+    if (vip.vipExpire) base.vipExpire = vip.vipExpire;
+    await saveAccountCred(base);
+    return base;
+  }
+
+  async function startLoginFlow(method) {
+    const m = String(method || 'qr').trim().toLowerCase();
+    if (m === 'cookie') {
+      return {
+        formAuth: {
+          sessionId: 'kw_cookie_' + Date.now(),
+          title: '导入酷我音乐 Cookie',
+          subtitle: '粘贴包含 userid 与 sid（或 websid）的 Cookie 字符串或 JSON',
+          helperText: '示例：userid=123456; sid=abcdef... 或 {"userid":"123456","sid":"abcdef..."}',
+          allowPasteFieldKey: 'cookie',
+          submitActionId: 'completeCookieLogin',
+          submitLabel: '验证并保存',
+          fields: [
+            { key: 'cookie', label: 'Cookie / JSON 凭证', placeholder: 'userid=...; sid=...', multiline: true }
+          ]
+        }
+      };
+    }
+    if (m === 'phone_sms') {
+      return {
+        webAuth: {
+          sessionId: 'kw_sms_' + Date.now(),
+          title: '酷我手机号验证码登录',
+          url: 'https://www.kuwo.cn/',
+          userAgent: MOBILE_UA,
+          desktopMode: false,
+          captureDomains: ['https://www.kuwo.cn/', 'https://wapi.kuwo.cn/', 'https://kuwo.cn/'],
+          requiredCookies: ['userid', 'sid', 'websid'],
+          injectScript: KW_SMS_INJECT_SCRIPT,
+          helperText: '请完成手机号、图形验证码与短信验证码登录，成功后点击右上角「完成登录」',
+          completeActionId: 'completeWebLogin'
+        }
+      };
+    }
+    if (m === 'web') {
+      return {
+        webAuth: {
+          sessionId: 'kw_web_' + Date.now(),
+          title: '酷我音乐网页登录',
+          url: 'https://www.kuwo.cn/',
+          userAgent: DESKTOP_UA,
+          desktopMode: true,
+          captureDomains: ['https://www.kuwo.cn/', 'https://wapi.kuwo.cn/', 'https://kuwo.cn/'],
+          requiredCookies: ['userid', 'sid', 'websid'],
+          helperText: '请在酷我官网完成登录后点击右上角「完成登录」',
+          completeActionId: 'completeWebLogin'
+        }
+      };
+    }
+    // Default: Kuwo App QR code login
+    const tokResp = await host.net.request({
+      url: 'https://i.kuwo.cn/qrlogin/token?devId=0&devName=PC&src=mbox&from=pc&devType=PC&devResolution=1024*768',
+      method: 'GET',
+      headers: { Referer: 'https://h5app.kuwo.cn/', 'User-Agent': MOBILE_UA }
+    });
+    const tokBody = parseLooseKuwoJson(tokResp);
+    const token = String((tokBody && tokBody.token) || '').trim();
+    if (!token) {
+      return { toast: '获取酷我二维码失败，请稍后重试或改用手机号/网页登录' };
+    }
+    const imgResp = await host.net.request({
+      url: 'https://i.kuwo.cn/qrlogin/qrcode/unionPC/' + encodeURIComponent(token),
+      method: 'GET',
+      headers: { Referer: 'https://h5app.kuwo.cn/', 'User-Agent': MOBILE_UA }
+    });
+    const qrBase64 = String(imgResp.bodyBase64 || '').trim();
+    if (!qrBase64) {
+      return { toast: '酷我二维码图片获取失败，请稍后重试' };
+    }
+    const sessionId = 'kw_qr_' + Date.now() + '_' + randomHex(6);
+    qrSessions[sessionId] = { token, createdAt: Date.now() };
+    return {
+      qrAuth: {
+        title: '酷我音乐 App 扫码登录',
+        subtitle: '打开手机端酷我音乐 App 扫描二维码并确认登录',
+        sessionId,
+        qrImageBase64: qrBase64,
+        qrData: '',
+        pollActionId: 'account.pollLogin'
+      }
+    };
+  }
+
+  const accountApi = {
+    async getSummary() {
+      const cred = await loadAccountCred();
+      return buildAccountSummary(cred);
+    },
+    async startLogin(args) {
+      return startLoginFlow(args && args.method);
+    },
+    async pollLogin(args) {
+      const sessionId = String((args && args.sessionId) || '');
+      const sess = qrSessions[sessionId];
+      if (!sess || !sess.token) return { status: 'expired', message: '二维码会话已失效，请刷新' };
+      try {
+        const resp = await host.net.request({
+          url: 'https://i.kuwo.cn/qrlogin/check/' + encodeURIComponent(sess.token),
+          method: 'GET',
+          headers: { Referer: 'https://h5app.kuwo.cn/', 'User-Agent': MOBILE_UA }
+        });
+        const body = parseLooseKuwoJson(resp);
+        const ret = Number(body.ret);
+        const payload = (body.data && typeof body.data === 'object') ? body.data : body;
+        const uid = String(payload.uid || payload.userid || '').trim();
+        const sid = String(payload.sid || '').trim();
+        if (ret === 0 && uid && sid) {
+          delete qrSessions[sessionId];
+          const saved = await hydrateAndSaveKuwoAccount({
+            userid: uid,
+            sid,
+            nickname: payload.uname || payload.nickname || payload.name || '',
+            avatarUrl: payload.pic || payload.avatar || payload.headPic || ''
+          }, '酷我 App 扫码');
+          return { status: 'authenticated', accountChanged: true, message: '欢迎回来，' + (saved.nickname || maskId(uid)) };
+        }
+        if (ret === 1002 || (ret === 0 && !uid)) return { status: 'scanned', message: '已扫码，请在酷我 App 上点击确认' };
+        if (ret === 1003 || ret === 1004 || ret === -1) {
+          delete qrSessions[sessionId];
+          return { status: 'expired', message: '二维码已过期，请刷新重试' };
+        }
+        return { status: 'waiting', message: '请使用酷我音乐 App 扫码登录' };
+      } catch (e) {
+        return { status: 'error', message: '状态检测失败：' + String(e) };
+      }
+    },
+    async checkHealth() {
+      const cred = await loadAccountCred();
+      if (!cred) {
+        return { outcome: 'needsLogin', message: '尚未登录酷我音乐账号', summary: buildAccountSummary(null) };
+      }
+      try {
+        const res = await fetchKuwoUserPlaylists(cred);
+        if (res.ok) {
+          const updated = await hydrateAndSaveKuwoAccount(cred, cred.loginMethod);
+          return { outcome: 'success', message: '酷我登录态有效（' + (updated.vipLabel || '正常') + '）', summary: buildAccountSummary(updated) };
+        }
+        cred.status = 'expired';
+        await saveAccountCred(cred);
+        return { outcome: 'needsLogin', message: '酷我登录态已失效，请重新登录', summary: buildAccountSummary(cred) };
+      } catch (e) {
+        cred.status = 'degraded';
+        await saveAccountCred(cred);
+        return { outcome: 'failed', message: '网络异常，暂无法校验：' + String(e), summary: buildAccountSummary(cred) };
+      }
+    },
+    async logout() {
+      await clearAccountCred();
+      return { outcome: 'success', message: '已退出酷我音乐账号', summary: buildAccountSummary(null) };
+    }
+  };
 
   const SORT_LIST = [
     { id: 'hot', name: '最热' },
@@ -48,28 +718,6 @@
   const BOARD_VIEW_SIZE = BOARD_API_LIMIT * BOARD_VIEW_PAGES;
   const PLAYLIST_PAGE_SIZE = 500;
 
-  // 统一网络层：所有 host.net.request 都走这里，缺省 15s 超时兜底，
-  // 慢网/接口挂起时快速失败走既有 catch 分支，不再无限挂起。
-  function netReq(opts) {
-    const o = opts || {};
-    if (o.timeoutMs == null) o.timeoutMs = 15000;
-    const method = String(o.method || 'GET').toUpperCase();
-    if (method !== 'GET') return host.net.request(o);
-    // 合并同一时刻完全相同的只读请求；不缓存响应，结束后立即释放。
-    const key = JSON.stringify([o.url || '', o.headers || {}, o.timeoutMs]);
-    if (netReq._inflight[key]) return netReq._inflight[key];
-    let request;
-    try { request = Promise.resolve(host.net.request(o)); }
-    catch (error) { return Promise.reject(error); }
-    netReq._inflight[key] = request;
-    request.then(
-      function () { if (netReq._inflight[key] === request) delete netReq._inflight[key]; },
-      function () { if (netReq._inflight[key] === request) delete netReq._inflight[key]; }
-    );
-    return request;
-  }
-  netReq._inflight = Object.create(null);
-
   let cachedTags = null;
   const cachedBoards = {};
   const cachedPlaylists = {};
@@ -98,8 +746,9 @@
     if (url.startsWith('//')) url = 'https:' + url;
     else if (!/^https?:\/\//i.test(url)) return null;
     url = url.replace(/^http:\/\//i, 'https://');
-    url = url.replace(/\/star\/albumcover\/120\//i, '/star/albumcover/500/');
-    url = url.replace(/\/star\/starheads\/120\//i, '/star/starheads/500/');
+    url = url.replace(/\/star\/albumcover\/\d{2,4}\//i, '/star/albumcover/500/');
+    url = url.replace(/\/star\/starheads\/\d{2,4}\//i, '/star/starheads/500/');
+    url = url.replace(/([?&](?:pictype|size)=)\d+/gi, '$1500');
     return url;
   }
 
@@ -195,7 +844,7 @@
       pn,
       rn
     });
-    const resp = await netReq({
+    const resp = await host.net.request({
       url: 'https://wbd.kuwo.cn/api/bd/bang/bang_info?' + param,
       method: 'GET'
     });
@@ -268,8 +917,8 @@
     } catch (_) {}
 
     // Fallback: legacy kbangserver
-    const resp = await netReq({
-      url: 'https://kbangserver.kuwo.cn/ksong.s?from=pc&fmt=json&pn=' + (pg - 1) + '&rn=200&type=bang&data=content&id=' + encodeURIComponent(idStr) + '&show_copyright_off=0&pcmp4=1&isbang=1',
+    const resp = await host.net.request({
+      url: 'http://kbangserver.kuwo.cn/ksong.s?from=pc&fmt=json&pn=' + (pg - 1) + '&rn=200&type=bang&data=content&id=' + encodeURIComponent(idStr) + '&show_copyright_off=0&pcmp4=1&isbang=1',
       method: 'GET'
     });
     const list = (resp.body && resp.body.musiclist) || [];
@@ -292,12 +941,12 @@
     let groups = [];
     try {
       const [hotResp, allResp] = await Promise.all([
-        netReq({
-          url: 'https://wapi.kuwo.cn/api/pc/classify/playlist/getRcmTagList?loginUid=0&loginSid=0&appUid=76039576',
+        host.net.request({
+          url: 'http://wapi.kuwo.cn/api/pc/classify/playlist/getRcmTagList?loginUid=0&loginSid=0&appUid=76039576',
           method: 'GET'
         }).catch(() => null),
-        netReq({
-          url: 'https://wapi.kuwo.cn/api/pc/classify/playlist/getTagList?cmd=rcm_keyword_playlist&user=0&prod=kwplayer_pc_9.0.5.0&vipver=9.0.5.0&source=kwplayer_pc_9.0.5.0&loginUid=0&loginSid=0&appUid=76039576',
+        host.net.request({
+          url: 'http://wapi.kuwo.cn/api/pc/classify/playlist/getTagList?cmd=rcm_keyword_playlist&user=0&prod=kwplayer_pc_9.0.5.0&vipver=9.0.5.0&source=kwplayer_pc_9.0.5.0&loginUid=0&loginSid=0&appUid=76039576',
           method: 'GET'
         }).catch(() => null)
       ]);
@@ -341,14 +990,14 @@
 
     let url;
     if (!id) {
-      url = 'https://wapi.kuwo.cn/api/pc/classify/playlist/getRcmPlayList?loginUid=0&loginSid=0&appUid=76039576&pn=' + pg + '&rn=' + limit + '&order=' + encodeURIComponent(sId);
+      url = 'http://wapi.kuwo.cn/api/pc/classify/playlist/getRcmPlayList?loginUid=0&loginSid=0&appUid=76039576&pn=' + pg + '&rn=' + limit + '&order=' + encodeURIComponent(sId);
     } else if (type === '10000') {
-      url = 'https://wapi.kuwo.cn/api/pc/classify/playlist/getTagPlayList?loginUid=0&loginSid=0&appUid=76039576&pn=' + pg + '&id=' + encodeURIComponent(id) + '&rn=' + limit;
+      url = 'http://wapi.kuwo.cn/api/pc/classify/playlist/getTagPlayList?loginUid=0&loginSid=0&appUid=76039576&pn=' + pg + '&id=' + encodeURIComponent(id) + '&rn=' + limit;
     } else {
-      url = 'https://mobileinterfaces.kuwo.cn/er.s?type=get_pc_qz_data&f=web&id=' + encodeURIComponent(id) + '&prod=pc';
+      url = 'http://mobileinterfaces.kuwo.cn/er.s?type=get_pc_qz_data&f=web&id=' + encodeURIComponent(id) + '&prod=pc';
     }
 
-    const resp = await netReq({ url, method: 'GET' });
+    const resp = await host.net.request({ url, method: 'GET' });
     const body = resp.body;
     let list = [];
     let hasMore = false;
@@ -417,8 +1066,8 @@
 
     if (digest === '5') {
       try {
-        const nodeResp = await netReq({
-          url: 'https://qukudata.kuwo.cn/q.k?op=query&cont=ninfo&node=' + encodeURIComponent(id) + '&pn=0&rn=1&fmt=json&src=mbox&level=2',
+        const nodeResp = await host.net.request({
+          url: 'http://qukudata.kuwo.cn/q.k?op=query&cont=ninfo&node=' + encodeURIComponent(id) + '&pn=0&rn=1&fmt=json&src=mbox&level=2',
           method: 'GET'
         });
         const child = nodeResp.body && nodeResp.body.child && nodeResp.body.child[0];
@@ -427,8 +1076,8 @@
     }
 
     if (digest === '13') {
-      const resp = await netReq({
-        url: 'https://search.kuwo.cn/r.s?pn=' + (pg - 1) + '&rn=' + PLAYLIST_PAGE_SIZE + '&albumid=' + encodeURIComponent(id) + '&stype=albuminfo&show_copyright_off=0&alflac=1&pcmp4=1&encoding=utf8&plat=pc&vipver=MUSIC_9.1.0.0_BCS2&devid=38668888&newver=1&pcjson=1',
+      const resp = await host.net.request({
+        url: 'http://search.kuwo.cn/r.s?pn=' + (pg - 1) + '&rn=' + PLAYLIST_PAGE_SIZE + '&albumid=' + encodeURIComponent(id) + '&stype=albuminfo&show_copyright_off=0&alflac=1&pcmp4=1&encoding=utf8&plat=pc&vipver=MUSIC_9.1.0.0_BCS2&devid=38668888&newver=1&pcjson=1',
         method: 'GET'
       });
       const body = resp.body || {};
@@ -454,13 +1103,28 @@
         total
       };
     } else {
-      const resp = await netReq({
-        url: 'https://nplserver.kuwo.cn/pl.svc?op=getlistinfo&pid=' + encodeURIComponent(id) + '&pn=' + (pg - 1) + '&rn=' + PLAYLIST_PAGE_SIZE + '&encode=utf8&keyset=pl2012&identity=kuwo&pcmp4=1&vipver=MUSIC_9.0.5.0_W1&newver=1',
+      const cred = await loadAccountCred();
+      if (fallbackMeta && fallbackMeta.isPrivate && cred) {
+        const priv = await fetchKuwoPrivatePlaylistPage(id, pg, cred, fallbackMeta);
+        if (priv && (priv.tracks.length || priv.info)) {
+          if (priv.tracks.length) cachedPlaylists[cacheKey] = priv;
+          return priv;
+        }
+      }
+      const resp = await host.net.request({
+        url: 'http://nplserver.kuwo.cn/pl.svc?op=getlistinfo&pid=' + encodeURIComponent(id) + '&pn=' + (pg - 1) + '&rn=' + PLAYLIST_PAGE_SIZE + '&encode=utf8&keyset=pl2012&identity=kuwo&pcmp4=1&vipver=MUSIC_9.0.5.0_W1&newver=1',
         method: 'GET'
       });
       const body = resp.body || {};
       const list = body.musiclist || [];
       tracks = list.map(mapSong);
+      if (!tracks.length && cred) {
+        const priv = await fetchKuwoPrivatePlaylistPage(id, pg, cred, fallbackMeta);
+        if (priv && priv.tracks.length) {
+          cachedPlaylists[cacheKey] = priv;
+          return priv;
+        }
+      }
       const total = Math.max(Number(body.total || 0), startOffset + tracks.length);
       info = {
         id: key,
@@ -498,8 +1162,122 @@
           selected: mode === 'boards',
           actionId: 'selectBoard',
           payload: { bangId: '16' }
+        },
+        {
+          id: 'mode_mine',
+          label: '我的',
+          selected: mode === 'mine',
+          actionId: 'openMine',
+          payload: {}
         }
       ]
+    };
+  }
+
+  async function buildMinePage() {
+    const cred = await loadAccountCred();
+    const blocks = [buildModeChips('mine')];
+    if (!cred) {
+      blocks.push({
+        id: 'kw_login_guide',
+        type: 'empty_state',
+        title: '尚未登录酷我音乐账号',
+        subtitle: '登录后可同步「我喜欢的音乐」、自建/收藏歌单、酷我云盘及会员状态'
+      });
+      blocks.push({
+        id: 'kw_login_methods',
+        type: 'chips_bar',
+        title: '选择登录方式',
+        chips: LOGIN_METHODS.map(m => ({
+          id: 'login_' + m.id,
+          label: m.label,
+          selected: false,
+          actionId: 'startLogin',
+          payload: { method: m.id }
+        }))
+      });
+      return {
+        id: 'kw_mine_guest',
+        title: '酷我音乐 · 我的',
+        subtitle: '登录解锁个人音乐库与酷我云盘',
+        headerActions: [{ id: 'openAccountPanel', label: '登录账号', iconName: 'account', isPrimary: true }],
+        blocks
+      };
+    }
+    const [plRes, cloudRes] = await Promise.all([
+      fetchKuwoUserPlaylists(cred).catch(() => ({ ok: false, liked: null, created: [], collected: [] })),
+      fetchKuwoCloudDisk(cred, 1).catch(() => ({ tracks: [], usedBytes: 0, totalBytes: 0 }))
+    ]);
+    cachedMineState = { plRes, cloudRes };
+    blocks.push({
+      id: 'kw_account_hero',
+      type: 'hero_banner',
+      items: [{
+        id: 'kw_user_' + cred.userid,
+        title: cred.nickname || ('酷我用户 ' + maskId(cred.userid)),
+        subtitle: (cred.vipLabel || '非会员') + (cred.vipExpire ? ' · 到期 ' + cred.vipExpire : '') + ' · 自建 ' + plRes.created.length + ' · 收藏 ' + plRes.collected.length,
+        coverUrl: cred.avatarUrl || null,
+        actionId: 'openAccountPanel',
+        payload: {},
+        presentation: {
+          coverShape: 'circle',
+          badges: [{ text: cred.vipLabel || '已登录' }]
+        }
+      }]
+    });
+    const quickChips = [
+      { id: 'kw_daily', label: '每日推荐', selected: false, actionId: 'openDaily', payload: {} },
+      { id: 'kw_cloud', label: '酷我云盘（' + cloudRes.tracks.length + '）', selected: false, actionId: 'openCloudDisk', payload: {} }
+    ];
+    if (plRes.liked) {
+      quickChips.unshift({
+        id: 'kw_liked',
+        label: '我喜欢的音乐（' + (plRes.liked.total || 0) + '）',
+        selected: false,
+        actionId: 'openPlaylist',
+        payload: { playlistId: plRes.liked.id, name: plRes.liked.name || '我喜欢的音乐', coverUrl: plRes.liked.coverUrl, isPrivate: true }
+      });
+    }
+    blocks.push({ id: 'kw_mine_entries', type: 'chips_bar', title: '快捷入口', chips: quickChips });
+
+    if (plRes.created.length) {
+      blocks.push({
+        id: 'kw_created_pls',
+        type: 'dial_grid',
+        title: '自建歌单（' + plRes.created.length + '）',
+        columns: 2,
+        items: plRes.created.map(pl => ({
+          id: 'my_pl_' + pl.id,
+          title: pl.name,
+          subtitle: pl.total ? pl.total + ' 首' : '自建歌单',
+          coverUrl: pl.coverUrl,
+          actionId: 'openPlaylist',
+          payload: { playlistId: pl.id, name: pl.name, coverUrl: pl.coverUrl, isPrivate: true }
+        }))
+      });
+    }
+    if (plRes.collected.length) {
+      blocks.push({
+        id: 'kw_collected_pls',
+        type: 'dial_grid',
+        title: '收藏歌单（' + plRes.collected.length + '）',
+        columns: 2,
+        items: plRes.collected.map(pl => ({
+          id: 'col_pl_' + pl.id,
+          title: pl.name,
+          subtitle: pl.total ? pl.total + ' 首' : '收藏歌单',
+          coverUrl: pl.coverUrl,
+          actionId: 'openPlaylist',
+          payload: { playlistId: pl.id, name: pl.name, coverUrl: pl.coverUrl, isPrivate: true }
+        }))
+      });
+    }
+    return {
+      id: 'kw_mine_authed',
+      title: '酷我音乐 · 我的',
+      subtitle: (cred.nickname || '已登录') + (cred.vipLabel ? ' · ' + cred.vipLabel : ''),
+      headerActions: [{ id: 'openAccountPanel', label: '账号管理', iconName: 'account' }],
+      blocks
     };
   }
 
@@ -576,7 +1354,7 @@
         id: 'kw_square_grid',
         type: 'dial_grid',
         title: (squareState.tagName || '全部') + ' · 歌单广场（第 ' + squareState.page + ' 页）',
-        columns: 3,
+        columns: 2,
         items: list.map(pl => ({
           id: 'pl_' + pl.id,
           title: pl.name,
@@ -721,6 +1499,7 @@
             id: 'hero_' + info.id,
             title: info.name || '酷我歌单',
             subtitle: info.desc || metaParts.join(' · '),
+            coverUrl: info.coverUrl,
             actionId: tracks.length ? 'playPlaylistTrack' : undefined,
             payload: { playlistId: info.id, page, index: 0 },
             presentation: {
@@ -930,8 +1709,8 @@
     if (cachedKwAlbumDetail[idStr] && cachedKwAlbumDetail[idStr].tracks.length) {
       return cachedKwAlbumDetail[idStr];
     }
-    const resp = await netReq({
-      url: 'https://search.kuwo.cn/r.s?pn=0&rn=200&stype=albuminfo&albumid=' + encodeURIComponent(idStr) + '&show_copyright_off=0&encoding=utf8&vipver=MUSIC_9.1.0',
+    const resp = await host.net.request({
+      url: 'http://search.kuwo.cn/r.s?pn=0&rn=200&stype=albuminfo&albumid=' + encodeURIComponent(idStr) + '&show_copyright_off=0&encoding=utf8&vipver=MUSIC_9.1.0',
       method: 'GET'
     });
     const body = parseLooseKuwoJson(resp);
@@ -967,8 +1746,8 @@
     let list = [];
     if (artistId) {
       try {
-        const resp = await netReq({
-          url: 'https://search.kuwo.cn/r.s?stype=artist2music&artistid=' + encodeURIComponent(String(artistId)) + '&pn=0&rn=50&encoding=utf8&rformat=json',
+        const resp = await host.net.request({
+          url: 'http://search.kuwo.cn/r.s?stype=artist2music&artistid=' + encodeURIComponent(String(artistId)) + '&pn=0&rn=50&encoding=utf8&rformat=json',
           method: 'GET'
         });
         const body = parseLooseKuwoJson(resp);
@@ -986,8 +1765,8 @@
       } catch (_) {}
     }
     if (!list.length && artistName) {
-      const resp = await netReq({
-        url: 'https://search.kuwo.cn/r.s?client=kt&all=' + encodeURIComponent(String(artistName)) + '&pn=0&rn=30&uid=794762570&ver=kwplayer_ar_9.2.2.1&vipver=1&show_copyright_off=1&newver=1&ft=music&cluster=0&strategy=2012&encoding=utf8&rformat=json&vermerge=1&mobi=1&issubtitle=1',
+      const resp = await host.net.request({
+        url: 'http://search.kuwo.cn/r.s?client=kt&all=' + encodeURIComponent(String(artistName)) + '&pn=0&rn=30&uid=794762570&ver=kwplayer_ar_9.2.2.1&vipver=1&show_copyright_off=1&newver=1&ft=music&cluster=0&strategy=2012&encoding=utf8&rformat=json&vermerge=1&mobi=1&issubtitle=1',
         method: 'GET'
       });
       const body = parseLooseKuwoJson(resp);
@@ -997,7 +1776,97 @@
     return list;
   }
 
+  const KW_PLAY_LOG_URL = 'https://log.kuwo.cn/music.yl';
+  const KW_PLAY_LOG_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36';
+  let lastKwScrobbleAuthCheckAt = 0;
+
+  async function checkKwCookieExpiryForScrobble(cred) {
+    if (!cred) return { expired: false };
+    if (cred.status === 'expired') {
+      return { expired: true, message: '酷我音乐 Cookie 已失效，请重新登录' };
+    }
+    const now = Date.now();
+    const lastVerifiedMs = Number(cred.lastVerifiedAt || 0) * 1000;
+    const stale = now - lastKwScrobbleAuthCheckAt > 30 * 60 * 1000 &&
+      (lastVerifiedMs === 0 || now - lastVerifiedMs > 30 * 60 * 1000);
+    if (!stale) return { expired: false };
+    lastKwScrobbleAuthCheckAt = now;
+    try {
+      const health = await accountApi.checkHealth();
+      if (health && (health.outcome === 'needsLogin' || (health.summary && health.summary.status === 'expired'))) {
+        return { expired: true, message: '酷我音乐 Cookie / 登录态已失效，请重新登录' };
+      }
+    } catch (_) {}
+    return { expired: false };
+  }
+
   globalThis.sollinPlugin = {
+    account: accountApi,
+
+    async onScrobble(args) {
+      if (!args || !args.track) return null;
+      const event = args.event ? String(args.event).toLowerCase() : '';
+      if (event === 'start' || event === 'progress') {
+        return { ok: true, skipped: true };
+      }
+      const playedMs = Math.max(0, Number(args.playedMs || 0));
+      const reason = String(args.reason || '').toLowerCase();
+      if (event === 'end' && (playedMs <= 0 || (reason === 'pause' && playedMs < 5000))) {
+        return { ok: true, skipped: true };
+      }
+
+      const extra = args.track.pluginExtra || {};
+      const rid = String(extra.rid || extra.songmid || args.track.id || '').replace(/^kw:/i, '').trim();
+      if (!rid) return { ok: true, skipped: true };
+
+      const cred = await loadAccountCred();
+      const expiry = await checkKwCookieExpiryForScrobble(cred);
+      if (expiry.expired) {
+        return { ok: false, cookieExpired: true, message: expiry.message };
+      }
+
+      const durSec = Math.max(0, Math.floor(Number(args.durationMs || args.track.durationMs || 0) / 1000));
+      const playedSec = Math.max(0, Math.floor((playedMs || Number(args.durationMs || args.track.durationMs || 0)) / 1000));
+      const fields = [
+        ['SRC', 'web_2.0'],
+        ['ACT', 'PLAY_MUSIC'],
+        ['T', '0'],
+        ['PROD', 'web'],
+        ['PLAT', 'WIN32'],
+        ['VER', '2.0'],
+        ['FROM', 'www'],
+        ['UI', (cred && cred.userid) ? String(cred.userid) : ''],
+        ['U', (cred && cred.sid) ? String(cred.sid) : ''],
+        ['DUR', String(durSec)],
+        ['PT', String(playedSec)],
+        ['FMT', 'mp3'],
+        ['BR', ''],
+        ['PSRC', 'web->歌曲播放->(' + rid + ')'],
+        ['LSRC', ''],
+        ['OSV', ''],
+        ['NE', '2'],
+        ['PTYPE', '1'],
+        ['RID', rid]
+      ];
+      const text = '2<' + fields.map(pair => pair[0] + ':' + pair[1]).join('|') + '>';
+      const encoded = host.utils.buffer.bufToString(host.utils.buffer.from(text, 'utf8'), 'base64');
+      try {
+        const resp = await host.net.request({
+          url: KW_PLAY_LOG_URL,
+          method: 'POST',
+          timeoutMs: 10000,
+          headers: {
+            'Content-Type': 'text/plain;charset=UTF-8',
+            'User-Agent': KW_PLAY_LOG_UA
+          },
+          body: encoded
+        });
+        return { ok: resp.statusCode >= 200 && resp.statusCode < 400 };
+      } catch (_) {
+        return { ok: false };
+      }
+    },
+
     async search(args) {
       const q = String((args && args.query) || '').trim();
       const searchType = String((args && args.type) || 'song').toLowerCase();
@@ -1006,8 +1875,8 @@
       if (!q) return { tracks: [], artists: [], albums: [], playlists: [], mvs: [], total: 0, hasMore: false };
 
       if (searchType === 'playlist' || searchType === 'songlist') {
-        const resp = await netReq({
-          url: 'https://search.kuwo.cn/r.s?all=' + encodeURIComponent(q) + '&pn=' + (page - 1) + '&rn=' + limit + '&rformat=json&encoding=utf8&ver=mbox&vipver=MUSIC_8.7.7.0_BCS37&plat=pc&devid=28156413&ft=playlist&pay=0&needliveshow=0',
+        const resp = await host.net.request({
+          url: 'http://search.kuwo.cn/r.s?all=' + encodeURIComponent(q) + '&pn=' + (page - 1) + '&rn=' + limit + '&rformat=json&encoding=utf8&ver=mbox&vipver=MUSIC_8.7.7.0_BCS37&plat=pc&devid=28156413&ft=playlist&pay=0&needliveshow=0',
           method: 'GET'
         });
         const body = parseLooseKuwoJson(resp);
@@ -1035,8 +1904,8 @@
       }
 
       if (searchType === 'album') {
-        const resp = await netReq({
-          url: 'https://search.kuwo.cn/r.s?all=' + encodeURIComponent(q) + '&pn=' + (page - 1) + '&rn=' + limit + '&rformat=json&encoding=utf8&ft=album&cluster=0&strategy=2012&vipver=1',
+        const resp = await host.net.request({
+          url: 'http://search.kuwo.cn/r.s?all=' + encodeURIComponent(q) + '&pn=' + (page - 1) + '&rn=' + limit + '&rformat=json&encoding=utf8&ft=album&cluster=0&strategy=2012&vipver=1',
           method: 'GET'
         });
         const body = parseLooseKuwoJson(resp);
@@ -1068,8 +1937,8 @@
       }
 
       if (searchType === 'artist' || searchType === 'singer') {
-        const resp = await netReq({
-          url: 'https://search.kuwo.cn/r.s?all=' + encodeURIComponent(q) + '&pn=' + (page - 1) + '&rn=' + limit + '&rformat=json&encoding=utf8&ft=artist&cluster=0&strategy=2012&vipver=1',
+        const resp = await host.net.request({
+          url: 'http://search.kuwo.cn/r.s?all=' + encodeURIComponent(q) + '&pn=' + (page - 1) + '&rn=' + limit + '&rformat=json&encoding=utf8&ft=artist&cluster=0&strategy=2012&vipver=1',
           method: 'GET'
         });
         const body = parseLooseKuwoJson(resp);
@@ -1103,8 +1972,8 @@
         return { mvs: [], total: 0, hasMore: false };
       }
 
-      const resp = await netReq({
-        url: 'https://search.kuwo.cn/r.s?client=kt&all=' + encodeURIComponent(q) + '&pn=' + (page - 1) + '&rn=' + limit + '&uid=794762570&ver=kwplayer_ar_9.2.2.1&vipver=1&show_copyright_off=1&newver=1&ft=music&cluster=0&strategy=2012&encoding=utf8&rformat=json&vermerge=1&mobi=1&issubtitle=1',
+      const resp = await host.net.request({
+        url: 'http://search.kuwo.cn/r.s?client=kt&all=' + encodeURIComponent(q) + '&pn=' + (page - 1) + '&rn=' + limit + '&uid=794762570&ver=kwplayer_ar_9.2.2.1&vipver=1&show_copyright_off=1&newver=1&ft=music&cluster=0&strategy=2012&encoding=utf8&rformat=json&vermerge=1&mobi=1&issubtitle=1',
         method: 'GET'
       });
       const body = parseLooseKuwoJson(resp);
@@ -1116,8 +1985,8 @@
 
     async getHotSearch() {
       try {
-        const resp = await netReq({
-          url: 'https://hotword.kuwo.cn/hotword.s?prod=kwplayer_ar_9.3.0.1&corp=kuwo&newver=2&vipver=9.3.0.1&source=kwplayer_ar_9.3.0.1_40.apk&p2p=1&notrace=0&uid=0&plat=kwplayer_ar&rformat=json&encoding=utf8&tabid=1',
+        const resp = await host.net.request({
+          url: 'http://hotword.kuwo.cn/hotword.s?prod=kwplayer_ar_9.3.0.1&corp=kuwo&newver=2&vipver=9.3.0.1&source=kwplayer_ar_9.3.0.1_40.apk&p2p=1&notrace=0&uid=0&plat=kwplayer_ar&rformat=json&encoding=utf8&tabid=1',
           method: 'GET',
           headers: { 'User-Agent': 'Dalvik/2.1.0 (Linux; U; Android 9;)' }
         });
@@ -1136,11 +2005,11 @@
       const q = String((args && args.query) || '').trim();
       if (!q) return { tips: [] };
       try {
-        const resp = await netReq({
+        const resp = await host.net.request({
           url: 'https://tips.kuwo.cn/t.s?corp=kuwo&newver=3&p2p=1&notrace=0&c=mbox&w=' +
             encodeURIComponent(q) + '&encoding=utf8&rformat=json',
           method: 'GET',
-          headers: { Referer: 'https://www.kuwo.cn/' }
+          headers: { Referer: 'http://www.kuwo.cn/' }
         });
         const body = parseLooseKuwoJson(resp);
         const raw = Array.isArray(body.WORDITEMS) ? body.WORDITEMS : [];
@@ -1153,51 +2022,21 @@
 
     async getHomeSections() {
       const sections = [];
-
-      // 顶部品牌位：模仿酷我音乐首页，点击进官方歌单广场。
-      sections.push({
-        id: 'kw.brand',
-        type: 'hero_banner',
-        items: [
-          {
-            id: 'kw_brand_item',
-            title: '酷我音乐 · 好音质',
-            subtitle: '精选歌单 · 热歌榜 · 分类浏览',
-            actionId: 'openSquare',
-            payload: { sortId: 'hot', tagId: '', page: 1 },
-            presentation: { badges: [{ text: '酷我音乐' }] }
-          }
-        ]
-      });
-
-      // 官方首页金刚区：常用入口一行直达，actionId 全部沿用现有能力。
-      sections.push({
-        id: 'kw.quick',
-        type: 'chips_bar',
-        chips: [
-          { id: 'kw_q_square', label: '歌单广场', selected: false, actionId: 'openSquare', payload: { sortId: 'hot', tagId: '', page: 1 } },
-          { id: 'kw_q_tags', label: '分类', selected: false, actionId: 'openTags', payload: {} },
-          { id: 'kw_q_hot', label: '热歌榜', selected: false, actionId: 'selectBoard', payload: { bangId: '16', page: 1 } },
-          { id: 'kw_q_rise', label: '飙升榜', selected: false, actionId: 'selectBoard', payload: { bangId: '93', page: 1 } }
-        ]
-      });
-
       try {
         const sq = await fetchSongListSquare('hot', '', 1);
         if (sq.list && sq.list.length) {
           sections.push({
             id: 'kw.songlist',
-            type: 'dial_grid',
-            columns: 3,
-            title: '歌单广场 · 精选歌单',
-            items: sq.list.slice(0, 9).map(pl => ({
+            type: 'horizontal_shelf',
+            title: '酷我 · 歌单精选',
+            items: sq.list.slice(0, 10).map(pl => ({
               id: 'pl_' + pl.id,
               title: pl.name,
               subtitle: pl.playCount ? '▶ ' + pl.playCount : pl.author,
               coverUrl: pl.coverUrl,
               actionId: 'openPlaylist',
               payload: { playlistId: pl.id, name: pl.name, coverUrl: pl.coverUrl },
-              presentation: { badges: [{ text: '歌单广场' }] }
+              presentation: { badges: [{ text: 'KW 歌单' }] }
             }))
           });
         }
@@ -1207,8 +2046,8 @@
         if (tracks.length) {
           sections.push({
             id: 'kw.toplist',
-            type: 'media_list',
-            title: '热歌榜 · 酷我热门',
+            type: 'horizontal_shelf',
+            title: '酷我 · 热歌推荐',
             items: tracks.slice(0, 10).map((t, i) => ({
               id: t.id,
               title: t.title,
@@ -1216,7 +2055,7 @@
               coverUrl: t.coverUrl,
               actionId: 'playBoardTrack',
               payload: { bangId: '16', page: 1, index: i },
-              presentation: { badges: [{ text: '热歌 TOP ' + (i + 1) }] }
+              presentation: { badges: [{ text: 'KW' }] }
             }))
           });
         }
@@ -1249,21 +2088,136 @@
       const track = args && args.track;
       const rid = (track && track.pluginExtra && track.pluginExtra.songmid) || String((track && track.id) || '').replace(/^kw:/, '');
       if (!rid) return null;
-      const resp = await netReq({
-        url: 'https://m.kuwo.cn/newh5/singles/songinfoandlrc?musicId=' + encodeURIComponent(rid),
-        method: 'GET'
-      });
-      const lrclist = (resp.body && resp.body.data && resp.body.data.lrclist) || [];
-      if (!lrclist.length) return null;
-      const lyric = lrclist
-        .map(row => formatSecToLrcTag(row.time) + decodeHtml(row.lineLyric))
-        .join('\n');
-      return { lyric };
+
+      function parseKuwoLrcList(body) {
+        const lrclist = (body && body.data && body.data.lrclist) || [];
+        if (!Array.isArray(lrclist) || !lrclist.length) return '';
+        return lrclist
+          .map(row => formatSecToLrcTag(row.time) + decodeHtml(row.lineLyric))
+          .join('\n');
+      }
+
+      // Primary: Bodian/Kuwo mlyric endpoint for word-timed lrcx lyrics
+      try {
+        const qPlain = 'type=lyric&req=2&lrcx=1&rid=' + encodeURIComponent(rid) + '&songname=&artist=&corp=kuwo&fromchannel=bodian';
+        const qB64 = host.utils.buffer.bufToString(host.utils.buffer.from(qPlain, 'utf8'), 'base64');
+        const resp = await host.net.request({
+          url: 'https://mlyric.kuwo.cn/mobi.s?f=bodian&q=' + encodeURIComponent(qB64),
+          method: 'GET',
+          headers: { 'User-Agent': APP_UA }
+        });
+        const contentB64 = resp && resp.body && resp.body.data && resp.body.data.content;
+        if (contentB64 && typeof contentB64 === 'string') {
+          const decoded = host.utils.buffer.bufToString(host.utils.buffer.from(contentB64, 'base64'), 'utf8').trim();
+          if (decoded && decoded.indexOf('[') !== -1) {
+            const cleanedLrc = decoded.replace(/<\d+,\d+>/g, '');
+            return { lyric: cleanedLrc, lxlyric: decoded !== cleanedLrc ? decoded : undefined };
+          }
+        }
+      } catch (_) {}
+
+      try {
+        const resp = await host.net.request({
+          url: 'http://m.kuwo.cn/newh5/singles/songinfoandlrc?musicId=' + encodeURIComponent(rid) + '&t=' + Date.now(),
+          method: 'GET',
+          headers: { Referer: 'https://m.kuwo.cn/' }
+        });
+        const lyric = parseKuwoLrcList(resp.body);
+        if (lyric) return { lyric };
+      } catch (_) {}
+
+      try {
+        const resp = await host.net.request({
+          url: 'http://kuwo.cn/openapi/v1/www/lyric/getlyric?musicId=' + encodeURIComponent(rid) + '&httpsStatus=1&plat=web_www&from=',
+          method: 'GET',
+          headers: { Referer: 'http://www.kuwo.cn/' }
+        });
+        const lyric = parseKuwoLrcList(resp.body);
+        if (lyric) return { lyric };
+      } catch (_) {}
+
+      return null;
     },
 
     async invokeAction(args) {
       const actionId = args && args.actionId;
       const payload = (args && args.payload) || {};
+      if (actionId === 'openAccountPanel') {
+        return { openAccountPanel: true };
+      }
+      if (actionId === 'startLogin') {
+        return startLoginFlow(payload.method || 'qr');
+      }
+      if (actionId === 'completeWebLogin') {
+        const map = Object.assign({}, parseCookieMap(payload.cookie || ''), payload.cookies && typeof payload.cookies === 'object' ? payload.cookies : {});
+        const userid = String(map.userid || map.kw_id || map.uid || '').trim();
+        const sid = String(map.sid || map.websid || '').trim();
+        if (!userid || !sid) {
+          return { toast: '未检测到有效酷我登录 Cookie（需要 userid 与 sid），请确认已完成登录' };
+        }
+        const saved = await hydrateAndSaveKuwoAccount({
+          userid,
+          sid,
+          websid: map.websid || sid,
+          kwToken: map.kw_token || ''
+        }, '酷我网页/短信登录');
+        return { accountChanged: true, refreshView: true, toast: '酷我音乐登录成功：' + (saved.nickname || maskId(userid)) };
+      }
+      if (actionId === 'completeCookieLogin') {
+        const map = parseCookieMap(payload.cookie || '');
+        const userid = String(map.userid || map.uid || map.kw_id || '').trim();
+        const sid = String(map.sid || map.websid || '').trim();
+        if (!userid || !sid) {
+          return { toast: 'Cookie 中缺少 userid 或 sid，请检查后重试' };
+        }
+        const saved = await hydrateAndSaveKuwoAccount({
+          userid,
+          sid,
+          websid: map.websid || sid,
+          kwToken: map.kw_token || ''
+        }, '手动 Cookie');
+        return { accountChanged: true, refreshView: true, toast: '酷我 Cookie 已保存：' + (saved.nickname || maskId(userid)) };
+      }
+      if (actionId === 'openMine') {
+        return { page: await buildMinePage() };
+      }
+      if (actionId === 'openDaily') {
+        const tracks = await buildKuwoDailyRecommendations();
+        cachedKwCollections.daily = tracks;
+        return {
+          page: buildKwTrackCollectionPage(
+            'kw_daily_rec',
+            '酷我 · 每日推荐',
+            '基于热门榜单每日精选 · 共 ' + tracks.length + ' 首',
+            tracks,
+            'playCachedKwCollection',
+            { key: 'daily' }
+          )
+        };
+      }
+      if (actionId === 'openCloudDisk') {
+        const cred = await loadAccountCred();
+        if (!cred) return { toast: '请先登录酷我音乐账号', openAccountPanel: true };
+        const cloud = await fetchKuwoCloudDisk(cred, 1);
+        cachedKwCollections.cloud = cloud.tracks;
+        const quotaText = cloud.totalBytes > 0
+          ? ('已用 ' + formatBytes(cloud.usedBytes) + ' / ' + formatBytes(cloud.totalBytes))
+          : ('共 ' + cloud.tracks.length + ' 首云盘歌曲');
+        return {
+          page: buildKwTrackCollectionPage(
+            'kw_cloud_disk',
+            '酷我云盘',
+            quotaText,
+            cloud.tracks,
+            'playCachedKwCollection',
+            { key: 'cloud' }
+          )
+        };
+      }
+      if (actionId === 'playCachedKwCollection') {
+        const list = cachedKwCollections[String(payload.key || '')] || [];
+        return { playTracks: list, startIndex: Number(payload.index || 0) };
+      }
       if (actionId === 'openSquare') {
         const sortId = String(payload.sortId || 'hot');
         const tagId = String(payload.tagId || '');
@@ -1357,259 +2311,161 @@
   };
 })();
 
-// ---------------------------------------------------------------------------
-// 页内返回条：宿主页面头部没有渲染 headerActions 里的返回按钮，这里在由
-// invokeAction 返回的每个子页顶部插入一条「← 返回」chips_bar。
-// 返回目标由本插件内的小型页面栈决定；栈空时调用 getLibraryPage() 回到主页。
-// 不改动原有 actionId 与页面内容，只在 blocks 头部追加返回条。
-// ---------------------------------------------------------------------------
-;(function () {
-  var plugin = globalThis.sollinPlugin;
-  if (!plugin || typeof plugin.invokeAction !== 'function') return;
-  var PREFIX = 'kw';
-  var ROOT_PREFIXES = ["kw_square_"];
-  var BACK_ACTION = PREFIX + '_navBack';
-  var rawInvoke = plugin.invokeAction.bind(plugin);
-  var rawLibrary = typeof plugin.getLibraryPage === 'function' ? plugin.getLibraryPage.bind(plugin) : null;
-  var stack = [];
-  var current = null;
-  var knownRoots = {};
-  var marked = typeof WeakSet !== 'undefined' ? new WeakSet() : null;
-  var depth = 0;
-
-  function keyOf(page) {
-    if (!page) return '';
-    return String(page.id || page.title || '');
-  }
-  function isRootPage(page) {
-    var k = keyOf(page);
-    if (!k) return false;
-    if (knownRoots[k]) return true;
-    for (var i = 0; i < ROOT_PREFIXES.length; i++) {
-      if (k.indexOf(ROOT_PREFIXES[i]) === 0) return true;
-    }
-    return false;
-  }
-  function alreadyHasBack(page) {
-    var blocks = page && Array.isArray(page.blocks) ? page.blocks : [];
-    for (var i = 0; i < blocks.length; i++) {
-      var b = blocks[i];
-      if (!b || b.type !== 'chips_bar' || !Array.isArray(b.chips)) continue;
-      if (/(^|[-_])back/i.test(String(b.id || ''))) return true;
-      for (var j = 0; j < b.chips.length; j++) {
-        var c = b.chips[j] || {};
-        var label = String(c.label || '');
-        if (label.indexOf('返回') !== -1 || label.indexOf('←') !== -1) return true;
+;/* V3-UI (3.x 改版 UI 线): 官方风格首页头图/金刚区 + 库页快捷入口 + 专辑三列网格.
+   Append-only patch: wraps the exported plugin object, never edits author business code.
+   V10 (action error feedback) / V16 (page cache) intentionally NOT restored. */
+(function () {
+  var p = globalThis.sollinPlugin;
+  if (!p) return;
+  var PREFIX = "kw";
+  var BRAND = {
+  "id": "kw.brand",
+  "type": "hero_banner",
+  "items": [
+    {
+      "id": "kw_brand_item",
+      "title": "酷我音乐 · 好音质",
+      "subtitle": "精选歌单 · 热歌榜 · 分类浏览",
+      "actionId": "openSquare",
+      "payload": {
+        "sortId": "hot",
+        "tagId": "",
+        "page": 1
+      },
+      "presentation": {
+        "badges": [
+          {
+            "text": "酷我音乐"
+          }
+        ]
       }
     }
-    return false;
-  }
-  function trimText(s, n) {
-    s = String(s || '').replace(/\s+/g, ' ').trim();
-    return s.length > n ? s.slice(0, n) + '…' : s;
-  }
-  function decorate(page) {
-    if (!page || typeof page !== 'object' || !Array.isArray(page.blocks)) return page;
-    if (marked && marked.has(page)) return page;
-    if (isRootPage(page) || alreadyHasBack(page)) return page;
-    var label = '返回首页';
-    if (stack.length) {
-      var prev = stack[stack.length - 1];
-      var t = trimText(prev && (prev.title || prev.id), 10);
-      label = t ? ('返回 ' + t) : '返回上一页';
-    }
-    try {
-      page.blocks.unshift({
-        id: PREFIX + '_back_bar',
-        type: 'chips_bar',
-        chips: [{
-          id: PREFIX + '_back_chip',
-          label: '← ' + label,
-          selected: false,
-          actionId: BACK_ACTION,
-          payload: {}
-        }]
-      });
-      if (marked) marked.add(page);
-    } catch (_) {}
-    return page;
-  }
-  async function homePage() {
-    if (!rawLibrary) return null;
-    try {
-      var p = await rawLibrary({});
-      if (p && typeof p === 'object' && Array.isArray(p.blocks)) {
-        knownRoots[keyOf(p)] = true;
-        return p;
+  ]
+};
+  var QUICK = {
+  "id": "kw.quick",
+  "type": "chips_bar",
+  "chips": [
+    {
+      "id": "kw_q_square",
+      "label": "歌单广场",
+      "selected": false,
+      "actionId": "openSquare",
+      "payload": {
+        "sortId": "hot",
+        "tagId": "",
+        "page": 1
       }
-    } catch (_) {}
-    return null;
-  }
-
-  plugin.invokeAction = async function (args) {
-    var actionId = args && args.actionId;
-    if (actionId === BACK_ACTION) {
-      if (stack.length) {
-        current = stack.pop();
-        return { page: current, replacePage: true };
+    },
+    {
+      "id": "kw_q_tags",
+      "label": "分类",
+      "selected": false,
+      "actionId": "openTags",
+      "payload": {}
+    },
+    {
+      "id": "kw_q_hot",
+      "label": "热歌榜",
+      "selected": false,
+      "actionId": "selectBoard",
+      "payload": {
+        "bangId": "16",
+        "page": 1
       }
-      var home = await homePage();
-      if (home) {
-        current = home;
-        return { page: home, replacePage: true };
+    },
+    {
+      "id": "kw_q_rise",
+      "label": "飙升榜",
+      "selected": false,
+      "actionId": "selectBoard",
+      "payload": {
+        "bangId": "93",
+        "page": 1
       }
-      return { toast: '已到最上层' };
     }
-    if (depth > 0) return rawInvoke(args);
-    depth++;
-    var res;
-    try {
-      res = await rawInvoke(args);
-    } finally {
-      depth--;
-    }
-    var page = res && res.page;
-    if (page && typeof page === 'object' && Array.isArray(page.blocks)) {
-      var k = keyOf(page);
-      var curKey = current ? keyOf(current) : '';
-      if (!current) {
-        current = page;
-      } else if (k && k === curKey) {
-        current = page;
-      } else if (isRootPage(page)) {
-        current = page;
-        stack.length = 0;
-      } else {
-        stack.push(current);
-        if (stack.length > 20) stack.shift();
-        current = page;
+  ]
+};
+  var V3_ACTIONS = [
+  "openSquare",
+  "openTags",
+  "selectBoard"
+];
+  var V3_LABELS = [
+  "歌单广场",
+  "全部分类",
+  "排行榜"
+];
+
+  /* L1: official-style home header + quick navigation */
+  if (typeof p.getHomeSections === 'function' && !p.__v3HomeUi) {
+    var rawHome = p.getHomeSections.bind(p);
+    p.getHomeSections = async function () {
+      var sections = await rawHome.apply(p, arguments);
+      if (!Array.isArray(sections)) return sections;
+      if (!sections.some(function (b) { return b && b.id === BRAND.id; })) {
+        sections.unshift(BRAND, QUICK);
       }
-      decorate(page);
-    }
-    return res;
-  };
-})();
-
-;/* V3 official-style home quick navigation: generated without changing platform APIs. */
-(function(){
- var p=globalThis.sollinPlugin; if(!p||typeof p.getLibraryPage!=="function") return;
- var original=p.getLibraryPage.bind(p); var actions=["openSquare", "openTags", "selectBoard"]; var labels=["歌单广场", "全部分类", "排行榜"]; var prefix="kw";
- p.getLibraryPage=async function(args){
-  var page=await original(args); if(!page||!Array.isArray(page.blocks)) return page;
-  var chip=args&&args.filterChipId!=null?String(args.filterChipId):"";
-  var isRoot=!chip||chip==="default";
-  if(!isRoot) return page;
-  if(page.blocks.some(function(b){return b&&b.id===prefix+"_v4_home_quick";})) return page;
-  page.blocks.forEach(function(b){
-   if(!b||typeof b!=="object") return;
-   
-   if(b.type==="grouped_cards") b.columns=2;
-  });
-  var items=actions.map(function(a,i){return {id:prefix+"_v4_quick_"+i,title:labels[i],subtitle:"快速进入",actionId:a,payload:{}};});
-  page.blocks.unshift({id:prefix+"_v4_home_quick",type:"grouped_cards",title:"快捷入口",columns:2,items:items});
-  return page;
- };
-})();
-
-;/* V7 album layout: album collections use a consistent three-column grid. */
-(function(){
- var p=globalThis.sollinPlugin; if(!p) return;
- function normalize(page){
-  if(!page||!Array.isArray(page.blocks)) return page;
-  page.blocks.forEach(function(b){
-   if(!b||typeof b!=="object") return;
-   var title=String(b.title||""); var id=String(b.id||"");
-   var items=Array.isArray(b.items)?b.items:[];
-   var albumLike=/专辑|album/i.test(title+" "+id) || items.some(function(it){return it&&(/openAlbum/i.test(String(it.actionId||"")) || /^al_/.test(String(it.id||"")));});
-   if(albumLike){
-    if(b.type==="horizontal_shelf") b.type="dial_grid";
-    if(b.type==="dial_grid") b.columns=3;
-   }
-  });
-  return page;
- }
- if(typeof p.getLibraryPage==="function"){
-  var get=p.getLibraryPage.bind(p);
-  p.getLibraryPage=async function(args){return normalize(await get(args));};
- }
- if(typeof p.invokeAction==="function"){
-  var invoke=p.invokeAction.bind(p);
-  p.invokeAction=async function(args){var result=await invoke(args); if(result&&result.page) result.page=normalize(result.page); return result;};
- }
-})();
-
-;/* V10 action error feedback: convert uncaught action failures into a safe user-facing toast. */
-(function(){
- var p=globalThis.sollinPlugin; if(!p||p.__v10ActionErrorFeedback||typeof p.invokeAction!=="function") return;
- p.__v10ActionErrorFeedback=true;
- var invoke=p.invokeAction.bind(p);
- p.invokeAction=async function(args){
-  try { return await invoke(args); }
-  catch(err) {
-   return {toast:"操作暂时失败，请检查网络连接或稍后重试。"};
-  }
- };
-})();
-
-;/* V16 page cache: short-lived, bounded, in-memory only. */
-(function(){
-  var p=globalThis.sollinPlugin;
-  if(!p||p.__v16PageCache||typeof p.getLibraryPage!=='function') return;
-  p.__v16PageCache=true;
-  var store=new Map(), totalBytes=0, MAX_ENTRIES=40, MAX_BYTES=4*1024*1024;
-  function stable(v){
-    if(v===null||typeof v!=='object') return JSON.stringify(v);
-    if(Array.isArray(v)) return '['+v.map(stable).join(',')+']';
-    return '{'+Object.keys(v).sort().map(function(k){return JSON.stringify(k)+':'+stable(v[k]);}).join(',')+'}';
-  }
-  function ttl(args, actionId){
-    var a=args||{}, q=String(a.query||a.q||a.keyword||a.searchQuery|| (a.payload&&(a.payload.query||a.payload.keyword)) || '').trim();
-    var path=String(a.path||'');
-    var act=String(actionId||a.actionId||'').toLowerCase();
-    if(a.force===true||(a.payload&&a.payload.force===true)||/refresh|reload|force|retry|clearcache/.test(act)) return 0;
-    if(q||/search/i.test(path)||/search/i.test(act)) return 60*1000;
-    if(/mine|history|recent|favorite|fav|starred|account|profile/i.test(path+' '+act)) return 90*1000;
-    if(/album|podcast|book|course|artist|playlist|detail/i.test(path+' '+act)) return 5*60*1000;
-    return 3*60*1000;
-  }
-  function read(key){
-    var x=store.get(key); if(!x) return null;
-    if(x.expires<=Date.now()){store.delete(key);totalBytes-=x.bytes;return null;}
-    store.delete(key);store.set(key,x);return x.value;
-  }
-  function write(key,value,life){
-    if(!life||!value) return;
-    var copy, raw;
-    try{raw=JSON.stringify(value);if(!raw||raw.length>MAX_BYTES)return;copy=JSON.parse(raw);}catch(_){return;}
-    var bytes=raw.length;
-    if(store.has(key)){totalBytes-=store.get(key).bytes;store.delete(key);}
-    while(store.size>=MAX_ENTRIES||totalBytes+bytes>MAX_BYTES){var first=store.keys().next().value;if(first===undefined)break;totalBytes-=store.get(first).bytes;store.delete(first);}
-    store.set(key,{value:copy,bytes:bytes,expires:Date.now()+life});totalBytes+=bytes;
-  }
-  function clear(){store.clear();totalBytes=0;}
-  function isMutation(action){return /^(?:toggle|like|unlike|favorite|unfavorite|collect|uncollect|save|delete|remove|add|create|edit|update|login|logout|complete|switch|follow|unfollow|subscribe|unsubscribe|mark|clear|renew|refresh|reload|retry)/i.test(String(action||''));}
-  var originalPage=p.getLibraryPage.bind(p);
-  p.getLibraryPage=async function(args){
-    var life=ttl(args,'');
-    if(!life)return await originalPage(args);
-    var key='library:'+stable(args||{}), cached=read(key);
-    if(cached)return cached;
-    var result=await originalPage(args);
-    write(key,result,life);
-    return result;
-  };
-  if(typeof p.invokeAction==='function'){
-    var originalAction=p.invokeAction.bind(p);
-    p.invokeAction=async function(args){
-      var action=String(args&&(args.actionId||args.id)||''), payload=(args&&args.payload)||{};
-      if(isMutation(action))clear();
-      var life=ttl(args,action), key='action:'+action+':'+stable(payload);
-      if(life){var cached=read(key);if(cached)return cached;}
-      var result=await originalAction(args);
-      if(result&&result.page&&life)write(key,result,life);
-      if(result&&(result.accountChanged||result.refreshView||result.refreshLibrary||result.invalidateCache))clear();
-      return result;
+      return sections;
     };
+    p.__v3HomeUi = true;
+  }
+
+  /* L2 (V3 corrected): quick-entry card grid at the root of the library page */
+  if (typeof p.getLibraryPage === 'function' && !p.__v3LibraryUi) {
+    var rawLib = p.getLibraryPage.bind(p);
+    p.getLibraryPage = async function (args) {
+      var page = await rawLib(args);
+      if (!page || !Array.isArray(page.blocks)) return page;
+      var chip = args && args.filterChipId != null ? String(args.filterChipId) : '';
+      if (chip && chip !== 'default') return page;
+      if (page.blocks.some(function (b) { return b && b.id === PREFIX + '_v4_home_quick'; })) return page;
+      page.blocks.forEach(function (b) {
+        if (b && typeof b === 'object' && b.type === 'grouped_cards') b.columns = 2;
+      });
+      var items = V3_ACTIONS.map(function (a, i) {
+        return { id: PREFIX + '_v4_quick_' + i, title: V3_LABELS[i], subtitle: '快速进入', actionId: a, payload: {} };
+      });
+      page.blocks.unshift({
+        id: PREFIX + '_v4_home_quick', type: 'grouped_cards',
+        title: '快捷入口', columns: 2, items: items
+      });
+      return page;
+    };
+    p.__v3LibraryUi = true;
+  }
+
+  /* L3 (V7): album collections use a consistent three-column grid */
+  if (!p.__v3AlbumGrid) {
+    function normalize(page) {
+      if (!page || !Array.isArray(page.blocks)) return page;
+      page.blocks.forEach(function (b) {
+        if (!b || typeof b !== 'object') return;
+        var title = String(b.title || ''), id = String(b.id || '');
+        var items = Array.isArray(b.items) ? b.items : [];
+        var albumLike = /专辑|album/i.test(title + ' ' + id) || items.some(function (it) {
+          return it && (/openAlbum/i.test(String(it.actionId || '')) || /^al_/.test(String(it.id || '')));
+        });
+        if (albumLike) {
+          if (b.type === 'horizontal_shelf') b.type = 'dial_grid';
+          if (b.type === 'dial_grid') b.columns = 3;
+        }
+      });
+      return page;
+    }
+    if (typeof p.getLibraryPage === 'function') {
+      var get = p.getLibraryPage.bind(p);
+      p.getLibraryPage = async function (args) { return normalize(await get(args)); };
+    }
+    if (typeof p.invokeAction === 'function') {
+      var invoke = p.invokeAction.bind(p);
+      p.invokeAction = async function (args) {
+        var result = await invoke(args);
+        if (result && result.page) result.page = normalize(result.page);
+        return result;
+      };
+    }
+    p.__v3AlbumGrid = true;
   }
 })();
 

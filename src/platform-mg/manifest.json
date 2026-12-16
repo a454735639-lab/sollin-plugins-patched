@@ -1,9 +1,9 @@
 {
   "id": "sollin.plugin.platform_mg",
   "name": "咪咕音乐 (MG)",
-  "version": "3.0.0",
+  "version": "3.0.1",
   "apiVersion": 1,
-  "description": "咪咕曲库扩展，提供歌单广场、榜单、搜索与歌词（社区修复版：API 全链路 HTTPS）",
+  "description": "咪咕曲库扩展，支持扫码/短信/网页/Cookie登录、个人歌单、专辑详情、新碟推荐、榜单与歌词",
   "author": "Community",
   "entry": "main.js",
   "supportedSources": [
@@ -14,12 +14,15 @@
     "search",
     "lyricProvider",
     "librarySource",
-    "uiExtension"
+    "uiExtension",
+    "accountProvider"
   ],
   "permissions": [
     "network:any",
     "storage:kv",
-    "ui:mount"
+    "storage:secret",
+    "ui:mount",
+    "ui:authDialog"
   ],
   "ui": {
     "libraryTab": {
@@ -31,6 +34,15 @@
       "mg.quick",
       "mg.songlist",
       "mg.toplist"
+    ]
+  },
+  "account": {
+    "supportsRenewal": false,
+    "loginMethods": [
+      "qr",
+      "phone_sms",
+      "web",
+      "cookie"
     ]
   }
 }

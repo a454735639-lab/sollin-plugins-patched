@@ -1,9 +1,8 @@
-/// <reference path="../sdk-types/index.d.ts" />
 (function () {
   const SOURCE_ID = 'am';
   const APPLE_ORIGIN = 'https://music.apple.com';
   const API_ORIGIN = 'https://amp-api.music.apple.com';
-  const DEFAULT_API_ORIGIN = '';
+  const DEFAULT_API_ORIGIN = 'https://source.shiqianjiang.cn';
   const DEFAULT_STOREFRONT = 'cn';
   const DEFAULT_LOCALE = 'zh-CN';
   const TOKEN_TTL_MS = 45 * 60 * 1000;
@@ -55,6 +54,70 @@
   const KV_TOKEN_CACHE = 'am_token_cache_v1';
   const KV_API_ORIGIN = 'apiOrigin';
   const SECRET_API_KEY = 'apiKey';
+  const ACCOUNT_SECRET_KEY = 'am_account_cred';
+
+  const LOGIN_METHODS = [
+    { id: 'web', label: 'Apple Music 网页登录', kind: 'web', subtitle: '在网页中登录 Apple ID 自动提取 media-user-token' },
+    { id: 'cookie', label: '导入 Token / Cookie', kind: 'cookie', subtitle: '手动粘贴 media-user-token 或完整 Cookie' }
+  ];
+
+  const cachedLibraryCollections = Object.create(null);
+
+  function maskId(id) {
+    const s = String(id || '').trim();
+    if (!s) return '';
+    if (s.length <= 8) return s;
+    return s.slice(0, 4) + '…' + s.slice(-4);
+  }
+
+  function parseCookieMap(raw) {
+    const out = {};
+    const str = String(raw || '').trim();
+    if (!str) return out;
+    if (str.startsWith('{') && str.endsWith('}')) {
+      try {
+        const obj = JSON.parse(str);
+        if (obj && typeof obj === 'object') {
+          for (const k of Object.keys(obj)) {
+            if (obj[k] != null && obj[k] !== '') out[k] = String(obj[k]);
+          }
+          return out;
+        }
+      } catch (_) {}
+    }
+    for (const part of str.split(/[;\n]+/)) {
+      const idx = part.indexOf('=');
+      if (idx <= 0) continue;
+      const k = part.slice(0, idx).trim();
+      const v = part.slice(idx + 1).trim();
+      if (k && v) out[k] = v;
+    }
+    return out;
+  }
+
+  async function loadAccountCred() {
+    if (!host.storage || !host.storage.secretGet) return null;
+    try {
+      const raw = await host.storage.secretGet(ACCOUNT_SECRET_KEY);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      if (!parsed || !parsed.mediaUserToken) return null;
+      return parsed;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  async function saveAccountCred(cred) {
+    if (!host.storage || !host.storage.secretSet) return;
+    await host.storage.secretSet(ACCOUNT_SECRET_KEY, JSON.stringify(cred));
+  }
+
+  async function clearAccountCred() {
+    if (host.storage && host.storage.secretDelete) {
+      await host.storage.secretDelete(ACCOUNT_SECRET_KEY);
+    }
+  }
 
   const BROWSER_UA =
     'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36';
@@ -285,10 +348,326 @@
     }
   }
 
+  async function userApiRequest(method, path, query, bodyObj, credOverride, retry) {
+    const cred = credOverride || (await loadAccountCred());
+    if (!cred || !cred.mediaUserToken) {
+      throw new Error('请先登录 Apple Music 账号');
+    }
+    const sf = (cred.storefront && isValidStorefront(cred.storefront)) ? cred.storefront : getStorefront();
+    const devToken = await ensureToken(sf, Boolean(retry));
+    const qs = buildQuery(query);
+    const fullUrl = path.startsWith('http') ? path : (API_ORIGIN + path + (qs ? (path.indexOf('?') >= 0 ? '&' : '?') + qs : ''));
+    const headers = {
+      Authorization: 'Bearer ' + devToken,
+      'Music-User-Token': cred.mediaUserToken,
+      Origin: APPLE_ORIGIN,
+      Referer: APPLE_ORIGIN + '/',
+      'User-Agent': BROWSER_UA,
+      Accept: 'application/json'
+    };
+    if (cred.cookie) headers.Cookie = cred.cookie;
+    if (bodyObj !== undefined && bodyObj !== null) headers['Content-Type'] = 'application/json';
+    const resp = await host.net.request({
+      url: fullUrl,
+      method: method || 'GET',
+      timeoutMs: 25000,
+      headers,
+      body: bodyObj !== undefined && bodyObj !== null ? bodyObj : undefined
+    });
+    if ((resp.statusCode === 401 || resp.statusCode === 403) && !retry) {
+      invalidateToken();
+      return userApiRequest(method, path, query, bodyObj, cred, true);
+    }
+    if (resp.statusCode === 401 || resp.statusCode === 403) {
+      const err = new Error('Apple Music 登录凭证已失效 (' + resp.statusCode + ')');
+      err.statusCode = resp.statusCode;
+      throw err;
+    }
+    if (resp.statusCode >= 400) {
+      const err = new Error('Apple Music 接口请求失败 (' + resp.statusCode + ')');
+      err.statusCode = resp.statusCode;
+      throw err;
+    }
+    if (resp.body && typeof resp.body === 'object') return resp.body;
+    if (!resp.bodyText || !resp.bodyText.trim()) return {};
+    try {
+      return JSON.parse(resp.bodyText);
+    } catch (_) {
+      return {};
+    }
+  }
+
+  async function fetchAppleAccountMeta(cred) {
+    const out = { storefront: cred.storefront || '', storefrontName: '', nickname: cred.nickname || '', subscription: cred.subscription || '' };
+    try {
+      const sfResp = await userApiRequest('GET', '/v1/me/storefront', null, null, cred, false);
+      const item = sfResp && sfResp.data && sfResp.data[0];
+      if (item && item.id) {
+        out.storefront = String(item.id).toLowerCase();
+        out.storefrontName = String((item.attributes && item.attributes.name) || out.storefront.toUpperCase());
+      }
+    } catch (_) {}
+
+    const devToken = await ensureToken(out.storefront || getStorefront(), false).catch(() => '');
+    const webHeaders = {
+      Authorization: devToken ? ('Bearer ' + devToken) : '',
+      'Music-User-Token': cred.mediaUserToken,
+      Origin: APPLE_ORIGIN + '/',
+      Referer: APPLE_ORIGIN + '/',
+      'User-Agent': BROWSER_UA,
+      Accept: 'application/json'
+    };
+    if (cred.cookie) webHeaders.Cookie = cred.cookie;
+
+    function formatPersonName(first, last) {
+      const f = String(first || '').trim();
+      const l = String(last || '').trim();
+      if (!f && !l) return '';
+      if (/[\u4e00-\u9fff]/.test(f + l)) return l + f;
+      return (f + ' ' + l).trim();
+    }
+
+    const profileUrls = [
+      'https://buy.music.apple.com/account/web/info',
+      'https://amp-account.itunes.apple.com/account/v1/simpleProfile/info'
+    ];
+    for (let i = 0; i < profileUrls.length && !out.nickname; i++) {
+      try {
+        const r = await host.net.request({ url: profileUrls[i], method: 'GET', timeoutMs: 10000, headers: webHeaders });
+        const b = (r.body && typeof r.body === 'object') ? r.body : null;
+        if (!b) continue;
+        const person = b.sponsor || b;
+        const full = formatPersonName(person.firstName, person.lastName) || String(person.email || person.appleId || '').trim();
+        if (full) out.nickname = full;
+      } catch (_) {}
+    }
+
+    try {
+      const subResp = await host.net.request({
+        url: 'https://buy.itunes.apple.com/WebObjects/MZFinance.woa/wa/getSubscriptionInfoSrv?detail=lite&subscriptionType=music',
+        method: 'GET',
+        timeoutMs: 10000,
+        headers: webHeaders
+      });
+      const sb = (subResp.body && typeof subResp.body === 'object') ? subResp.body : null;
+      if (sb) {
+        const sub = sb.subscription || sb;
+        if (sub.active || sub.isSubscribed) {
+          out.subscription = String(sub.subscriberType || 'Apple Music 订阅会员');
+        }
+      }
+    } catch (_) {}
+    return out;
+  }
+
+  function buildAccountSummary(cred) {
+    if (!cred || !cred.mediaUserToken) {
+      return {
+        pluginName: 'Apple Music (AM)',
+        loggedIn: false,
+        status: 'loggedOut',
+        description: '登录 Apple Music 账号后可浏览专属推荐、个人资料库歌单/歌曲/专辑/歌手与最近添加',
+        supportsRenewal: true,
+        canRenew: false,
+        loginMethods: LOGIN_METHODS
+      };
+    }
+    const details = {};
+    if (cred.storefront) details['账号地区'] = (cred.storefrontName || getRegionLabel(cred.storefront)) + ' (' + cred.storefront.toUpperCase() + ')';
+    if (cred.subscription) details['订阅状态'] = cred.subscription;
+    details['凭证'] = maskId(cred.mediaUserToken);
+    return {
+      pluginName: 'Apple Music (AM)',
+      loggedIn: true,
+      status: cred.status || 'healthy',
+      accountIdMasked: maskId(cred.mediaUserToken),
+      nickname: cred.nickname || ('Apple Music · ' + String(cred.storefront || getStorefront()).toUpperCase()),
+      avatarUrl: null,
+      description: cred.subscription ? ('订阅状态：' + cred.subscription) : '已连接 Apple Music 个人资料库',
+      details,
+      supportsRenewal: true,
+      canRenew: true,
+      lastVerifiedAt: cred.lastVerifiedAt || null,
+      loginMethods: LOGIN_METHODS
+    };
+  }
+
+  async function hydrateAndSaveAppleAccount(mediaUserToken, cookieStr) {
+    const cleanTok = String(mediaUserToken || '').trim();
+    const base = {
+      mediaUserToken: cleanTok,
+      cookie: String(cookieStr || ('media-user-token=' + cleanTok)).trim(),
+      storefront: getStorefront(),
+      storefrontName: '',
+      nickname: '',
+      subscription: '',
+      status: 'healthy',
+      lastVerifiedAt: Math.floor(Date.now() / 1000)
+    };
+    await userApiRequest('GET', '/v1/me/library/songs', { limit: 1 }, null, base, false);
+    const meta = await fetchAppleAccountMeta(base);
+    if (meta.storefront) {
+      base.storefront = meta.storefront;
+      base.storefrontName = meta.storefrontName || getRegionLabel(meta.storefront);
+    }
+    if (meta.nickname) base.nickname = meta.nickname;
+    if (meta.subscription) base.subscription = meta.subscription;
+    await saveAccountCred(base);
+    return base;
+  }
+
+  function startLoginFlow(method) {
+    const m = String(method || 'web').trim().toLowerCase();
+    if (m === 'cookie') {
+      return {
+        formAuth: {
+          sessionId: 'am_cookie_' + Date.now(),
+          title: '导入 Apple Music Token / Cookie',
+          subtitle: '粘贴 media-user-token 原文，或包含 media-user-token=... 的完整 Cookie',
+          helperText: '在桌面浏览器登录 music.apple.com 后，可在开发者工具 Application → Cookies 中复制 media-user-token',
+          allowPasteFieldKey: 'cookie',
+          submitActionId: 'completeCookieLogin',
+          submitLabel: '验证并保存',
+          fields: [
+            { key: 'cookie', label: 'media-user-token 或 Cookie', placeholder: 'media-user-token=... 或直接粘贴 token', multiline: true }
+          ]
+        }
+      };
+    }
+    return {
+      webAuth: {
+        sessionId: 'am_web_' + Date.now(),
+        title: 'Apple Music 网页登录',
+        url: APPLE_ORIGIN + '/',
+        userAgent: BROWSER_UA,
+        desktopMode: true,
+        captureDomains: ['https://music.apple.com/', 'https://amp-api.music.apple.com/', 'https://buy.music.apple.com/'],
+        requiredCookies: ['media-user-token'],
+        helperText: '请在 Apple Music 网页中完成 Apple ID 登录后点击右上角「完成登录」',
+        completeActionId: 'completeWebLogin'
+      }
+    };
+  }
+
+  const accountApi = {
+    async getSummary() {
+      const cred = await loadAccountCred();
+      return buildAccountSummary(cred);
+    },
+    async startLogin(args) {
+      return startLoginFlow(args && args.method);
+    },
+    async checkHealth() {
+      const cred = await loadAccountCred();
+      if (!cred) return { outcome: 'needsLogin', message: '尚未登录 Apple Music 账号', summary: buildAccountSummary(null) };
+      try {
+        await userApiRequest('GET', '/v1/me/library/songs', { limit: 1 }, null, cred, false);
+        const meta = await fetchAppleAccountMeta(cred);
+        if (meta.storefront) cred.storefront = meta.storefront;
+        if (meta.storefrontName) cred.storefrontName = meta.storefrontName;
+        if (meta.nickname) cred.nickname = meta.nickname;
+        if (meta.subscription) cred.subscription = meta.subscription;
+        cred.status = 'healthy';
+        cred.lastVerifiedAt = Math.floor(Date.now() / 1000);
+        await saveAccountCred(cred);
+        return { outcome: 'success', message: 'Apple Music 资料库连接正常', summary: buildAccountSummary(cred) };
+      } catch (e) {
+        if (e && (e.statusCode === 401 || e.statusCode === 403)) {
+          cred.status = 'expired';
+          await saveAccountCred(cred);
+          return { outcome: 'needsLogin', message: 'media-user-token 已失效，请重新网页登录', summary: buildAccountSummary(cred) };
+        }
+        cred.status = 'degraded';
+        await saveAccountCred(cred);
+        return { outcome: 'failed', message: '校验失败：' + String(e), summary: buildAccountSummary(cred) };
+      }
+    },
+    async renew() {
+      const cred = await loadAccountCred();
+      if (!cred) return { outcome: 'needsLogin', message: '尚未登录 Apple Music 账号', summary: buildAccountSummary(null) };
+      try {
+        invalidateToken();
+        await ensureToken(cred.storefront || getStorefront(), true);
+        await userApiRequest('GET', '/v1/me/library/songs', { limit: 1 }, null, cred, false);
+        cred.status = 'healthy';
+        cred.lastVerifiedAt = Math.floor(Date.now() / 1000);
+        await saveAccountCred(cred);
+        return { outcome: 'renewed', message: '已刷新 Apple Music 开发者令牌并校验通过', summary: buildAccountSummary(cred) };
+      } catch (e) {
+        return { outcome: 'failed', message: '令牌刷新失败：' + String(e), summary: buildAccountSummary(cred) };
+      }
+    },
+    async logout() {
+      await clearAccountCred();
+      return { outcome: 'success', message: '已退出 Apple Music 账号', summary: buildAccountSummary(null) };
+    }
+  };
+
+  async function fetchLibraryPaginated(path, maxPages, query) {
+    const out = [];
+    let nextPath = path;
+    let first = true;
+    const cap = Math.max(1, Number(maxPages || 5));
+    for (let i = 0; i < cap && nextPath; i++) {
+      const resp = await userApiRequest('GET', nextPath, first ? query : null, null, null, false);
+      first = false;
+      const rows = Array.isArray(resp && resp.data) ? resp.data : [];
+      for (let j = 0; j < rows.length; j++) out.push(rows[j]);
+      nextPath = resp && resp.next ? String(resp.next) : '';
+    }
+    return out;
+  }
+
+  function mapLibrarySong(song, sf) {
+    const mapped = mapSong(song, sf);
+    const attrs = (song && song.attributes) || {};
+    const playParams = attrs.playParams || {};
+    const catalogId = String(playParams.catalogId || '').trim();
+    mapped.pluginExtra.librarySongId = String((song && song.id) || '');
+    if (catalogId) {
+      mapped.id = SOURCE_ID + ':' + catalogId;
+      mapped.pluginExtra.id = catalogId;
+      mapped.pluginExtra.songmid = catalogId;
+      mapped.pluginExtra.songId = catalogId;
+      mapped.pluginExtra.trackId = catalogId;
+      mapped.pluginExtra.track_id = catalogId;
+    }
+    return mapped;
+  }
+
+  async function fetchUserRecommendations() {
+    const resp = await userApiRequest('GET', '/v1/me/recommendations', null, null, null, false);
+    const groups = Array.isArray(resp && resp.data) ? resp.data : [];
+    const playlists = [];
+    const seen = Object.create(null);
+    const sf = getStorefront();
+    for (let i = 0; i < groups.length; i++) {
+      const rel = groups[i] && groups[i].relationships;
+      const contents = (rel && rel.contents && rel.contents.data) || (rel && rel.playlists && rel.playlists.data) || [];
+      for (let j = 0; j < contents.length; j++) {
+        const item = contents[j];
+        if (!item || !item.id || seen[item.id]) continue;
+        if (item.type === 'playlists' || item.type === 'library-playlists') {
+          seen[item.id] = true;
+          playlists.push(mapPlaylist(item, sf));
+        }
+      }
+    }
+    return playlists;
+  }
+
   function artworkUrl(artwork, size) {
     if (!artwork || !artwork.url) return null;
-    const s = String(size || 600);
-    return String(artwork.url).replace(/\{w\}/g, s).replace(/\{h\}/g, s);
+    const s = String(Math.max(Number(size || 0), 1200));
+    const crop = String(artwork.cropStyle || 'sr').trim() || 'sr';
+    let url = String(artwork.url)
+      .replace(/\{w\}/g, s)
+      .replace(/\{h\}/g, s)
+      .replace(/\{c\}/g, crop)
+      .replace(/\{f\}/g, 'jpg');
+    const qIdx = url.indexOf('?l=');
+    if (qIdx > 0) url = url.slice(0, qIdx);
+    return url;
   }
 
   function mapSong(song, sf) {
@@ -463,6 +842,28 @@
       return cache.playlistDetails[key].data;
     }
     async function loadFor(targetSf) {
+      if (rawId.startsWith('p.')) {
+        const metaResp = await userApiRequest('GET', '/v1/me/library/playlists/' + encodeURIComponent(rawId), { include: 'tracks' }, null, null, false);
+        const rawMeta = metaResp && metaResp.data && metaResp.data[0];
+        const attrs = (rawMeta && rawMeta.attributes) || {};
+        const relTracks = rawMeta && rawMeta.relationships && rawMeta.relationships.tracks;
+        const rawTracks = (relTracks && Array.isArray(relTracks.data)) ? relTracks.data.slice() : [];
+        let nextHref = relTracks && relTracks.next ? String(relTracks.next) : '';
+        for (let p = 0; p < 5 && nextHref; p++) {
+          const more = await userApiRequest('GET', nextHref, null, null, null, false).catch(() => null);
+          const rows = Array.isArray(more && more.data) ? more.data : [];
+          for (let j = 0; j < rows.length; j++) rawTracks.push(rows[j]);
+          nextHref = more && more.next ? String(more.next) : '';
+        }
+        return {
+          id: rawId,
+          name: String(attrs.name || (metaHint && metaHint.name) || 'Apple Music 资料库歌单'),
+          author: '我的 Apple Music',
+          description: String((attrs.description && (attrs.description.standard || attrs.description.short)) || ''),
+          coverUrl: artworkUrl(attrs.artwork, 600) || (metaHint && metaHint.coverUrl) || null,
+          tracks: rawTracks.map(function (song) { return mapLibrarySong(song, targetSf); })
+        };
+      }
       const [metaResp, tracksResp] = await Promise.all([
         catalogGet(targetSf, '/v1/catalog/' + targetSf + '/playlists/' + encodeURIComponent(rawId), {
           l: DEFAULT_LOCALE
@@ -571,14 +972,15 @@
     if (cache.albums[key] && cache.albums[key].expiresAt > Date.now()) {
       return cache.albums[key].data;
     }
-    const body = await catalogGet(sf, '/v1/catalog/' + sf + '/albums/' + encodeURIComponent(albumId), {
-      include: 'tracks'
-    });
+    const isLibrary = String(albumId || '').startsWith('l.');
+    const body = isLibrary
+      ? await userApiRequest('GET', '/v1/me/library/albums/' + encodeURIComponent(albumId), { include: 'tracks' }, null, null, false)
+      : await catalogGet(sf, '/v1/catalog/' + sf + '/albums/' + encodeURIComponent(albumId), { include: 'tracks' });
     const rawAlbum = body && body.data && body.data[0];
     const attrs = (rawAlbum && rawAlbum.attributes) || {};
     const rawTracks = (rawAlbum && rawAlbum.relationships && rawAlbum.relationships.tracks && rawAlbum.relationships.tracks.data) ||
       (body.relationships && body.relationships.tracks && body.relationships.tracks.data) || [];
-    const tracks = rawTracks.map(function (song) { return mapSong(song, sf); });
+    const tracks = rawTracks.map(function (song) { return isLibrary ? mapLibrarySong(song, sf) : mapSong(song, sf); });
     const data = {
       id: albumId,
       name: String(attrs.name || (metaHint && metaHint.name) || 'Apple Music 专辑'),
@@ -837,7 +1239,6 @@
 
     const rawOrigin = String(host.storage.kvGet(KV_API_ORIGIN) || DEFAULT_API_ORIGIN).trim();
     const origin = rawOrigin.replace(/\/+$/, '');
-    if (!origin) return null;
     try {
       const resp = await host.net.request({
         url: origin + '/api/music/lyric',
@@ -1047,6 +1448,153 @@
       id: 'am_library_' + sf + '_' + themeId,
       title: 'Apple Music',
       subtitle: getRegionLabel(sf) + ' (' + sf.toUpperCase() + ')',
+      headerActions: [
+        { id: 'openMine', label: '我的资料库', iconName: 'music_note', isPrimary: false },
+        { id: 'openAccountPanel', label: '账号', iconName: 'account', isPrimary: false }
+      ],
+      blocks
+    };
+  }
+
+  async function buildMinePage() {
+    const cred = await loadAccountCred();
+    if (!cred) {
+      return {
+        id: 'am_mine_guest',
+        title: 'Apple Music · 我的资料库',
+        subtitle: '登录后同步 Apple Music 资料库与专属推荐',
+        headerActions: [{ id: 'openAccountPanel', label: '登录账号', iconName: 'account', isPrimary: true }],
+        blocks: [
+          {
+            id: 'am_login_guide',
+            type: 'empty_state',
+            title: '尚未登录 Apple Music 账号',
+            subtitle: '通过 Apple ID 网页登录或导入 media-user-token 后，可访问专属推荐、资料库歌单/歌曲/专辑/歌手与最近添加'
+          },
+          {
+            id: 'am_login_methods',
+            type: 'chips_bar',
+            title: '选择登录方式',
+            chips: LOGIN_METHODS.map(function (m) {
+              return { id: 'am_login_' + m.id, label: m.label, selected: false, actionId: 'startLogin', payload: { method: m.id } };
+            })
+          }
+        ]
+      };
+    }
+
+    const sf = cred.storefront || getStorefront();
+    const results = await Promise.all([
+      fetchUserRecommendations().catch(function () { return []; }),
+      fetchLibraryPaginated('/v1/me/library/playlists', 3, { limit: 100 }).catch(function () { return []; }),
+      fetchLibraryPaginated('/v1/me/library/albums', 2, { limit: 50 }).catch(function () { return []; }),
+      fetchLibraryPaginated('/v1/me/library/artists', 2, { limit: 50 }).catch(function () { return []; })
+    ]);
+    const recs = results[0];
+    const playlists = results[1].map(function (p) { return mapPlaylist(p, sf); });
+    const albums = results[2].map(mapAlbum);
+    const artists = results[3].map(mapArtist);
+
+    const blocks = [
+      {
+        id: 'am_user_hero',
+        type: 'hero_banner',
+        items: [{
+          id: 'am_me',
+          title: cred.nickname || ('Apple Music (' + sf.toUpperCase() + ')'),
+          subtitle: (cred.subscription || '已连接个人资料库') + ' · 歌单 ' + playlists.length + ' · 专辑 ' + albums.length + ' · 歌手 ' + artists.length,
+          actionId: 'openAccountPanel',
+          payload: {},
+          presentation: { coverShape: 'circle', badges: [{ text: sf.toUpperCase() }] }
+        }]
+      },
+      {
+        id: 'am_mine_quick',
+        type: 'chips_bar',
+        title: '资料库入口',
+        chips: [
+          { id: 'am_lib_songs', label: '资料库歌曲', selected: false, actionId: 'openLibrarySongs', payload: {} },
+          { id: 'am_lib_recent', label: '最近添加', selected: false, actionId: 'openRecentlyAdded', payload: {} }
+        ]
+      }
+    ];
+
+    if (recs.length) {
+      blocks.push({
+        id: 'am_me_recs',
+        type: 'horizontal_shelf',
+        title: '为你推荐',
+        items: recs.slice(0, 16).map(function (pl) {
+          return {
+            id: 'rec_' + pl.id,
+            title: pl.name,
+            subtitle: pl.author || 'Apple Music',
+            coverUrl: pl.coverUrl,
+            actionId: 'openPlaylist',
+            payload: pl.actionPayload
+          };
+        })
+      });
+    }
+    if (playlists.length) {
+      blocks.push({
+        id: 'am_me_playlists',
+        type: 'dial_grid',
+        title: '我的资料库歌单（' + playlists.length + '）',
+        columns: 2,
+        items: playlists.slice(0, 30).map(function (pl) {
+          return {
+            id: 'lib_pl_' + pl.id,
+            title: pl.name,
+            subtitle: pl.trackCount ? pl.trackCount + ' 首' : '资料库歌单',
+            coverUrl: pl.coverUrl,
+            actionId: 'openPlaylist',
+            payload: pl.actionPayload
+          };
+        })
+      });
+    }
+    if (albums.length) {
+      blocks.push({
+        id: 'am_me_albums',
+        type: 'horizontal_shelf',
+        title: '收藏的专辑（' + albums.length + '）',
+        items: albums.slice(0, 20).map(function (a) {
+          return {
+            id: 'lib_alb_' + a.id,
+            title: a.name,
+            subtitle: a.artist,
+            coverUrl: a.coverUrl,
+            actionId: 'openAlbum',
+            payload: a.actionPayload
+          };
+        })
+      });
+    }
+    if (artists.length) {
+      blocks.push({
+        id: 'am_me_artists',
+        type: 'horizontal_shelf',
+        title: '资料库歌手（' + artists.length + '）',
+        items: artists.slice(0, 20).map(function (ar) {
+          return {
+            id: 'lib_art_' + ar.id,
+            title: ar.name,
+            subtitle: '资料库歌手',
+            coverUrl: ar.coverUrl,
+            actionId: 'openArtist',
+            payload: ar.actionPayload,
+            presentation: { coverShape: 'circle' }
+          };
+        })
+      });
+    }
+
+    return {
+      id: 'am_mine_authed',
+      title: 'Apple Music · 我的资料库',
+      subtitle: (cred.nickname || getRegionLabel(sf)) + ' (' + sf.toUpperCase() + ')',
+      headerActions: [{ id: 'openAccountPanel', label: '账号管理', iconName: 'account' }],
       blocks
     };
   }
@@ -1061,7 +1609,6 @@
     const origin = String(host.storage.kvGet(KV_API_ORIGIN) || DEFAULT_API_ORIGIN)
       .trim()
       .replace(/\/+$/, '');
-    if (!origin) return null;
     const track = (args && args.track) || {};
     const extra = track.pluginExtra || {};
     const songId = String(
@@ -1164,6 +1711,37 @@
   // ---------------------------------------------------------------------------
 
   globalThis.sollinPlugin = {
+    account: accountApi,
+
+    async onToggleFavorite(args) {
+      const cred = await loadAccountCred();
+      if (!cred) return null;
+      if (cred.status === 'expired') {
+        return { ok: false, cookieExpired: true, message: 'Apple Music 登录凭证已失效，无法同步收藏，请重新登录' };
+      }
+      const track = (args && args.track) || {};
+      const extra = track.pluginExtra || {};
+      const isFav = Boolean(args && args.isFavorite);
+      const libId = String(extra.librarySongId || '').trim();
+      const songId = String(extra.songmid || extra.songId || track.id || '').replace(/^am:/i, '').trim();
+      const targetPath = libId
+        ? ('/v1/me/ratings/library-songs/' + encodeURIComponent(libId))
+        : (songId ? ('/v1/me/ratings/songs/' + encodeURIComponent(songId)) : '');
+      if (!targetPath) return { ok: false, message: '缺少 Apple Music 曲目 ID' };
+      try {
+        await userApiRequest('PUT', targetPath, null, { attributes: { value: isFav ? 1 : -1 } }, cred, false);
+        return { ok: true };
+      } catch (e) {
+        const msg = String((e && e.message) || e || '');
+        if (/401|403|unauthorized|invalid|expired|登录.*失效/i.test(msg)) {
+          cred.status = 'expired';
+          await saveAccountCred(cred).catch(() => {});
+          return { ok: false, cookieExpired: true, message: 'Apple Music 登录凭证已失效，无法同步收藏，请重新登录' };
+        }
+        return { ok: false, message: 'Apple Music 收藏同步失败：' + msg };
+      }
+    },
+
     async onSettingsChanged(values) {
       if (values && typeof values.storefront === 'string') {
         setStorefront(values.storefront);
@@ -1356,9 +1934,10 @@
       const sf = isValidStorefront(extra.storefront) ? String(extra.storefront) : getStorefront();
       let ttml = null;
       try {
-        const body = await catalogGet(sf, '/v1/catalog/' + sf + '/songs/' + encodeURIComponent(songId), {
-          include: 'lyrics'
-        });
+        const cred = await loadAccountCred();
+        const body = cred
+          ? await userApiRequest('GET', '/v1/catalog/' + sf + '/songs/' + encodeURIComponent(songId), { include: 'lyrics' }, null, cred, false)
+          : await catalogGet(sf, '/v1/catalog/' + sf + '/songs/' + encodeURIComponent(songId), { include: 'lyrics' });
         const song = body && body.data && body.data[0];
         const lyrData = song && song.relationships && song.relationships.lyrics && song.relationships.lyrics.data;
         if (Array.isArray(lyrData) && lyrData[0] && lyrData[0].attributes && lyrData[0].attributes.ttml) {
@@ -1377,6 +1956,88 @@
       const actionId = args && args.actionId;
       const payload = (args && args.payload) || {};
       const sf = isValidStorefront(payload.storefront) ? String(payload.storefront) : getStorefront();
+
+      if (actionId === 'openAccountPanel') {
+        return { openAccountPanel: true };
+      }
+      if (actionId === 'startLogin') {
+        return startLoginFlow(payload.method || 'web');
+      }
+      if (actionId === 'completeWebLogin') {
+        const map = Object.assign({}, parseCookieMap(payload.cookie || ''), payload.cookies && typeof payload.cookies === 'object' ? payload.cookies : {});
+        const token = String(map['media-user-token'] || map.mediaUserToken || '').trim();
+        if (!token) {
+          return { toast: '未检测到 media-user-token，请确认已在网页中完成 Apple ID 登录' };
+        }
+        try {
+          const saved = await hydrateAndSaveAppleAccount(token, String(payload.cookie || ''));
+          return { accountChanged: true, refreshView: true, toast: 'Apple Music 登录成功：' + (saved.nickname || saved.storefront.toUpperCase()) };
+        } catch (e) {
+          return { toast: '登录验证失败：' + String(e) };
+        }
+      }
+      if (actionId === 'completeCookieLogin') {
+        const raw = String(payload.cookie || '').trim();
+        if (!raw) return { toast: '请输入 media-user-token 或完整 Cookie' };
+        const map = parseCookieMap(raw);
+        const token = String(map['media-user-token'] || map.mediaUserToken || (raw.indexOf('=') === -1 ? raw : '')).trim();
+        if (!token) return { toast: '未找到 media-user-token，请检查格式' };
+        try {
+          const saved = await hydrateAndSaveAppleAccount(token, raw.indexOf('=') >= 0 ? raw : ('media-user-token=' + token));
+          return { accountChanged: true, refreshView: true, toast: 'Apple Music 凭证已保存：' + (saved.nickname || saved.storefront.toUpperCase()) };
+        } catch (e) {
+          return { toast: 'Token 校验失败：' + String(e) };
+        }
+      }
+      if (actionId === 'openMine') {
+        return { page: await buildMinePage() };
+      }
+      if (actionId === 'openLibrarySongs') {
+        const cred = await loadAccountCred();
+        if (!cred) return { toast: '请先登录 Apple Music 账号', openAccountPanel: true };
+        const rows = await fetchLibraryPaginated('/v1/me/library/songs', 5, { limit: 100 });
+        const tracks = rows.map(function (s) { return mapLibrarySong(s, cred.storefront || sf); });
+        cachedLibraryCollections.songs = tracks;
+        return {
+          page: buildTrackCollectionPage(
+            'am_lib_songs_page',
+            'Apple Music · 资料库歌曲',
+            '共 ' + tracks.length + ' 首',
+            tracks,
+            'playLibraryCollection',
+            { key: 'songs' }
+          )
+        };
+      }
+      if (actionId === 'openRecentlyAdded') {
+        const cred = await loadAccountCred();
+        if (!cred) return { toast: '请先登录 Apple Music 账号', openAccountPanel: true };
+        const resp = await userApiRequest('GET', '/v1/me/library/recently-added', { limit: 50 }, null, cred, false);
+        const rows = Array.isArray(resp && resp.data) ? resp.data : [];
+        const tracks = [];
+        for (let i = 0; i < rows.length; i++) {
+          const item = rows[i];
+          if (!item) continue;
+          if (item.type === 'library-songs' || item.type === 'songs') {
+            tracks.push(mapLibrarySong(item, cred.storefront || sf));
+          }
+        }
+        cachedLibraryCollections.recent = tracks;
+        return {
+          page: buildTrackCollectionPage(
+            'am_lib_recent_page',
+            'Apple Music · 最近添加',
+            '最近添加的资料库歌曲 · 共 ' + tracks.length + ' 首',
+            tracks,
+            'playLibraryCollection',
+            { key: 'recent' }
+          )
+        };
+      }
+      if (actionId === 'playLibraryCollection') {
+        const list = cachedLibraryCollections[String(payload.key || '')] || [];
+        return { playTracks: list, startIndex: Number(payload.index || 0) };
+      }
 
       if (actionId === 'switchStorefront') {
         const nextSf = setStorefront(payload.storefront);
@@ -1508,94 +2169,159 @@
       };
     }
   };
-
-  // V5: 官方风格快捷导航 + 统一封面比例（只处理首页/内容卡片，不碰数据与播放逻辑）
-  (function(p){
-    if(!p || p.__officialHomeV5) return; p.__officialHomeV5=true;
-    function quick(){ return {id:'am_v5_quick',type:'chips_bar',title:'快捷入口',chips:[
-      {id:'am_v5_cn',label:'中国区',selected:false,actionId:'switchStorefront',payload:{storefront:'cn'}},
-      {id:'am_v5_us',label:'美国区',selected:false,actionId:'switchStorefront',payload:{storefront:'us'}},
-      {id:'am_v5_theme',label:'主题歌单',selected:false,actionId:'switchTheme',payload:{themeId:'all'}}
-    ]}; }
-    function polish(blocks){ if(!Array.isArray(blocks)) return blocks; blocks.forEach(function(b){ if(b && Array.isArray(b.items)) b.items.forEach(function(it){ if(it && it.coverUrl){it.presentation=Object.assign({},it.presentation||{},{coverShape:'square'});} }); }); return blocks; }
-    if(typeof p.getHomeSections==='function'){var h=p.getHomeSections.bind(p);p.getHomeSections=async function(){var a=await h();a=Array.isArray(a)?a:[];if(!a.some(function(x){return x&&x.id==='am_v5_quick'}))a.unshift(quick());return polish(a);};}
-    if(typeof p.getLibraryPage==='function'){var g=p.getLibraryPage.bind(p);p.getLibraryPage=async function(args){var page=await g(args);if(page&&Array.isArray(page.blocks)){var root=!(args&&args.filterChipId&&args.filterChipId!=='all')&&!((args&&args.path)&&args.path!=='/');if(root&&!page.blocks.some(function(x){return x&&x.id==='am_v5_quick'}))page.blocks.unshift(quick());polish(page.blocks);}return page;};}
-  })(globalThis.sollinPlugin);
-
 })();
 
-;/* V10 action error feedback: convert uncaught action failures into a safe user-facing toast. */
-(function(){
- var p=globalThis.sollinPlugin; if(!p||p.__v10ActionErrorFeedback||typeof p.invokeAction!=="function") return;
- p.__v10ActionErrorFeedback=true;
- var invoke=p.invokeAction.bind(p);
- p.invokeAction=async function(args){
-  try { return await invoke(args); }
-  catch(err) {
-   return {toast:"操作暂时失败，请检查网络连接或稍后重试。"};
-  }
- };
-})();
+;/* V3-UI (3.x 改版 UI 线): 官方风格首页头图/金刚区 + 库页快捷入口 + 专辑三列网格.
+   Append-only patch: wraps the exported plugin object, never edits author business code.
+   V10 (action error feedback) / V16 (page cache) intentionally NOT restored. */
+(function () {
+  var p = globalThis.sollinPlugin;
+  if (!p) return;
+  var PREFIX = "am";
+  var BRAND = {
+  "id": "am.brand",
+  "type": "hero_banner",
+  "items": [
+    {
+      "id": "am_brand_item",
+      "title": "Apple Music · 听见好音乐",
+      "subtitle": "主题歌单 · 官方榜单 · 资料库",
+      "actionId": "openBoard",
+      "payload": {
+        "chartId": "most-played"
+      },
+      "presentation": {
+        "badges": [
+          {
+            "text": "Apple Music"
+          }
+        ]
+      }
+    }
+  ]
+};
+  var QUICK = {
+  "id": "am.quick",
+  "type": "chips_bar",
+  "chips": [
+    {
+      "id": "am_q_cn",
+      "label": "中国区",
+      "selected": false,
+      "actionId": "switchStorefront",
+      "payload": {
+        "storefront": "cn"
+      }
+    },
+    {
+      "id": "am_q_us",
+      "label": "美国区",
+      "selected": false,
+      "actionId": "switchStorefront",
+      "payload": {
+        "storefront": "us"
+      }
+    },
+    {
+      "id": "am_q_theme",
+      "label": "主题歌单",
+      "selected": false,
+      "actionId": "switchTheme",
+      "payload": {
+        "themeId": "all"
+      }
+    },
+    {
+      "id": "am_q_chart",
+      "label": "官方榜单",
+      "selected": false,
+      "actionId": "openBoard",
+      "payload": {
+        "chartId": "most-played"
+      }
+    }
+  ]
+};
+  var V3_ACTIONS = [
+  "openBoard",
+  "openLibrarySongs",
+  "openRecentlyAdded"
+];
+  var V3_LABELS = [
+  "官方榜单",
+  "资料库歌曲",
+  "最近添加"
+];
 
-;/* V16 page cache: short-lived, bounded, in-memory only. */
-(function(){
-  var p=globalThis.sollinPlugin;
-  if(!p||p.__v16PageCache||typeof p.getLibraryPage!=='function') return;
-  p.__v16PageCache=true;
-  var store=new Map(), totalBytes=0, MAX_ENTRIES=40, MAX_BYTES=4*1024*1024;
-  function stable(v){
-    if(v===null||typeof v!=='object') return JSON.stringify(v);
-    if(Array.isArray(v)) return '['+v.map(stable).join(',')+']';
-    return '{'+Object.keys(v).sort().map(function(k){return JSON.stringify(k)+':'+stable(v[k]);}).join(',')+'}';
-  }
-  function ttl(args, actionId){
-    var a=args||{}, q=String(a.query||a.q||a.keyword||a.searchQuery|| (a.payload&&(a.payload.query||a.payload.keyword)) || '').trim();
-    var path=String(a.path||'');
-    var act=String(actionId||a.actionId||'').toLowerCase();
-    if(a.force===true||(a.payload&&a.payload.force===true)||/refresh|reload|force|retry|clearcache/.test(act)) return 0;
-    if(q||/search/i.test(path)||/search/i.test(act)) return 60*1000;
-    if(/mine|history|recent|favorite|fav|starred|account|profile/i.test(path+' '+act)) return 90*1000;
-    if(/album|podcast|book|course|artist|playlist|detail/i.test(path+' '+act)) return 5*60*1000;
-    return 3*60*1000;
-  }
-  function read(key){
-    var x=store.get(key); if(!x) return null;
-    if(x.expires<=Date.now()){store.delete(key);totalBytes-=x.bytes;return null;}
-    store.delete(key);store.set(key,x);return x.value;
-  }
-  function write(key,value,life){
-    if(!life||!value) return;
-    var copy, raw;
-    try{raw=JSON.stringify(value);if(!raw||raw.length>MAX_BYTES)return;copy=JSON.parse(raw);}catch(_){return;}
-    var bytes=raw.length;
-    if(store.has(key)){totalBytes-=store.get(key).bytes;store.delete(key);}
-    while(store.size>=MAX_ENTRIES||totalBytes+bytes>MAX_BYTES){var first=store.keys().next().value;if(first===undefined)break;totalBytes-=store.get(first).bytes;store.delete(first);}
-    store.set(key,{value:copy,bytes:bytes,expires:Date.now()+life});totalBytes+=bytes;
-  }
-  function clear(){store.clear();totalBytes=0;}
-  function isMutation(action){return /^(?:toggle|like|unlike|favorite|unfavorite|collect|uncollect|save|delete|remove|add|create|edit|update|login|logout|complete|switch|follow|unfollow|subscribe|unsubscribe|mark|clear|renew|refresh|reload|retry)/i.test(String(action||''));}
-  var originalPage=p.getLibraryPage.bind(p);
-  p.getLibraryPage=async function(args){
-    var life=ttl(args,'');
-    if(!life)return await originalPage(args);
-    var key='library:'+stable(args||{}), cached=read(key);
-    if(cached)return cached;
-    var result=await originalPage(args);
-    write(key,result,life);
-    return result;
-  };
-  if(typeof p.invokeAction==='function'){
-    var originalAction=p.invokeAction.bind(p);
-    p.invokeAction=async function(args){
-      var action=String(args&&(args.actionId||args.id)||''), payload=(args&&args.payload)||{};
-      if(isMutation(action))clear();
-      var life=ttl(args,action), key='action:'+action+':'+stable(payload);
-      if(life){var cached=read(key);if(cached)return cached;}
-      var result=await originalAction(args);
-      if(result&&result.page&&life)write(key,result,life);
-      if(result&&(result.accountChanged||result.refreshView||result.refreshLibrary||result.invalidateCache))clear();
-      return result;
+  /* L1: official-style home header + quick navigation */
+  if (typeof p.getHomeSections === 'function' && !p.__v3HomeUi) {
+    var rawHome = p.getHomeSections.bind(p);
+    p.getHomeSections = async function () {
+      var sections = await rawHome.apply(p, arguments);
+      if (!Array.isArray(sections)) return sections;
+      if (!sections.some(function (b) { return b && b.id === BRAND.id; })) {
+        sections.unshift(BRAND, QUICK);
+      }
+      return sections;
     };
+    p.__v3HomeUi = true;
+  }
+
+  /* L2 (V3 corrected): quick-entry card grid at the root of the library page */
+  if (typeof p.getLibraryPage === 'function' && !p.__v3LibraryUi) {
+    var rawLib = p.getLibraryPage.bind(p);
+    p.getLibraryPage = async function (args) {
+      var page = await rawLib(args);
+      if (!page || !Array.isArray(page.blocks)) return page;
+      var chip = args && args.filterChipId != null ? String(args.filterChipId) : '';
+      if (chip && chip !== 'default') return page;
+      if (page.blocks.some(function (b) { return b && b.id === PREFIX + '_v4_home_quick'; })) return page;
+      page.blocks.forEach(function (b) {
+        if (b && typeof b === 'object' && b.type === 'grouped_cards') b.columns = 2;
+      });
+      var items = V3_ACTIONS.map(function (a, i) {
+        return { id: PREFIX + '_v4_quick_' + i, title: V3_LABELS[i], subtitle: '快速进入', actionId: a, payload: {} };
+      });
+      page.blocks.unshift({
+        id: PREFIX + '_v4_home_quick', type: 'grouped_cards',
+        title: '快捷入口', columns: 2, items: items
+      });
+      return page;
+    };
+    p.__v3LibraryUi = true;
+  }
+
+  /* L3 (V7): album collections use a consistent three-column grid */
+  if (!p.__v3AlbumGrid) {
+    function normalize(page) {
+      if (!page || !Array.isArray(page.blocks)) return page;
+      page.blocks.forEach(function (b) {
+        if (!b || typeof b !== 'object') return;
+        var title = String(b.title || ''), id = String(b.id || '');
+        var items = Array.isArray(b.items) ? b.items : [];
+        var albumLike = /专辑|album/i.test(title + ' ' + id) || items.some(function (it) {
+          return it && (/openAlbum/i.test(String(it.actionId || '')) || /^al_/.test(String(it.id || '')));
+        });
+        if (albumLike) {
+          if (b.type === 'horizontal_shelf') b.type = 'dial_grid';
+          if (b.type === 'dial_grid') b.columns = 3;
+        }
+      });
+      return page;
+    }
+    if (typeof p.getLibraryPage === 'function') {
+      var get = p.getLibraryPage.bind(p);
+      p.getLibraryPage = async function (args) { return normalize(await get(args)); };
+    }
+    if (typeof p.invokeAction === 'function') {
+      var invoke = p.invokeAction.bind(p);
+      p.invokeAction = async function (args) {
+        var result = await invoke(args);
+        if (result && result.page) result.page = normalize(result.page);
+        return result;
+      };
+    }
+    p.__v3AlbumGrid = true;
   }
 })();
 

@@ -1,9 +1,585 @@
 (function() {
   const DEVICE_ID = '963B7AA0D21511ED807EE5846EC87D20';
   const SIG_MD5 = '6cdc72a439cef99a3418d2a78aa28c73';
+  const ACCOUNT_SECRET_KEY = 'mg_account_cred';
+  const MIGU_SOURCE_ID = '220024';
+  const WEB_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36';
   const PLAZA_HEADERS = {
     'User-Agent': 'Mozilla/5.0 (iPhone; CPU iPhone OS 13_2_3 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/13.0.3 Mobile/15E148 Safari/604.1',
     Referer: 'https://m.music.migu.cn/'
+  };
+
+  const LOGIN_METHODS = [
+    { id: 'qr', label: '咪咕 App 扫码登录', kind: 'qr', subtitle: '打开手机端咪咕音乐 App 扫码确认' },
+    { id: 'phone_sms', label: '手机号短信登录', kind: 'form', subtitle: '使用中国移动/咪咕绑定手机号验证码登录' },
+    { id: 'web', label: '咪咕网页登录', kind: 'web', subtitle: '打开咪咕音乐网页版登录（支持图形验证码/密码）' },
+    { id: 'cookie', label: '手动导入 Cookie', kind: 'cookie', subtitle: '粘贴咪咕音乐 Cookie 字符串或 JSON' }
+  ];
+
+  const qrSessions = {};
+  const smsSessions = {};
+  let cachedRsaKey = null;
+
+  function maskId(id) {
+    const s = String(id || '').trim();
+    if (!s) return '';
+    if (s.length <= 4) return s;
+    return s.slice(0, 2) + '****' + s.slice(-2);
+  }
+
+  function randomHex(len) {
+    try {
+      const bytes = host.utils.crypto.randomBytes(Math.ceil(len / 2));
+      return host.utils.buffer.bufToString(bytes, 'hex').slice(0, len);
+    } catch (_) {
+      let out = '';
+      for (let i = 0; i < len; i++) out += Math.floor(Math.random() * 16).toString(16);
+      return out;
+    }
+  }
+
+  function parseCookieMap(raw) {
+    const out = {};
+    const str = String(raw || '').trim();
+    if (!str) return out;
+    if (str.startsWith('{') && str.endsWith('}')) {
+      try {
+        const obj = JSON.parse(str);
+        if (obj && typeof obj === 'object') {
+          for (const k of Object.keys(obj)) {
+            if (obj[k] != null && obj[k] !== '') out[k] = String(obj[k]);
+          }
+          return out;
+        }
+      } catch (_) {}
+    }
+    for (const part of str.split(/[;\n]+/)) {
+      const idx = part.indexOf('=');
+      if (idx <= 0) continue;
+      const k = part.slice(0, idx).trim();
+      const v = part.slice(idx + 1).trim();
+      if (k && v) out[k] = v;
+    }
+    return out;
+  }
+
+  function mergeSetCookies(jar, setCookies) {
+    const next = Object.assign({}, jar || {});
+    if (!Array.isArray(setCookies)) return next;
+    for (const line of setCookies) {
+      const first = String(line || '').split(';')[0];
+      const idx = first.indexOf('=');
+      if (idx <= 0) continue;
+      const k = first.slice(0, idx).trim();
+      const v = first.slice(idx + 1).trim();
+      if (k && v && v !== 'deleted') next[k] = v;
+    }
+    return next;
+  }
+
+  function serializeCookies(jar) {
+    const parts = [];
+    for (const k of Object.keys(jar || {})) {
+      if (jar[k]) parts.push(k + '=' + jar[k]);
+    }
+    return parts.join('; ');
+  }
+
+  function extractUidFromCookiesOrUrl(jar, urlStr, resultObj) {
+    const candidates = [
+      resultObj && (resultObj.uid || resultObj.userId || resultObj.userid)
+    ];
+    if (urlStr) {
+      const m = String(urlStr).match(/[?&](?:uid|userId|userid|miguUid)=([0-9]{5,14})/i);
+      if (m) candidates.push(m[1]);
+    }
+    for (const key of Object.keys(jar || {})) {
+      const lk = key.toLowerCase();
+      if (['uid', 'userid', 'user_id', 'miguuid', 'migu_uid', 'music_uid', 'mg_uid'].indexOf(lk) !== -1) {
+        if (/^[0-9]{5,14}$/.test(String(jar[key]))) candidates.push(String(jar[key]));
+      }
+    }
+    for (const c of candidates) {
+      if (c && String(c).trim()) return String(c).trim();
+    }
+    return '';
+  }
+
+  async function loadAccountCred() {
+    if (!host.storage || !host.storage.secretGet) return null;
+    try {
+      const raw = await host.storage.secretGet(ACCOUNT_SECRET_KEY);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      if (!parsed || !parsed.cookie) return null;
+      return parsed;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  async function saveAccountCred(cred) {
+    if (!host.storage || !host.storage.secretSet) return;
+    await host.storage.secretSet(ACCOUNT_SECRET_KEY, JSON.stringify(cred));
+  }
+
+  async function clearAccountCred() {
+    if (host.storage && host.storage.secretDelete) {
+      await host.storage.secretDelete(ACCOUNT_SECRET_KEY);
+    }
+  }
+
+  function modPowBigInt(base, exp, mod) {
+    let result = 1n;
+    let b = base % mod;
+    let e = exp;
+    while (e > 0n) {
+      if (e & 1n) result = (result * b) % mod;
+      e >>= 1n;
+      b = (b * b) % mod;
+    }
+    return result;
+  }
+
+  function rsaEncryptPKCS1Hex(text, modulusHex, exponentHex) {
+    const k = Math.ceil(modulusHex.length / 2);
+    const msgBytes = host.utils.buffer.from(String(text), 'utf8');
+    if (msgBytes.length > k - 11) throw new Error('RSA plaintext too long');
+    const psLen = k - msgBytes.length - 3;
+    const padded = new Uint8Array(k);
+    padded[0] = 0x00;
+    padded[1] = 0x02;
+    const rnd = host.utils.crypto.randomBytes(psLen + 16);
+    let ri = 0;
+    for (let i = 0; i < psLen; i++) {
+      let b = rnd[ri++ % rnd.length] & 0xff;
+      if (b === 0) b = ((i * 37 + 19) % 254) + 1;
+      padded[2 + i] = b;
+    }
+    padded[2 + psLen] = 0x00;
+    for (let i = 0; i < msgBytes.length; i++) padded[3 + psLen + i] = msgBytes[i];
+    const mHex = host.utils.buffer.bufToString(padded, 'hex');
+    const c = modPowBigInt(BigInt('0x' + mHex), BigInt('0x' + (exponentHex || '010001')), BigInt('0x' + modulusHex));
+    return c.toString(16).padStart(k * 2, '0');
+  }
+
+  async function fetchMiguRsaKey() {
+    if (cachedRsaKey && Date.now() - cachedRsaKey.ts < 30 * 60 * 1000) return cachedRsaKey;
+    const resp = await host.net.request({
+      url: 'https://passport.migu.cn/password/publickey',
+      method: 'POST',
+      headers: {
+        'User-Agent': WEB_UA,
+        Referer: 'https://passport.migu.cn/login?sourceid=' + MIGU_SOURCE_ID,
+        'X-Requested-With': 'XMLHttpRequest',
+        Accept: 'application/json, text/javascript, */*; q=0.01'
+      }
+    });
+    const res = resp && resp.body && resp.body.result;
+    if (!res || !res.modulus) throw new Error('获取咪咕加密公钥失败');
+    cachedRsaKey = { modulus: String(res.modulus), exponent: String(res.publicExponent || '010001'), ts: Date.now() };
+    return cachedRsaKey;
+  }
+
+  async function exchangeMiguSsoTicket(resultObj, initialJar, loginType) {
+    let jar = Object.assign({}, initialJar || {});
+    let target = String((resultObj && (resultObj.redirectURL || resultObj.redirectUrl || resultObj.url)) || ('https://passport.migu.cn/sso/login?sourceid=' + MIGU_SOURCE_ID));
+    const token = String((resultObj && (resultObj.token || resultObj.ticket || resultObj.st || resultObj.authTicket)) || '').trim();
+    if (token) {
+      const sep = target.indexOf('?') === -1 ? '?' : '&';
+      if (loginType === 'QRCSSO') {
+        target += sep + 'token=' + encodeURIComponent(token) + '&logintype=QRCSSO&qrclogin=1&callbackURL=' + encodeURIComponent('https://music.migu.cn/');
+      } else {
+        target += sep + 'token=' + encodeURIComponent(token) + '&logintype=SMS_CODE';
+      }
+    }
+    let referer = 'https://passport.migu.cn/login?sourceid=' + MIGU_SOURCE_ID;
+    let landedUrl = target;
+    for (let hop = 0; hop < 6; hop++) {
+      const resp = await host.net.request({
+        url: target,
+        method: 'GET',
+        followRedirects: false,
+        headers: {
+          'User-Agent': WEB_UA,
+          Referer: referer,
+          Cookie: serializeCookies(jar)
+        }
+      });
+      jar = mergeSetCookies(jar, resp.setCookies);
+      const loc = resp.headers && (resp.headers.location || resp.headers.Location);
+      if (loc && resp.statusCode >= 300 && resp.statusCode < 400) {
+        referer = target;
+        target = String(loc).startsWith('/') ? ('https://passport.migu.cn' + loc) : String(loc);
+        landedUrl = target;
+        continue;
+      }
+      break;
+    }
+    const uid = extractUidFromCookiesOrUrl(jar, landedUrl, resultObj);
+    return { jar, cookie: serializeCookies(jar), uid };
+  }
+
+  async function miguPcGet(path, cred) {
+    const headers = {
+      'User-Agent': WEB_UA,
+      Referer: 'https://music.migu.cn/'
+    };
+    if (cred && cred.cookie) headers.Cookie = cred.cookie;
+    if (cred && cred.uid) headers.uid = String(cred.uid);
+    const resp = await host.net.request({
+      url: 'https://app.u.nf.migu.cn' + path,
+      method: 'GET',
+      headers
+    });
+    return resp.body || {};
+  }
+
+  async function fetchMiguUserProfile(cred) {
+    if (!cred || !cred.cookie) return { ok: false, expired: false };
+    try {
+      const body = await miguPcGet('/pc/user/h5/queryUserInfo/v1.0', cred);
+      const infoText = String(body.info || '');
+      if (/登录已失效|登录失效|未登录|未授权|token已失效/.test(infoText)) {
+        return { ok: false, expired: true, message: infoText };
+      }
+      const u = body.userInfoItem || (body.data && body.data.userInfoItem) || null;
+      if (body.code === '000000' && u) {
+        return {
+          ok: true,
+          uid: String(u.uid || u.userId || cred.uid || ''),
+          nickname: String(u.nickName || u.nickname || u.name || ''),
+          avatarUrl: normalizeCover(u.bigIcon || u.middleIcon || u.smallIcon || u.icon),
+          vipLabel: String(u.vipName || u.memberName || (Number(u.vipType || u.vipLevel || 0) > 0 ? '咪咕白金会员' : '普通用户'))
+        };
+      }
+    } catch (_) {}
+    try {
+      const body = await miguPcGet('/pc/user/home-page/trust-uid/v1.0', cred);
+      const d = body && body.code === '000000' && body.data;
+      if (d) {
+        const u = d.userInfo || d;
+        return {
+          ok: true,
+          uid: String(u.uid || u.userId || cred.uid || ''),
+          nickname: String(u.nickName || u.nickname || cred.nickname || ''),
+          avatarUrl: normalizeCover(u.bigIcon || u.avatar || (u.imgItem && u.imgItem.img) || cred.avatarUrl),
+          vipLabel: String(u.vipName || u.memberName || cred.vipLabel || '已登录')
+        };
+      }
+    } catch (_) {}
+    return { ok: false, expired: false };
+  }
+
+  async function fetchMiguHomePageLibrary(cred) {
+    if (!cred || !cred.cookie) return { created: [], collected: [], likedPlaylistId: '' };
+    const body = await miguPcGet('/pc/user/home-page/trust-uid/v1.0', cred);
+    const d = (body && body.data) || {};
+    function mapPl(item) {
+      return {
+        id: String(item.musicListId || item.id || ''),
+        name: String(item.title || item.musicListName || '未命名歌单'),
+        total: Number(item.musicNum || item.songCount || 0),
+        coverUrl: normalizeCover((item.imgItem && (item.imgItem.img || item.imgItem.webpImg)) || item.img),
+        author: String(item.ownerName || ''),
+        desc: String(item.summary || '')
+      };
+    }
+    const createdRaw = (d.myCreatedMusicLists && d.myCreatedMusicLists.createdMusicLists) || [];
+    const collectedRaw = (d.myCollectedMusicLists && d.myCollectedMusicLists.collectMusicLists) || [];
+    let likedPlaylistId = '';
+    const priv = Array.isArray(d.userPrivateItems) ? d.userPrivateItems : [];
+    for (const item of priv) {
+      if (item && String(item.title || '').indexOf('喜欢') !== -1) {
+        const m = String(item.actionUrl || '').match(/musicListId=(\d+)/);
+        if (m) { likedPlaylistId = m[1]; break; }
+      }
+    }
+    return {
+      created: createdRaw.map(mapPl).filter(p => p.id),
+      collected: collectedRaw.map(mapPl).filter(p => p.id),
+      likedPlaylistId
+    };
+  }
+
+  async function fetchMiguRealAlbumDetail(albumId, fallbackMeta) {
+    const idStr = String(albumId || '').trim();
+    if (!idStr) return null;
+    try {
+      const [metaBody, songBody] = await Promise.all([
+        miguPcGet('/pc/resource/album/v2.0?albumId=' + encodeURIComponent(idStr), null).catch(() => ({})),
+        miguPcGet('/pc/resource/album/song/v2.0?albumId=' + encodeURIComponent(idStr) + '&pageNo=1&pageSize=100', null).catch(() => ({}))
+      ]);
+      const md = (metaBody && metaBody.data) || {};
+      const sd = (songBody && songBody.data) || {};
+      const list = Array.isArray(sd.songList) ? sd.songList : [];
+      if (!list.length) return null;
+      const artist = Array.isArray(md.singerList)
+        ? md.singerList.map(s => s && s.name).filter(Boolean).join('、')
+        : ((fallbackMeta && fallbackMeta.artist) || '');
+      return {
+        name: String(md.title || (fallbackMeta && fallbackMeta.name) || '咪咕专辑'),
+        artist: artist || '咪咕专辑',
+        coverUrl: normalizeCover((Array.isArray(md.imgItems) && md.imgItems[0] && md.imgItems[0].img) || (fallbackMeta && fallbackMeta.coverUrl)),
+        publishDate: String(md.publishDate || ''),
+        tracks: list.map(mapSong)
+      };
+    } catch (_) {
+      return null;
+    }
+  }
+
+  async function fetchMiguPcDiscovery() {
+    const out = { recSongs: [], newAlbums: [] };
+    try {
+      const body = await miguPcGet('/pc/bmw/page-data/music-index-show/v2.0?templateVersion=1', null);
+      const contents = (body && body.data && Array.isArray(body.data.contents)) ? body.data.contents : [];
+      const contentIds = [];
+      for (const block of contents) {
+        if (!block) continue;
+        const view = String(block.view || '');
+        const items = Array.isArray(block.contents) ? block.contents : [];
+        if (view === 'ZJ-Song-Scroll' || view === 'ZJ-Rec-Song-Compound') {
+          for (const it of items) {
+            const cid = String((it && (it.resId || it.contentId)) || '').trim();
+            if (cid && contentIds.indexOf(cid) === -1) contentIds.push(cid);
+          }
+        } else if (view === 'ZJ-Album-Scroll') {
+          for (const it of items) {
+            const action = String((it && it.action) || '');
+            const m = action.match(/album-info\?id=(\d+)/);
+            if (!m) continue;
+            out.newAlbums.push({
+              id: m[1],
+              name: String(it.txt || '新碟'),
+              artist: String(it.txt2 || ''),
+              coverUrl: normalizeCover(it.img)
+            });
+          }
+        }
+      }
+      if (contentIds.length) {
+        const batch = await miguPcGet('/pc/resource/song/by-contentids/v2.0?contentId=' + encodeURIComponent(contentIds.slice(0, 30).join('|')), null);
+        const rows = Array.isArray(batch && batch.data) ? batch.data : [];
+        out.recSongs = rows.map(mapSong);
+      }
+    } catch (_) {}
+    return out;
+  }
+
+  function buildAccountSummary(cred) {
+    if (!cred || !cred.cookie) {
+      return {
+        pluginName: '咪咕音乐 (MG)',
+        loggedIn: false,
+        status: 'loggedOut',
+        description: '支持咪咕 App 扫码、手机号 RSA 短信验证码、网页或 Cookie 登录，解锁我喜欢与个人歌单',
+        supportsRenewal: false,
+        canRenew: false,
+        loginMethods: LOGIN_METHODS
+      };
+    }
+    const details = {};
+    if (cred.uid) details['用户 ID'] = maskId(cred.uid);
+    if (cred.vipLabel) details['会员状态'] = cred.vipLabel;
+    if (cred.loginMethod) details['登录方式'] = cred.loginMethod;
+    return {
+      pluginName: '咪咕音乐 (MG)',
+      loggedIn: true,
+      status: cred.status || 'healthy',
+      accountIdMasked: cred.uid ? maskId(cred.uid) : '已登录',
+      nickname: cred.nickname || (cred.uid ? '咪咕用户 ' + maskId(cred.uid) : '咪咕用户'),
+      avatarUrl: cred.avatarUrl || null,
+      description: cred.vipLabel ? ('当前状态：' + cred.vipLabel) : '已连接咪咕音乐账号',
+      details,
+      supportsRenewal: false,
+      canRenew: false,
+      lastVerifiedAt: cred.lastVerifiedAt || null,
+      loginMethods: LOGIN_METHODS
+    };
+  }
+
+  async function hydrateAndSaveMiguAccount(cookieStr, uidHint, loginMethodLabel) {
+    const base = {
+      cookie: String(cookieStr || '').trim(),
+      uid: String(uidHint || '').trim(),
+      nickname: '',
+      avatarUrl: null,
+      vipLabel: '',
+      loginMethod: loginMethodLabel || '咪咕登录',
+      status: 'healthy',
+      lastVerifiedAt: Math.floor(Date.now() / 1000)
+    };
+    const prof = await fetchMiguUserProfile(base).catch(() => ({ ok: false }));
+    if (prof.ok) {
+      if (prof.uid) base.uid = prof.uid;
+      if (prof.nickname) base.nickname = prof.nickname;
+      if (prof.avatarUrl) base.avatarUrl = prof.avatarUrl;
+      if (prof.vipLabel) base.vipLabel = prof.vipLabel;
+    }
+    await saveAccountCred(base);
+    return base;
+  }
+
+  async function startLoginFlow(method) {
+    const m = String(method || 'qr').trim().toLowerCase();
+    if (m === 'cookie') {
+      return {
+        formAuth: {
+          sessionId: 'mg_cookie_' + Date.now(),
+          title: '导入咪咕音乐 Cookie',
+          subtitle: '粘贴来自 music.migu.cn 的 Cookie 字符串',
+          allowPasteFieldKey: 'cookie',
+          submitActionId: 'completeCookieLogin',
+          submitLabel: '验证并保存',
+          fields: [
+            { key: 'cookie', label: 'Cookie 字符串', placeholder: 'LTToken=...; ...', multiline: true }
+          ]
+        }
+      };
+    }
+    if (m === 'web') {
+      return {
+        webAuth: {
+          sessionId: 'mg_web_' + Date.now(),
+          title: '咪咕音乐网页登录',
+          url: 'https://music.migu.cn/v5/',
+          userAgent: WEB_UA,
+          desktopMode: true,
+          captureDomains: ['https://music.migu.cn/', 'https://passport.migu.cn/', 'https://app.u.nf.migu.cn/'],
+          requiredCookies: ['LTToken', 'migu_music_status', 'SESSION'],
+          helperText: '请在咪咕音乐网页版完成登录后点击右上角「完成登录」',
+          completeActionId: 'completeWebLogin'
+        }
+      };
+    }
+    if (m === 'phone_sms') {
+      const sid = 'mg_sms_' + Date.now() + '_' + randomHex(6);
+      smsSessions[sid] = { jar: {}, createdAt: Date.now() };
+      return {
+        formAuth: {
+          sessionId: sid,
+          title: '咪咕手机号短信登录',
+          subtitle: '使用咪咕通行证 RSA 加密发送并校验短信验证码',
+          helperText: '如触发风控图形验证码，请改用「咪咕网页登录」或「扫码登录」',
+          submitActionId: 'submitMiguSmsLogin',
+          submitLabel: '确认登录',
+          extraActions: [
+            { id: 'send_sms', label: '发送验证码', actionId: 'sendMiguSmsCode', isPrimary: false }
+          ],
+          fields: [
+            { key: 'phone', label: '手机号', placeholder: '请输入 11 位手机号', keyboardType: 'phone' },
+            { key: 'code', label: '短信验证码', placeholder: '收到短信后填写', keyboardType: 'number' }
+          ]
+        }
+      };
+    }
+    // Default: Migu Passport QR Login
+    const resp = await host.net.request({
+      url: 'https://passport.migu.cn/api/qrcWeb/qrcLogin?sourceid=' + MIGU_SOURCE_ID + '&isAsync=true',
+      method: 'GET',
+      headers: {
+        'User-Agent': WEB_UA,
+        Referer: 'https://passport.migu.cn/login?sourceid=' + MIGU_SOURCE_ID
+      }
+    });
+    const body = resp.body || {};
+    const res = body.result || {};
+    const qrcSid = String(res.qrc_sessionid || '').trim();
+    const qrcUrl = String(res.qrcUrl || '').trim();
+    if (!qrcSid || !qrcUrl) {
+      return { toast: '获取咪咕登录二维码失败，请稍后重试或改用网页登录' };
+    }
+    const jar = mergeSetCookies({}, resp.setCookies);
+    const sessionId = 'mg_qr_' + Date.now() + '_' + randomHex(6);
+    qrSessions[sessionId] = { qrcSid, jar, createdAt: Date.now() };
+    return {
+      qrAuth: {
+        title: '咪咕音乐 App 扫码登录',
+        subtitle: '打开手机端咪咕音乐 App 扫描二维码确认登录',
+        sessionId,
+        qrImageBase64: qrcUrl.replace(/^data:image\/[^;]+;base64,/i, ''),
+        qrData: '',
+        pollActionId: 'account.pollLogin'
+      }
+    };
+  }
+
+  const accountApi = {
+    async getSummary() {
+      const cred = await loadAccountCred();
+      return buildAccountSummary(cred);
+    },
+    async startLogin(args) {
+      return startLoginFlow(args && args.method);
+    },
+    async pollLogin(args) {
+      const sessionId = String((args && args.sessionId) || '');
+      const sess = qrSessions[sessionId];
+      if (!sess || !sess.qrcSid) return { status: 'expired', message: '二维码会话已失效，请刷新' };
+      try {
+        const resp = await host.net.request({
+          url: 'https://passport.migu.cn/api/qrcWeb/qrcquery?isAsync=true&sourceid=' + MIGU_SOURCE_ID + '&qrc_sessionid=' + encodeURIComponent(sess.qrcSid),
+          method: 'GET',
+          headers: {
+            'User-Agent': WEB_UA,
+            Referer: 'https://passport.migu.cn/login?sourceid=' + MIGU_SOURCE_ID,
+            Cookie: serializeCookies(sess.jar)
+          }
+        });
+        sess.jar = mergeSetCookies(sess.jar, resp.setCookies);
+        const body = resp.body || {};
+        const status = Number(body.status);
+        if (status === 4074) return { status: 'waiting', message: '请使用咪咕音乐 App 扫码登录' };
+        if (status === 4073) return { status: 'scanned', message: '已扫码，请在手机上点击确认' };
+        if (status === 4072 || status === 4076 || /失效|过期|超时|expire/i.test(String(body.message || ''))) {
+          delete qrSessions[sessionId];
+          return { status: 'expired', message: '二维码已过期，请刷新重试' };
+        }
+        if (status === 2000 && body.result) {
+          delete qrSessions[sessionId];
+          const exchanged = await exchangeMiguSsoTicket(body.result, sess.jar, 'QRCSSO');
+          const saved = await hydrateAndSaveMiguAccount(exchanged.cookie, exchanged.uid, '咪咕 App 扫码');
+          return { status: 'authenticated', accountChanged: true, message: '欢迎回来，' + (saved.nickname || '咪咕用户') };
+        }
+        return { status: 'waiting', message: String(body.message || '等待扫码…') };
+      } catch (e) {
+        return { status: 'error', message: '状态检测失败：' + String(e) };
+      }
+    },
+    async checkHealth() {
+      const cred = await loadAccountCred();
+      if (!cred) return { outcome: 'needsLogin', message: '尚未登录咪咕音乐账号', summary: buildAccountSummary(null) };
+      try {
+        const prof = await fetchMiguUserProfile(cred);
+        if (prof.ok) {
+          if (prof.uid) cred.uid = prof.uid;
+          if (prof.nickname) cred.nickname = prof.nickname;
+          if (prof.avatarUrl) cred.avatarUrl = prof.avatarUrl;
+          if (prof.vipLabel) cred.vipLabel = prof.vipLabel;
+          cred.status = 'healthy';
+          cred.lastVerifiedAt = Math.floor(Date.now() / 1000);
+          await saveAccountCred(cred);
+          return { outcome: 'success', message: '咪咕登录态有效', summary: buildAccountSummary(cred) };
+        }
+        if (prof.expired) {
+          cred.status = 'expired';
+          await saveAccountCred(cred);
+          return { outcome: 'needsLogin', message: '咪咕登录态已失效，请重新登录', summary: buildAccountSummary(cred) };
+        }
+        cred.status = 'degraded';
+        await saveAccountCred(cred);
+        return { outcome: 'failed', message: '暂未获取到完整用户信息，请稍后再试', summary: buildAccountSummary(cred) };
+      } catch (e) {
+        cred.status = 'degraded';
+        await saveAccountCred(cred);
+        return { outcome: 'failed', message: '网络异常：' + String(e), summary: buildAccountSummary(cred) };
+      }
+    },
+    async logout() {
+      await clearAccountCred();
+      return { outcome: 'success', message: '已退出咪咕音乐账号', summary: buildAccountSummary(null) };
+    }
   };
 
   const BOARDS = [
@@ -32,28 +608,6 @@
   const MG_PL_VIEW_PAGES = 6;
   const MG_PL_VIEW_SIZE = MG_PL_API_LIMIT * MG_PL_VIEW_PAGES;
 
-  // 统一网络层：所有 host.net.request 都走这里，缺省 15s 超时兜底，
-  // 慢网/接口挂起时快速失败走既有 catch 分支，不再无限挂起。
-  function netReq(opts) {
-    const o = opts || {};
-    if (o.timeoutMs == null) o.timeoutMs = 15000;
-    const method = String(o.method || 'GET').toUpperCase();
-    if (method !== 'GET') return host.net.request(o);
-    // 合并同一时刻完全相同的只读请求；不缓存响应，结束后立即释放。
-    const key = JSON.stringify([o.url || '', o.headers || {}, o.timeoutMs]);
-    if (netReq._inflight[key]) return netReq._inflight[key];
-    let request;
-    try { request = Promise.resolve(host.net.request(o)); }
-    catch (error) { return Promise.reject(error); }
-    netReq._inflight[key] = request;
-    request.then(
-      function () { if (netReq._inflight[key] === request) delete netReq._inflight[key]; },
-      function () { if (netReq._inflight[key] === request) delete netReq._inflight[key]; }
-    );
-    return request;
-  }
-  netReq._inflight = Object.create(null);
-
   let cachedTags = null;
   const cachedBoards = {};
   const cachedPlaylistInfo = {};
@@ -80,11 +634,16 @@
     if (!raw) return null;
     let url = String(raw).trim();
     if (!url || url === 'null' || url === 'undefined') return null;
-    if (url.startsWith('//')) return 'https:' + url;
-    if (!/^https?:\/\//i.test(url)) {
-      return 'https://d.musicapp.migu.cn' + (url.startsWith('/') ? '' : '/') + url;
+    if (url.startsWith('//')) url = 'https:' + url;
+    else if (!/^https?:\/\//i.test(url)) {
+      url = 'https://d.musicapp.migu.cn' + (url.startsWith('/') ? '' : '/') + url;
+    } else {
+      url = url.replace(/^http:\/\//i, 'https://');
     }
-    return url.replace(/^http:\/\//i, 'https://');
+    if (/migu\.cn/i.test(url)) {
+      url = url.replace(/([?&]size=)\d+/i, '$11200');
+    }
+    return url;
   }
 
   function parseDurationMs(data) {
@@ -104,10 +663,10 @@
   function extractSongCover(data) {
     let raw = data.img3 || data.img2 || data.img1 || null;
     if (!raw && Array.isArray(data.albumImgs) && data.albumImgs.length) {
-      const mid = data.albumImgs.find(x => x && x.imgSizeType === '02') ||
-        data.albumImgs.find(x => x && x.imgSizeType === '03') ||
+      const best = data.albumImgs.find(x => x && x.imgSizeType === '03') ||
+        data.albumImgs.find(x => x && x.imgSizeType === '02') ||
         data.albumImgs[0];
-      raw = mid && mid.img;
+      raw = best && best.img;
     }
     if (!raw && Array.isArray(data.imgItems) && data.imgItems.length) {
       raw = data.imgItems[0] && data.imgItems[0].img;
@@ -147,6 +706,7 @@
       pluginExtra: {
         songmid: String(data.songId || cid),
         copyrightId: cid,
+        contentId: String(data.contentId || ''),
         lrcUrl: data.lrcUrl || data.lyricUrl || null,
         types,
         _types
@@ -157,7 +717,7 @@
   async function fetchBoardTracks(columnId) {
     const idStr = String(columnId || '27186466');
     if (cachedBoards[idStr] && cachedBoards[idStr].length) return cachedBoards[idStr];
-    const resp = await netReq({
+    const resp = await host.net.request({
       url: 'https://app.c.nf.migu.cn/MIGUM2.0/v1.0/content/querycontentbyId.do?columnId=' + encodeURIComponent(idStr) + '&needAll=0',
       method: 'GET'
     });
@@ -180,7 +740,7 @@
     let hotTag = DEFAULT_HOT_TAGS;
     let groups = [];
     try {
-      const resp = await netReq({
+      const resp = await host.net.request({
         url: 'https://app.c.nf.migu.cn/pc/v1.0/template/musiclistplaza-taglist/release',
         method: 'GET',
         headers: PLAZA_HEADERS
@@ -236,7 +796,7 @@
       ? 'https://app.c.nf.migu.cn/pc/bmw/page-data/playlist-square-recommend/v1.0?templateVersion=2&pageNo=' + pg
       : 'https://app.c.nf.migu.cn/pc/v1.0/template/musiclistplaza-listbytag/release?pageNumber=' + pg + '&templateVersion=2&tagId=' + encodeURIComponent(tId);
 
-    const resp = await netReq({ url, method: 'GET', headers: PLAZA_HEADERS });
+    const resp = await host.net.request({ url, method: 'GET', headers: PLAZA_HEADERS });
     const data = resp.body && resp.body.code === '000000' && resp.body.data;
     const list = [];
 
@@ -269,10 +829,12 @@
   }
 
   async function fetchPlaylistSongChunk(idStr, apiPage) {
-    const resp = await netReq({
+    const cred = await loadAccountCred();
+    const headers = Object.assign({ channel: '0140210' }, PLAZA_HEADERS, cred && cred.cookie ? { Cookie: cred.cookie, Referer: 'https://music.migu.cn/' } : {});
+    const resp = await host.net.request({
       url: 'https://app.c.nf.migu.cn/MIGUM3.0/resource/playlist/song/v2.0?pageNo=' + apiPage + '&pageSize=' + MG_PL_API_LIMIT + '&playlistId=' + encodeURIComponent(idStr),
       method: 'GET',
-      headers: PLAZA_HEADERS
+      headers
     });
     const data = (resp.body && resp.body.data) || {};
     return {
@@ -296,7 +858,7 @@
       fetchPlaylistSongChunk(idStr, firstApiPage),
       cachedPlaylistInfo[idStr]
         ? Promise.resolve(null)
-        : netReq({
+        : host.net.request({
             url: 'https://c.musicapp.migu.cn/MIGUM3.0/resource/playlist/v2.0?playlistId=' + encodeURIComponent(idStr),
             method: 'GET',
             headers: PLAZA_HEADERS
@@ -372,8 +934,169 @@
           selected: mode === 'boards',
           actionId: 'selectBoard',
           payload: { columnId: '27186466' }
+        },
+        {
+          id: 'mode_discover',
+          label: '新碟与推荐',
+          selected: mode === 'discover',
+          actionId: 'openDiscover',
+          payload: {}
+        },
+        {
+          id: 'mode_mine',
+          label: '我的',
+          selected: mode === 'mine',
+          actionId: 'openMine',
+          payload: {}
         }
       ]
+    };
+  }
+
+  async function buildMinePage() {
+    const cred = await loadAccountCred();
+    const blocks = [buildModeChips('mine')];
+    if (!cred) {
+      blocks.push({
+        id: 'mg_login_guide',
+        type: 'empty_state',
+        title: '尚未登录咪咕音乐账号',
+        subtitle: '登录后可同步「我喜欢的音乐」以及自建与收藏歌单'
+      });
+      blocks.push({
+        id: 'mg_login_methods',
+        type: 'chips_bar',
+        title: '选择登录方式',
+        chips: LOGIN_METHODS.map(m => ({
+          id: 'login_' + m.id,
+          label: m.label,
+          selected: false,
+          actionId: 'startLogin',
+          payload: { method: m.id }
+        }))
+      });
+      return {
+        id: 'mg_mine_guest',
+        title: '咪咕音乐 · 我的',
+        subtitle: '登录解锁个人音乐库',
+        headerActions: [{ id: 'openAccountPanel', label: '登录账号', iconName: 'account', isPrimary: true }],
+        blocks
+      };
+    }
+    const lib = await fetchMiguHomePageLibrary(cred).catch(() => ({ created: [], collected: [], likedPlaylistId: '' }));
+    blocks.push({
+      id: 'mg_account_hero',
+      type: 'hero_banner',
+      items: [{
+        id: 'mg_user_' + (cred.uid || 'me'),
+        title: cred.nickname || (cred.uid ? '咪咕用户 ' + maskId(cred.uid) : '咪咕用户'),
+        subtitle: (cred.vipLabel || '已登录') + ' · 自建 ' + lib.created.length + ' · 收藏 ' + lib.collected.length,
+        coverUrl: cred.avatarUrl || null,
+        actionId: 'openAccountPanel',
+        payload: {},
+        presentation: { coverShape: 'circle', badges: [{ text: cred.vipLabel || '已登录' }] }
+      }]
+    });
+    if (lib.likedPlaylistId) {
+      blocks.push({
+        id: 'mg_mine_quick',
+        type: 'chips_bar',
+        title: '快捷入口',
+        chips: [{
+          id: 'mg_liked_btn',
+          label: '我喜欢的音乐',
+          selected: false,
+          actionId: 'openPlaylist',
+          payload: { playlistId: lib.likedPlaylistId, name: '我喜欢的音乐' }
+        }]
+      });
+    }
+    if (lib.created.length) {
+      blocks.push({
+        id: 'mg_created_grid',
+        type: 'dial_grid',
+        title: '自建歌单（' + lib.created.length + '）',
+        columns: 2,
+        items: lib.created.map(pl => ({
+          id: 'my_pl_' + pl.id,
+          title: pl.name,
+          subtitle: pl.total ? pl.total + ' 首' : '自建歌单',
+          coverUrl: pl.coverUrl,
+          actionId: 'openPlaylist',
+          payload: { playlistId: pl.id, name: pl.name, coverUrl: pl.coverUrl, desc: pl.desc }
+        }))
+      });
+    }
+    if (lib.collected.length) {
+      blocks.push({
+        id: 'mg_collected_grid',
+        type: 'dial_grid',
+        title: '收藏歌单（' + lib.collected.length + '）',
+        columns: 2,
+        items: lib.collected.map(pl => ({
+          id: 'col_pl_' + pl.id,
+          title: pl.name,
+          subtitle: pl.total ? pl.total + ' 首' : (pl.author || '收藏歌单'),
+          coverUrl: pl.coverUrl,
+          actionId: 'openPlaylist',
+          payload: { playlistId: pl.id, name: pl.name, coverUrl: pl.coverUrl, desc: pl.desc }
+        }))
+      });
+    }
+    return {
+      id: 'mg_mine_authed',
+      title: '咪咕音乐 · 我的',
+      subtitle: (cred.nickname || '已登录') + (cred.vipLabel ? ' · ' + cred.vipLabel : ''),
+      headerActions: [{ id: 'openAccountPanel', label: '账号管理', iconName: 'account' }],
+      blocks
+    };
+  }
+
+  async function buildDiscoverPage() {
+    const disc = await fetchMiguPcDiscovery();
+    cachedMgCollectionTracks['discover_songs'] = disc.recSongs || [];
+    const blocks = [buildModeChips('discover')];
+    if (disc.newAlbums.length) {
+      blocks.push({
+        id: 'mg_new_albums',
+        type: 'horizontal_shelf',
+        title: '新碟上架',
+        items: disc.newAlbums.slice(0, 16).map(a => ({
+          id: 'alb_' + a.id,
+          title: a.name,
+          subtitle: a.artist,
+          coverUrl: a.coverUrl,
+          actionId: 'openAlbum',
+          payload: { albumId: a.id, name: a.name, artist: a.artist, coverUrl: a.coverUrl }
+        }))
+      });
+    }
+    if (disc.recSongs.length) {
+      blocks.push({
+        id: 'mg_rec_songs',
+        type: 'media_list',
+        title: '推荐单曲（共 ' + disc.recSongs.length + ' 首）',
+        items: disc.recSongs.map((t, i) => ({
+          id: t.id,
+          title: t.title,
+          subtitle: t.artist + (t.album ? ' · ' + t.album : ''),
+          coverUrl: t.coverUrl,
+          actionId: 'playCachedCollection',
+          payload: { cacheKey: 'discover_songs', index: i },
+          presentation: { badges: [{ text: t.quality === 'flac24bit' ? 'Hi-Res' : t.quality.toUpperCase() }] }
+        }))
+      });
+    } else if (!disc.newAlbums.length) {
+      blocks.push({ id: 'mg_disc_empty', type: 'empty_state', title: '暂无推荐内容', subtitle: '请稍后重试' });
+    }
+    return {
+      id: 'mg_discover_page',
+      title: '咪咕音乐 · 新碟与推荐',
+      subtitle: '精选新碟上架与每日推荐单曲',
+      headerActions: disc.recSongs.length
+        ? [{ id: 'playCachedCollection', label: '播放推荐（' + disc.recSongs.length + '首）', iconName: 'play', isPrimary: true, payload: { cacheKey: 'discover_songs', index: 0 } }]
+        : [],
+      blocks
     };
   }
 
@@ -438,7 +1161,7 @@
         id: 'mg_square_grid',
         type: 'dial_grid',
         title: (squareState.tagName || '推荐') + ' · 歌单广场（第 ' + squareState.page + ' 页）',
-        columns: 3,
+        columns: 2,
         items: list.map(pl => ({
           id: 'pl_' + pl.id,
           title: pl.name,
@@ -552,6 +1275,7 @@
             id: 'hero_' + info.id,
             title: info.name || '咪咕歌单',
             subtitle: info.desc || metaParts.join(' · '),
+            coverUrl: info.coverUrl,
             actionId: tracks.length ? 'playPlaylistTrack' : undefined,
             payload: { playlistId: info.id, page, index: 0 },
             presentation: {
@@ -701,7 +1425,7 @@
   async function miguSearchAll(q, searchSwitchObj, page, limit) {
     const time = Date.now().toString();
     const sig = createSignature(time, q);
-    const resp = await netReq({
+    const resp = await host.net.request({
       url: 'https://jadeite.migu.cn/music_search/v3/search/searchAll?isCorrect=1&isCopyright=1&searchSwitch=' +
         encodeURIComponent(JSON.stringify(searchSwitchObj)) +
         '&pageSize=' + limit + '&text=' + encodeURIComponent(q) + '&pageNo=' + page + '&sort=0&sid=USS',
@@ -764,6 +1488,7 @@
   }
 
   globalThis.sollinPlugin = {
+    account: accountApi,
     async search(args) {
       const q = String((args && args.query) || '').trim();
       const searchType = String((args && args.type) || 'song').toLowerCase();
@@ -879,8 +1604,8 @@
 
     async getHotSearch() {
       try {
-        const resp = await netReq({
-          url: 'https://jadeite.migu.cn/music_search/v3/search/hotword',
+        const resp = await host.net.request({
+          url: 'http://jadeite.migu.cn:7090/music_search/v3/search/hotword',
           method: 'GET'
         });
         const hotwords = (resp.body && resp.body.data && Array.isArray(resp.body.data.hotwords))
@@ -907,7 +1632,7 @@
       try {
         const time = Date.now().toString();
         const sig = createSignature(time, q);
-        const resp = await netReq({
+        const resp = await host.net.request({
           url: 'https://jadeite.migu.cn/music_search/v3/search/suggest?text=' + encodeURIComponent(q),
           method: 'GET',
           headers: {
@@ -934,51 +1659,21 @@
 
     async getHomeSections() {
       const sections = [];
-
-      // 顶部品牌位：模仿咪咕音乐首页，点击进官方歌单广场。
-      sections.push({
-        id: 'mg.brand',
-        type: 'hero_banner',
-        items: [
-          {
-            id: 'mg_brand_item',
-            title: '咪咕音乐 · 听见好音乐',
-            subtitle: '精选歌单 · 尖叫热歌榜 · 分类浏览',
-            actionId: 'openSquare',
-            payload: { tagId: '', page: 1 },
-            presentation: { badges: [{ text: '咪咕音乐' }] }
-          }
-        ]
-      });
-
-      // 官方首页金刚区：常用入口一行直达，actionId 全部沿用现有能力。
-      sections.push({
-        id: 'mg.quick',
-        type: 'chips_bar',
-        chips: [
-          { id: 'mg_q_square', label: '歌单广场', selected: false, actionId: 'openSquare', payload: { tagId: '', page: 1 } },
-          { id: 'mg_q_tags', label: '分类', selected: false, actionId: 'openTags', payload: {} },
-          { id: 'mg_q_hot', label: '尖叫热歌榜', selected: false, actionId: 'selectBoard', payload: { columnId: '27186466' } },
-          { id: 'mg_q_new', label: '尖叫新歌榜', selected: false, actionId: 'selectBoard', payload: { columnId: '27553319' } }
-        ]
-      });
-
       try {
         const sq = await fetchSongListSquare('', 1);
         if (sq.list && sq.list.length) {
           sections.push({
             id: 'mg.songlist',
-            type: 'dial_grid',
-            columns: 3,
-            title: '歌单广场 · 精选歌单',
-            items: sq.list.slice(0, 9).map(pl => ({
+            type: 'horizontal_shelf',
+            title: '咪咕 · 歌单精选',
+            items: sq.list.slice(0, 10).map(pl => ({
               id: 'pl_' + pl.id,
               title: pl.name,
               subtitle: pl.playCount ? '▶ ' + pl.playCount : pl.desc,
               coverUrl: pl.coverUrl,
               actionId: 'openPlaylist',
               payload: { playlistId: pl.id, name: pl.name, coverUrl: pl.coverUrl, playCount: pl.playCount, desc: pl.desc },
-              presentation: { badges: [{ text: '歌单广场' }] }
+              presentation: { badges: [{ text: 'MG 歌单' }] }
             }))
           });
         }
@@ -988,8 +1683,8 @@
         if (tracks.length) {
           sections.push({
             id: 'mg.toplist',
-            type: 'media_list',
-            title: '尖叫热歌榜 · 咪咕热门',
+            type: 'horizontal_shelf',
+            title: '咪咕 · 尖叫热歌',
             items: tracks.slice(0, 10).map((t, i) => ({
               id: t.id,
               title: t.title,
@@ -997,7 +1692,7 @@
               coverUrl: t.coverUrl,
               actionId: 'playBoardTrack',
               payload: { columnId: '27186466', index: i },
-              presentation: { badges: [{ text: '热歌 TOP ' + (i + 1) }] }
+              presentation: { badges: [{ text: 'MG' }] }
             }))
           });
         }
@@ -1028,15 +1723,175 @@
 
     async getLyrics(args) {
       const track = args && args.track;
-      const lrcUrl = track && track.pluginExtra && track.pluginExtra.lrcUrl;
-      if (!lrcUrl || !/^https?:/.test(String(lrcUrl))) return null;
-      const resp = await netReq({ url: String(lrcUrl), method: 'GET' });
-      return resp.bodyText ? { lyric: resp.bodyText } : null;
+      const extra = (track && track.pluginExtra) || {};
+      const headers = {
+        Referer: 'https://app.c.nf.migu.cn/',
+        'User-Agent': 'Mozilla/5.0 (Linux; Android 5.1.1; Nexus 6 Build/LYZ28E) AppleWebKit/537.36',
+        channel: '0146921'
+      };
+      async function fetchText(url) {
+        if (!url || !/^https?:\/\//i.test(String(url))) return '';
+        try {
+          const resp = await host.net.request({ url: String(url), method: 'GET', headers });
+          const txt = String(resp.bodyText || '').trim();
+          if (!txt || /^<!doctype|^<html/i.test(txt)) return '';
+          return txt;
+        } catch (_) {
+          return '';
+        }
+      }
+      let lrcUrl = extra.lrcUrl || '';
+      let trcUrl = extra.trcUrl || '';
+      if (!lrcUrl) {
+        const cid = String(extra.copyrightId || extra.songmid || (track && track.id) || '').replace(/^mg:/i, '').trim();
+        if (cid) {
+          try {
+            const infoResp = await host.net.request({
+              url: 'https://c.musicapp.migu.cn/MIGUM2.0/v1.0/content/resourceinfo.do?resourceType=2&copyrightId=' + encodeURIComponent(cid),
+              method: 'GET',
+              headers
+            });
+            const body = infoResp.body || {};
+            const resList = Array.isArray(body.resource)
+              ? body.resource
+              : (body.data && Array.isArray(body.data.resource) ? body.data.resource : []);
+            const item = resList[0];
+            if (item && typeof item === 'object') {
+              lrcUrl = item.lrcUrl || item.lyricUrl || '';
+              trcUrl = item.trcUrl || '';
+            }
+          } catch (_) {}
+        }
+      }
+      const lyric = await fetchText(lrcUrl);
+      const tlyric = trcUrl ? await fetchText(trcUrl) : '';
+      if (!lyric) return null;
+      return {
+        lyric,
+        ...(tlyric ? { tlyric } : {})
+      };
     },
 
     async invokeAction(args) {
       const actionId = args && args.actionId;
       const payload = (args && args.payload) || {};
+      if (actionId === 'openAccountPanel') {
+        return { openAccountPanel: true };
+      }
+      if (actionId === 'startLogin') {
+        return startLoginFlow(payload.method || 'qr');
+      }
+      if (actionId === 'completeWebLogin') {
+        const cookieStr = String(payload.cookie || '').trim() || serializeCookies(payload.cookies || {});
+        if (!cookieStr) return { toast: '未检测到有效咪咕登录 Cookie，请先完成登录' };
+        const jar = Object.assign({}, parseCookieMap(cookieStr), payload.cookies && typeof payload.cookies === 'object' ? payload.cookies : {});
+        const uid = extractUidFromCookiesOrUrl(jar, '', null);
+        const saved = await hydrateAndSaveMiguAccount(cookieStr, uid, '咪咕网页登录');
+        return { accountChanged: true, refreshView: true, toast: '咪咕音乐登录成功：' + (saved.nickname || '已登录') };
+      }
+      if (actionId === 'completeCookieLogin') {
+        const cookieStr = String(payload.cookie || '').trim();
+        if (!cookieStr) return { toast: '请粘贴有效的咪咕音乐 Cookie' };
+        const jar = parseCookieMap(cookieStr);
+        const uid = extractUidFromCookiesOrUrl(jar, '', null);
+        const saved = await hydrateAndSaveMiguAccount(serializeCookies(jar) || cookieStr, uid, '手动 Cookie');
+        return { accountChanged: true, refreshView: true, toast: '咪咕 Cookie 已保存：' + (saved.nickname || '已登录') };
+      }
+      if (actionId === 'sendMiguSmsCode') {
+        const sid = String(payload.sessionId || '');
+        const phone = String(payload.phone || '').trim();
+        if (!/^1\d{10}$/.test(phone)) return { toast: '请输入 11 位有效手机号' };
+        const sess = smsSessions[sid] || (smsSessions[sid] = { jar: {}, createdAt: Date.now() });
+        try {
+          const rsaKey = await fetchMiguRsaKey();
+          const encPhone = rsaEncryptPKCS1Hex(phone, rsaKey.modulus, rsaKey.exponent);
+          const resp = await host.net.request({
+            url: 'https://passport.migu.cn/login/dynamicpassword?isAsync=true&sourceID=' + MIGU_SOURCE_ID + '&msisdn=' + encodeURIComponent(encPhone),
+            method: 'GET',
+            headers: {
+              'User-Agent': WEB_UA,
+              Referer: 'https://passport.migu.cn/login?sourceid=' + MIGU_SOURCE_ID,
+              'X-Requested-With': 'XMLHttpRequest',
+              Cookie: serializeCookies(sess.jar)
+            }
+          });
+          sess.jar = mergeSetCookies(sess.jar, resp.setCookies);
+          const body = resp.body || {};
+          const st = Number(body.status);
+          if (st === 2000) return { toast: '短信验证码已发送，请查收短信' };
+          if (st === 4002 || st === 4044 || st === 4045 || st === 6123 || st === 6103) {
+            return { toast: '咪咕风控要求图形/滑块验证，请切换使用「咪咕网页登录」或「扫码登录」' };
+          }
+          return { toast: String(body.message || '发送验证码失败（状态码 ' + st + '）') };
+        } catch (e) {
+          return { toast: '发送验证码失败：' + String(e) };
+        }
+      }
+      if (actionId === 'submitMiguSmsLogin') {
+        const sid = String(payload.sessionId || '');
+        const phone = String(payload.phone || '').trim();
+        const code = String(payload.code || '').replace(/\s+/g, '');
+        if (!/^1\d{10}$/.test(phone)) return { toast: '请输入 11 位有效手机号' };
+        if (!code) return { toast: '请输入短信验证码' };
+        const sess = smsSessions[sid] || { jar: {} };
+        try {
+          const rsaKey = await fetchMiguRsaKey();
+          const encPhone = rsaEncryptPKCS1Hex(phone, rsaKey.modulus, rsaKey.exponent);
+          const encCode = rsaEncryptPKCS1Hex(code, rsaKey.modulus, rsaKey.exponent);
+          const resp = await host.net.request({
+            url: 'https://passport.migu.cn/authn/dynamicpassword',
+            method: 'POST',
+            headers: {
+              'User-Agent': WEB_UA,
+              Referer: 'https://passport.migu.cn/login?sourceid=' + MIGU_SOURCE_ID,
+              'X-Requested-With': 'XMLHttpRequest',
+              Cookie: serializeCookies(sess.jar)
+            },
+            form: {
+              sourceID: MIGU_SOURCE_ID,
+              appType: '0',
+              relayState: '',
+              msisdn: encPhone,
+              dynamicPassword: encCode
+            }
+          });
+          sess.jar = mergeSetCookies(sess.jar, resp.setCookies);
+          const body = resp.body || {};
+          if (Number(body.status) !== 2000) {
+            return { toast: String(body.message || '短信登录失败（状态码 ' + body.status + '）') };
+          }
+          let resultObj = body.result || {};
+          if (!resultObj.redirectURL && !resultObj.redirectUrl) {
+            for (let i = 0; i < 6; i++) {
+              const pollResp = await host.net.request({
+                url: 'https://passport.migu.cn/authn/sim/result?isAsync=true&sourceID=' + MIGU_SOURCE_ID + '&msisdn=' + encodeURIComponent(encPhone),
+                method: 'GET',
+                headers: {
+                  'User-Agent': WEB_UA,
+                  Referer: 'https://passport.migu.cn/login?sourceid=' + MIGU_SOURCE_ID,
+                  Cookie: serializeCookies(sess.jar)
+                }
+              });
+              sess.jar = mergeSetCookies(sess.jar, pollResp.setCookies);
+              const pb = pollResp.body || {};
+              if (Number(pb.status) === 2000 && pb.result) { resultObj = pb.result; break; }
+              if (Number(pb.status) !== 4004) break;
+            }
+          }
+          const exchanged = await exchangeMiguSsoTicket(resultObj, sess.jar, 'SMS_CODE');
+          delete smsSessions[sid];
+          const saved = await hydrateAndSaveMiguAccount(exchanged.cookie, exchanged.uid, '手机号短信登录');
+          return { accountChanged: true, refreshView: true, toast: '咪咕音乐登录成功：' + (saved.nickname || '已登录') };
+        } catch (e) {
+          return { toast: '短信登录异常：' + String(e) };
+        }
+      }
+      if (actionId === 'openMine') {
+        return { page: await buildMinePage() };
+      }
+      if (actionId === 'openDiscover') {
+        return { page: await buildDiscoverPage() };
+      }
       if (actionId === 'openSquare') {
         const tagId = String(payload.tagId || '');
         const tagName = String(payload.tagName || '');
@@ -1054,23 +1909,36 @@
       if (actionId === 'openArtist' || actionId === 'openAlbum') {
         const keyword = String(payload.name || '').trim();
         const artistHint = String(payload.artist || '').trim();
-        const searchQ = actionId === 'openAlbum' && artistHint ? (keyword + ' ' + artistHint) : keyword;
-        const cacheKey = actionId + ':' + String(payload.artistId || payload.albumId || keyword);
+        const albumId = String(payload.albumId || payload.id || '').trim();
+        const cacheKey = actionId + ':' + String(payload.artistId || albumId || keyword);
         let tracks = cachedMgCollectionTracks[cacheKey];
+        let displayTitle = keyword || '咪咕合集';
+        let displaySub = actionId === 'openAlbum' ? (artistHint || '咪咕专辑') : '咪咕热门单曲';
         if (!tracks || !tracks.length) {
-          const res = await globalThis.sollinPlugin.search({ query: searchQ, type: 'song', page: 1, limit: 30 });
-          tracks = (res && res.tracks) || [];
-          if (actionId === 'openAlbum' && keyword) {
-            const exact = tracks.filter(t => t.album && t.album.toLowerCase().indexOf(keyword.toLowerCase()) !== -1);
-            if (exact.length) tracks = exact;
+          if (actionId === 'openAlbum' && albumId) {
+            const realAlbum = await fetchMiguRealAlbumDetail(albumId, payload);
+            if (realAlbum && realAlbum.tracks && realAlbum.tracks.length) {
+              tracks = realAlbum.tracks;
+              displayTitle = realAlbum.name || displayTitle;
+              displaySub = realAlbum.artist + (realAlbum.publishDate ? ' · ' + realAlbum.publishDate : '');
+            }
+          }
+          if (!tracks || !tracks.length) {
+            const searchQ = actionId === 'openAlbum' && artistHint ? (keyword + ' ' + artistHint) : keyword;
+            const res = await globalThis.sollinPlugin.search({ query: searchQ, type: 'song', page: 1, limit: 30 });
+            tracks = (res && res.tracks) || [];
+            if (actionId === 'openAlbum' && keyword) {
+              const exact = tracks.filter(t => t.album && t.album.toLowerCase().indexOf(keyword.toLowerCase()) !== -1);
+              if (exact.length) tracks = exact;
+            }
           }
           cachedMgCollectionTracks[cacheKey] = tracks;
         }
         return {
           page: buildMgTrackCollectionPage(
             'mg_' + cacheKey,
-            keyword || '咪咕合集',
-            actionId === 'openAlbum' ? (artistHint || '咪咕专辑') : '咪咕热门单曲',
+            displayTitle,
+            displaySub,
             tracks,
             cacheKey
           )
@@ -1118,259 +1986,157 @@
   };
 })();
 
-// ---------------------------------------------------------------------------
-// 页内返回条：宿主页面头部没有渲染 headerActions 里的返回按钮，这里在由
-// invokeAction 返回的每个子页顶部插入一条「← 返回」chips_bar。
-// 返回目标由本插件内的小型页面栈决定；栈空时调用 getLibraryPage() 回到主页。
-// 不改动原有 actionId 与页面内容，只在 blocks 头部追加返回条。
-// ---------------------------------------------------------------------------
-;(function () {
-  var plugin = globalThis.sollinPlugin;
-  if (!plugin || typeof plugin.invokeAction !== 'function') return;
-  var PREFIX = 'mg';
-  var ROOT_PREFIXES = ["mg_square_"];
-  var BACK_ACTION = PREFIX + '_navBack';
-  var rawInvoke = plugin.invokeAction.bind(plugin);
-  var rawLibrary = typeof plugin.getLibraryPage === 'function' ? plugin.getLibraryPage.bind(plugin) : null;
-  var stack = [];
-  var current = null;
-  var knownRoots = {};
-  var marked = typeof WeakSet !== 'undefined' ? new WeakSet() : null;
-  var depth = 0;
-
-  function keyOf(page) {
-    if (!page) return '';
-    return String(page.id || page.title || '');
-  }
-  function isRootPage(page) {
-    var k = keyOf(page);
-    if (!k) return false;
-    if (knownRoots[k]) return true;
-    for (var i = 0; i < ROOT_PREFIXES.length; i++) {
-      if (k.indexOf(ROOT_PREFIXES[i]) === 0) return true;
-    }
-    return false;
-  }
-  function alreadyHasBack(page) {
-    var blocks = page && Array.isArray(page.blocks) ? page.blocks : [];
-    for (var i = 0; i < blocks.length; i++) {
-      var b = blocks[i];
-      if (!b || b.type !== 'chips_bar' || !Array.isArray(b.chips)) continue;
-      if (/(^|[-_])back/i.test(String(b.id || ''))) return true;
-      for (var j = 0; j < b.chips.length; j++) {
-        var c = b.chips[j] || {};
-        var label = String(c.label || '');
-        if (label.indexOf('返回') !== -1 || label.indexOf('←') !== -1) return true;
+;/* V3-UI (3.x 改版 UI 线): 官方风格首页头图/金刚区 + 库页快捷入口 + 专辑三列网格.
+   Append-only patch: wraps the exported plugin object, never edits author business code.
+   V10 (action error feedback) / V16 (page cache) intentionally NOT restored. */
+(function () {
+  var p = globalThis.sollinPlugin;
+  if (!p) return;
+  var PREFIX = "mg";
+  var BRAND = {
+  "id": "mg.brand",
+  "type": "hero_banner",
+  "items": [
+    {
+      "id": "mg_brand_item",
+      "title": "咪咕音乐 · 听见好音乐",
+      "subtitle": "精选歌单 · 尖叫热歌榜 · 分类浏览",
+      "actionId": "openSquare",
+      "payload": {
+        "tagId": "",
+        "page": 1
+      },
+      "presentation": {
+        "badges": [
+          {
+            "text": "咪咕音乐"
+          }
+        ]
       }
     }
-    return false;
-  }
-  function trimText(s, n) {
-    s = String(s || '').replace(/\s+/g, ' ').trim();
-    return s.length > n ? s.slice(0, n) + '…' : s;
-  }
-  function decorate(page) {
-    if (!page || typeof page !== 'object' || !Array.isArray(page.blocks)) return page;
-    if (marked && marked.has(page)) return page;
-    if (isRootPage(page) || alreadyHasBack(page)) return page;
-    var label = '返回首页';
-    if (stack.length) {
-      var prev = stack[stack.length - 1];
-      var t = trimText(prev && (prev.title || prev.id), 10);
-      label = t ? ('返回 ' + t) : '返回上一页';
-    }
-    try {
-      page.blocks.unshift({
-        id: PREFIX + '_back_bar',
-        type: 'chips_bar',
-        chips: [{
-          id: PREFIX + '_back_chip',
-          label: '← ' + label,
-          selected: false,
-          actionId: BACK_ACTION,
-          payload: {}
-        }]
-      });
-      if (marked) marked.add(page);
-    } catch (_) {}
-    return page;
-  }
-  async function homePage() {
-    if (!rawLibrary) return null;
-    try {
-      var p = await rawLibrary({});
-      if (p && typeof p === 'object' && Array.isArray(p.blocks)) {
-        knownRoots[keyOf(p)] = true;
-        return p;
+  ]
+};
+  var QUICK = {
+  "id": "mg.quick",
+  "type": "chips_bar",
+  "chips": [
+    {
+      "id": "mg_q_square",
+      "label": "歌单广场",
+      "selected": false,
+      "actionId": "openSquare",
+      "payload": {
+        "tagId": "",
+        "page": 1
       }
-    } catch (_) {}
-    return null;
-  }
-
-  plugin.invokeAction = async function (args) {
-    var actionId = args && args.actionId;
-    if (actionId === BACK_ACTION) {
-      if (stack.length) {
-        current = stack.pop();
-        return { page: current, replacePage: true };
+    },
+    {
+      "id": "mg_q_tags",
+      "label": "分类",
+      "selected": false,
+      "actionId": "openTags",
+      "payload": {}
+    },
+    {
+      "id": "mg_q_hot",
+      "label": "尖叫热歌榜",
+      "selected": false,
+      "actionId": "selectBoard",
+      "payload": {
+        "columnId": "27186466"
       }
-      var home = await homePage();
-      if (home) {
-        current = home;
-        return { page: home, replacePage: true };
+    },
+    {
+      "id": "mg_q_new",
+      "label": "尖叫新歌榜",
+      "selected": false,
+      "actionId": "selectBoard",
+      "payload": {
+        "columnId": "27553319"
       }
-      return { toast: '已到最上层' };
     }
-    if (depth > 0) return rawInvoke(args);
-    depth++;
-    var res;
-    try {
-      res = await rawInvoke(args);
-    } finally {
-      depth--;
-    }
-    var page = res && res.page;
-    if (page && typeof page === 'object' && Array.isArray(page.blocks)) {
-      var k = keyOf(page);
-      var curKey = current ? keyOf(current) : '';
-      if (!current) {
-        current = page;
-      } else if (k && k === curKey) {
-        current = page;
-      } else if (isRootPage(page)) {
-        current = page;
-        stack.length = 0;
-      } else {
-        stack.push(current);
-        if (stack.length > 20) stack.shift();
-        current = page;
+  ]
+};
+  var V3_ACTIONS = [
+  "openSquare",
+  "openTags",
+  "selectBoard"
+];
+  var V3_LABELS = [
+  "歌单广场",
+  "全部分类",
+  "排行榜"
+];
+
+  /* L1: official-style home header + quick navigation */
+  if (typeof p.getHomeSections === 'function' && !p.__v3HomeUi) {
+    var rawHome = p.getHomeSections.bind(p);
+    p.getHomeSections = async function () {
+      var sections = await rawHome.apply(p, arguments);
+      if (!Array.isArray(sections)) return sections;
+      if (!sections.some(function (b) { return b && b.id === BRAND.id; })) {
+        sections.unshift(BRAND, QUICK);
       }
-      decorate(page);
-    }
-    return res;
-  };
-})();
-
-;/* V3 official-style home quick navigation: generated without changing platform APIs. */
-(function(){
- var p=globalThis.sollinPlugin; if(!p||typeof p.getLibraryPage!=="function") return;
- var original=p.getLibraryPage.bind(p); var actions=["openSquare", "openTags", "selectBoard"]; var labels=["歌单广场", "全部分类", "排行榜"]; var prefix="mg";
- p.getLibraryPage=async function(args){
-  var page=await original(args); if(!page||!Array.isArray(page.blocks)) return page;
-  var chip=args&&args.filterChipId!=null?String(args.filterChipId):"";
-  var isRoot=!chip||chip==="default";
-  if(!isRoot) return page;
-  if(page.blocks.some(function(b){return b&&b.id===prefix+"_v4_home_quick";})) return page;
-  page.blocks.forEach(function(b){
-   if(!b||typeof b!=="object") return;
-   
-   if(b.type==="grouped_cards") b.columns=2;
-  });
-  var items=actions.map(function(a,i){return {id:prefix+"_v4_quick_"+i,title:labels[i],subtitle:"快速进入",actionId:a,payload:{}};});
-  page.blocks.unshift({id:prefix+"_v4_home_quick",type:"grouped_cards",title:"快捷入口",columns:2,items:items});
-  return page;
- };
-})();
-
-;/* V7 album layout: album collections use a consistent three-column grid. */
-(function(){
- var p=globalThis.sollinPlugin; if(!p) return;
- function normalize(page){
-  if(!page||!Array.isArray(page.blocks)) return page;
-  page.blocks.forEach(function(b){
-   if(!b||typeof b!=="object") return;
-   var title=String(b.title||""); var id=String(b.id||"");
-   var items=Array.isArray(b.items)?b.items:[];
-   var albumLike=/专辑|album/i.test(title+" "+id) || items.some(function(it){return it&&(/openAlbum/i.test(String(it.actionId||"")) || /^al_/.test(String(it.id||"")));});
-   if(albumLike){
-    if(b.type==="horizontal_shelf") b.type="dial_grid";
-    if(b.type==="dial_grid") b.columns=3;
-   }
-  });
-  return page;
- }
- if(typeof p.getLibraryPage==="function"){
-  var get=p.getLibraryPage.bind(p);
-  p.getLibraryPage=async function(args){return normalize(await get(args));};
- }
- if(typeof p.invokeAction==="function"){
-  var invoke=p.invokeAction.bind(p);
-  p.invokeAction=async function(args){var result=await invoke(args); if(result&&result.page) result.page=normalize(result.page); return result;};
- }
-})();
-
-;/* V10 action error feedback: convert uncaught action failures into a safe user-facing toast. */
-(function(){
- var p=globalThis.sollinPlugin; if(!p||p.__v10ActionErrorFeedback||typeof p.invokeAction!=="function") return;
- p.__v10ActionErrorFeedback=true;
- var invoke=p.invokeAction.bind(p);
- p.invokeAction=async function(args){
-  try { return await invoke(args); }
-  catch(err) {
-   return {toast:"操作暂时失败，请检查网络连接或稍后重试。"};
-  }
- };
-})();
-
-;/* V16 page cache: short-lived, bounded, in-memory only. */
-(function(){
-  var p=globalThis.sollinPlugin;
-  if(!p||p.__v16PageCache||typeof p.getLibraryPage!=='function') return;
-  p.__v16PageCache=true;
-  var store=new Map(), totalBytes=0, MAX_ENTRIES=40, MAX_BYTES=4*1024*1024;
-  function stable(v){
-    if(v===null||typeof v!=='object') return JSON.stringify(v);
-    if(Array.isArray(v)) return '['+v.map(stable).join(',')+']';
-    return '{'+Object.keys(v).sort().map(function(k){return JSON.stringify(k)+':'+stable(v[k]);}).join(',')+'}';
-  }
-  function ttl(args, actionId){
-    var a=args||{}, q=String(a.query||a.q||a.keyword||a.searchQuery|| (a.payload&&(a.payload.query||a.payload.keyword)) || '').trim();
-    var path=String(a.path||'');
-    var act=String(actionId||a.actionId||'').toLowerCase();
-    if(a.force===true||(a.payload&&a.payload.force===true)||/refresh|reload|force|retry|clearcache/.test(act)) return 0;
-    if(q||/search/i.test(path)||/search/i.test(act)) return 60*1000;
-    if(/mine|history|recent|favorite|fav|starred|account|profile/i.test(path+' '+act)) return 90*1000;
-    if(/album|podcast|book|course|artist|playlist|detail/i.test(path+' '+act)) return 5*60*1000;
-    return 3*60*1000;
-  }
-  function read(key){
-    var x=store.get(key); if(!x) return null;
-    if(x.expires<=Date.now()){store.delete(key);totalBytes-=x.bytes;return null;}
-    store.delete(key);store.set(key,x);return x.value;
-  }
-  function write(key,value,life){
-    if(!life||!value) return;
-    var copy, raw;
-    try{raw=JSON.stringify(value);if(!raw||raw.length>MAX_BYTES)return;copy=JSON.parse(raw);}catch(_){return;}
-    var bytes=raw.length;
-    if(store.has(key)){totalBytes-=store.get(key).bytes;store.delete(key);}
-    while(store.size>=MAX_ENTRIES||totalBytes+bytes>MAX_BYTES){var first=store.keys().next().value;if(first===undefined)break;totalBytes-=store.get(first).bytes;store.delete(first);}
-    store.set(key,{value:copy,bytes:bytes,expires:Date.now()+life});totalBytes+=bytes;
-  }
-  function clear(){store.clear();totalBytes=0;}
-  function isMutation(action){return /^(?:toggle|like|unlike|favorite|unfavorite|collect|uncollect|save|delete|remove|add|create|edit|update|login|logout|complete|switch|follow|unfollow|subscribe|unsubscribe|mark|clear|renew|refresh|reload|retry)/i.test(String(action||''));}
-  var originalPage=p.getLibraryPage.bind(p);
-  p.getLibraryPage=async function(args){
-    var life=ttl(args,'');
-    if(!life)return await originalPage(args);
-    var key='library:'+stable(args||{}), cached=read(key);
-    if(cached)return cached;
-    var result=await originalPage(args);
-    write(key,result,life);
-    return result;
-  };
-  if(typeof p.invokeAction==='function'){
-    var originalAction=p.invokeAction.bind(p);
-    p.invokeAction=async function(args){
-      var action=String(args&&(args.actionId||args.id)||''), payload=(args&&args.payload)||{};
-      if(isMutation(action))clear();
-      var life=ttl(args,action), key='action:'+action+':'+stable(payload);
-      if(life){var cached=read(key);if(cached)return cached;}
-      var result=await originalAction(args);
-      if(result&&result.page&&life)write(key,result,life);
-      if(result&&(result.accountChanged||result.refreshView||result.refreshLibrary||result.invalidateCache))clear();
-      return result;
+      return sections;
     };
+    p.__v3HomeUi = true;
+  }
+
+  /* L2 (V3 corrected): quick-entry card grid at the root of the library page */
+  if (typeof p.getLibraryPage === 'function' && !p.__v3LibraryUi) {
+    var rawLib = p.getLibraryPage.bind(p);
+    p.getLibraryPage = async function (args) {
+      var page = await rawLib(args);
+      if (!page || !Array.isArray(page.blocks)) return page;
+      var chip = args && args.filterChipId != null ? String(args.filterChipId) : '';
+      if (chip && chip !== 'default') return page;
+      if (page.blocks.some(function (b) { return b && b.id === PREFIX + '_v4_home_quick'; })) return page;
+      page.blocks.forEach(function (b) {
+        if (b && typeof b === 'object' && b.type === 'grouped_cards') b.columns = 2;
+      });
+      var items = V3_ACTIONS.map(function (a, i) {
+        return { id: PREFIX + '_v4_quick_' + i, title: V3_LABELS[i], subtitle: '快速进入', actionId: a, payload: {} };
+      });
+      page.blocks.unshift({
+        id: PREFIX + '_v4_home_quick', type: 'grouped_cards',
+        title: '快捷入口', columns: 2, items: items
+      });
+      return page;
+    };
+    p.__v3LibraryUi = true;
+  }
+
+  /* L3 (V7): album collections use a consistent three-column grid */
+  if (!p.__v3AlbumGrid) {
+    function normalize(page) {
+      if (!page || !Array.isArray(page.blocks)) return page;
+      page.blocks.forEach(function (b) {
+        if (!b || typeof b !== 'object') return;
+        var title = String(b.title || ''), id = String(b.id || '');
+        var items = Array.isArray(b.items) ? b.items : [];
+        var albumLike = /专辑|album/i.test(title + ' ' + id) || items.some(function (it) {
+          return it && (/openAlbum/i.test(String(it.actionId || '')) || /^al_/.test(String(it.id || '')));
+        });
+        if (albumLike) {
+          if (b.type === 'horizontal_shelf') b.type = 'dial_grid';
+          if (b.type === 'dial_grid') b.columns = 3;
+        }
+      });
+      return page;
+    }
+    if (typeof p.getLibraryPage === 'function') {
+      var get = p.getLibraryPage.bind(p);
+      p.getLibraryPage = async function (args) { return normalize(await get(args)); };
+    }
+    if (typeof p.invokeAction === 'function') {
+      var invoke = p.invokeAction.bind(p);
+      p.invokeAction = async function (args) {
+        var result = await invoke(args);
+        if (result && result.page) result.page = normalize(result.page);
+        return result;
+      };
+    }
+    p.__v3AlbumGrid = true;
   }
 })();
 

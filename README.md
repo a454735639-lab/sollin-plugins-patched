@@ -434,3 +434,14 @@ https://raw.githubusercontent.com/<你的用户名>/<仓库名>/main/repo.json
 - 以作者 1.11.0 包（`main.js` + `manifest.json`，sha256 与作者索引一致）为基线重新合并，再按 5.35 的方式追加 **3.x UI 片段**并重新注入 **P1 到最外层**；`ui.homeSections` 加回 `kg.brand`/`kg.quick`。核对 3.x UI 用到的 `openRecommend` / `openDailyRecommend` / `openNewSongs` / `openRecommendPlaylists` / `openSquare` / `selectBoard` 在 1.11.0 动作集中**全部仍存在**，无需重映射。
 - **版本 3.0.1**：合并后代码内容变化，若维持 3.0.0 已安装用户不会触发升级，故 kg 单独升 `3.0.1`，其余 21 个仍为 3.0.0。内部无 `PLUGIN_VERSION` 常量需同步。
 - 验证：`node --check` 通过；`verify_v3_ui.cjs` 中 kg 全项 PASS（首页 `kg.brand,kg.quick`、白名单无越界、动作合法、库页快捷入口 columns=2、永不 settle 时 10s 收敛、`wrapped=true`）；本地 CI 等价校验 PASS（22 slp / 22 条目逐字节一致）。
+
+### 5.37 合并 kw / mg / am 三包作者代码并重做 3.x UI（2026-12-16）
+
+按「仅挑差异化最大的三包走 wy/tx/kg/sd 路线」的结论执行，其余 15 个包不动。
+
+- **选型依据**：作者包与 patched 旧基线相似度最低的三包 —— `platform-kw` 1.6.0（0.627）、`platform-mg` 1.5.0（0.601）、`platform-am` 1.4.0（0.781）；作者新增 `accountProvider`（kw 另有 `scrobbler`），kw/mg 登录方式升级为 `qr / phone_sms / web / cookie` 全套，代码各多 500~600 行。高相似组（lx-source-loader 0.984、creative 系列 0.84~0.96、webdav/navidrome/global-radio/jo）合并等于删掉自身 V10/V16/P1 包装层而零收益；`platform-bili` patched 3307 行 vs 作者 1355 行、且独有 `lyricProvider`/`playerContext` 与 `bili.home.quick`，合并是倒退；4 个 patched 独有包作者无对应条目。
+- **合并方式**：以作者最新包（`main.js` + `manifest.json`，sha256 与作者索引逐一核对一致，包内文件集与 `src/` 一致）为基线，重做 5.35 的 **3.x UI**（L1 品牌头图/金刚区、L2 库页快捷入口、L3 专辑三列网格）并重新注入 **P1 到最外层**；`ui.homeSections` 前部加回 `kw.brand`/`kw.quick`、`mg.brand`/`mg.quick`、`am.brand`/`am.quick`。
+- **动作与参数核对（无需重映射）**：kw 的 `openSquare`/`openTags`/`selectBoard`、mg 同组动作、am 的 `openBoard`/`switchStorefront`/`switchTheme`/`openLibrarySongs`/`openRecentlyAdded` 全部在作者新动作集内；payload 也兼容（kw `bangId`+`sortId`、mg `columnId`+`tagId`、am `chartId`/`storefront`/`themeId`）。
+- **am 特例**：旧线没有 brand/quick，只有 V5 快捷导航（`am_v5_quick` + `coverShape:'square'` polish）；按作者 am 1.4.0 动作集重做一套 brand/quick（中国区/美国区/主题歌单/官方榜单）与库页快捷入口（官方榜单/资料库歌曲/最近添加）。V5 的 `polish` 统一封面比例与 V10/V16 包装层随作者基线替换而消失，与 wy/tx/kg/sd 的处理一致。
+- **版本 3.0.1**：四包（含 5.36 的 kg）代码内容变化，统一升 `3.0.1` 以触发宿主升级，其余 18 个仍为 3.0.0。刷新 4 个 slp 的 sha256：kg `fb3249398ccb58cc`、kw `030b7c8b6b0bffeb`、mg `ec3d953c109c2c97`、am `46dd137301ac9330`。
+- **验证**：`node --check` 3/3；`verify_v3_ui.cjs` 扩展到 7 包全部 PASS（首页 `*.brand,*.quick`、白名单无越界、新增动作 ⊆ 作者动作集、库页快捷入口 columns=2、永不 settle 时 10s 收敛、`wrapped=true`）；真实接口冒烟 7 包首页均以 brand/quick 开头且 1.4s 内返回；本地 CI 等价校验 PASS（22 slp / 22 条目逐字节一致，`repo.json`/manifest/`src/` 三者版本一致）。
