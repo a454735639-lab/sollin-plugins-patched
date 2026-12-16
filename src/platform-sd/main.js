@@ -1815,23 +1815,6 @@
 
     if (session && session.user) {
       blocks.push({
-        id: 'sd_account_banner',
-        type: 'hero_banner',
-        title: session.user.nickname + (session.user.isVip ? ' · VIP' : ''),
-        subtitle: '已登录汽水音乐，支持自动续期与高品质播放',
-        items: [
-          {
-            id: 'sd_account_hero',
-            title: session.user.nickname + (session.user.isVip ? ' · VIP' : ''),
-            subtitle: '已登录汽水音乐，点击管理账号或手动续期',
-            coverUrl: session.user.avatar || coverPreview,
-            actionId: 'openAccountPanel',
-            payload: {},
-            presentation: { badges: [{ text: session.user.isVip ? 'VIP' : '已登录' }] }
-          }
-        ]
-      });
-      blocks.push({
         id: 'sd_mine_shortcuts',
         type: 'grouped_cards',
         title: '我的汽水',
@@ -3086,6 +3069,7 @@
   "官方榜单",
   "我的歌单"
 ];
+  var ROOT_RE = new RegExp("^sd_library_");
 
   /* L1: official-style home header + quick navigation */
   if (typeof p.getHomeSections === 'function' && !p.__v3HomeUi) {
@@ -3101,28 +3085,40 @@
     p.__v3HomeUi = true;
   }
 
-  /* L2 (V3 corrected): quick-entry card grid at the root of the library page */
+  /* L2 (V3 corrected): quick-entry card grid at the root of the library page.
+     decorate root pages from both getLibraryPage and invokeAction so the grid
+     survives page-local refresh / filter actions (e.g. openRecommend / openSquare). */
+  function decorateRootPage(page) {
+    if (!page || !Array.isArray(page.blocks)) return page;
+    if (!ROOT_RE.test(String(page.id || ''))) return page;
+    if (page.blocks.some(function (b) { return b && b.id === PREFIX + '_v4_home_quick'; })) return page;
+    page.blocks.forEach(function (b) {
+      if (b && typeof b === 'object' && b.type === 'grouped_cards') b.columns = 2;
+    });
+    var items = V3_ACTIONS.map(function (a, i) {
+      return { id: PREFIX + '_v4_quick_' + i, title: V3_LABELS[i], subtitle: '快速进入', actionId: a, payload: {} };
+    });
+    page.blocks.unshift({
+      id: PREFIX + '_v4_home_quick', type: 'grouped_cards',
+      title: '快捷入口', columns: 2, items: items
+    });
+    return page;
+  }
   if (typeof p.getLibraryPage === 'function' && !p.__v3LibraryUi) {
     var rawLib = p.getLibraryPage.bind(p);
     p.getLibraryPage = async function (args) {
-      var page = await rawLib(args);
-      if (!page || !Array.isArray(page.blocks)) return page;
-      var chip = args && args.filterChipId != null ? String(args.filterChipId) : '';
-      if (chip && chip !== 'default') return page;
-      if (page.blocks.some(function (b) { return b && b.id === PREFIX + '_v4_home_quick'; })) return page;
-      page.blocks.forEach(function (b) {
-        if (b && typeof b === 'object' && b.type === 'grouped_cards') b.columns = 2;
-      });
-      var items = V3_ACTIONS.map(function (a, i) {
-        return { id: PREFIX + '_v4_quick_' + i, title: V3_LABELS[i], subtitle: '快速进入', actionId: a, payload: {} };
-      });
-      page.blocks.unshift({
-        id: PREFIX + '_v4_home_quick', type: 'grouped_cards',
-        title: '快捷入口', columns: 2, items: items
-      });
-      return page;
+      return decorateRootPage(await rawLib(args));
     };
     p.__v3LibraryUi = true;
+  }
+  if (typeof p.invokeAction === 'function' && !p.__v3LibraryActionUi) {
+    var rawInvokeForLib = p.invokeAction.bind(p);
+    p.invokeAction = async function (args) {
+      var result = await rawInvokeForLib(args);
+      if (result && result.page) result.page = decorateRootPage(result.page);
+      return result;
+    };
+    p.__v3LibraryActionUi = true;
   }
 
   /* L3 (V7): album collections use a consistent three-column grid */

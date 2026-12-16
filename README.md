@@ -456,3 +456,10 @@ https://raw.githubusercontent.com/<你的用户名>/<仓库名>/main/repo.json
 - **`creative-nature` 不套 3.x UI**：它是交互式 layout 演示插件，`nature.feature` 为自定义 `layout` 根节点（非音乐平台页结构）；保持作者原样，仅版本号对齐 3.0.0；无 `net.request` 不注入 P1，无须加白名单。
 - **打包与指纹**：重打 3 个 slp 并刷新 sha256 —— sp `708076e8e170d488…`、yt `a1b604c966150bf6c…`、nature `e66019ee02dca16b…`；`repo.json` 新增条目（sp / yt 插在 `platform-am.slp` 之后，nature 追加末尾），`src/README.md` 新增 3 行。
 - **验证**：`node --check` 3/3；`verify_v3_ui.cjs` 扩到 **9 包全 PASS**（sp / yt：首页前两块恰为 `*.brand,*.quick`、block id ⊆ 白名单、新增动作 ⊆ 作者动作集、库页快捷入口 columns=2、`wrapped=true`；yt 永不 settle 时 10s 收敛，sp 无账号态直接返回 brand/quick）；真实接口冒烟 sp 首两块 `sp.brand,sp.quick`、creative-nature 返回 `nature.feature`；yt 在本机因代理 502 不可达 → P1 首页 10s 兜底为空态（预期行为，非插件逻辑问题）；本地 CI 等价校验 PASS（25 slp / 25 条目逐字节一致、无 UNLISTED）。版本分布：**21 个 3.0.0 + 4 个 3.0.1**。
+
+### 5.39 界面修复：快捷入口刷新不丢、汽水账号大卡、JOOX 精选歌单、B站登录按钮（2026-12-16）
+- **库页「快捷入口」刷新消失**：根因是 V3 L2 仅包装 `getLibraryPage()`，而作者页面内的「刷新 / 换一批 / 切换地区主题」等动作由 `invokeAction()` 直接返回新 page，绕过了包装层。现抽出根页面装饰器，同时作用于 `getLibraryPage()` 与 `invokeAction()` 返回的 page，并按各包根页 id 精确匹配（推荐页/歌单广场/资料库首页/首页），避免污染详情页。
+- **汽水音乐账号大卡**：移除已登录时库页顶部的 `sd_account_banner` 大头图账号卡（保留我的汽水快捷卡片）。
+- **JOOX 精选歌单**：移除始终为空的精选歌单板块（首页 `jo.playlists`、库页主题选择/歌单货架/空态），清理 `manifest.ui.homeSections` 中 `jo.playlists`。
+- **B站音乐登录按钮**：库页头部「登录」动作改为仅在未保存 Cookie 时显示，已登录后隐藏。
+- **版本与打包**：上述 11 个内容变更包（wy/tx/kg/sd/kw/mg/am/sp/yt/jo/bili）统一升 `3.0.1`，重打 11 个 slp 并刷新 sha256；`repo.json` / 包内 manifest / `src/` 三相一致，`node --check` 全部通过，`verify_v3_ui.cjs` 9 包 PASS，本地 CI 等价校验 PASS（25 slp / 25 条目，BAD 0）。

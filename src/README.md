@@ -9,15 +9,15 @@
 | 目录 | 插件 id | 版本 | 名称 | 源包 | 解包文件 |
 | --- | --- | --- | --- | --- | --- |
 | `lx-source-loader/` | `sollin.plugin.lx_loader` | 3.0.0 | LX 音源加载器 | `lx-source-loader.slp` | `main.js`, `manifest.json` |
-| `platform-wy/` | `sollin.plugin.platform_wy` | 3.0.0 | 网易云音乐 (WY) | `platform-wy.slp` | `main.js`, `manifest.json` |
-| `platform-tx/` | `sollin.plugin.platform_tx` | 3.0.0 | QQ 音乐 (TX) | `platform-tx.slp` | `main.js`, `manifest.json` |
+| `platform-wy/` | `sollin.plugin.platform_wy` | 3.0.1 | 网易云音乐 (WY) | `platform-wy.slp` | `main.js`, `manifest.json` |
+| `platform-tx/` | `sollin.plugin.platform_tx` | 3.0.1 | QQ 音乐 (TX) | `platform-tx.slp` | `main.js`, `manifest.json` |
 | `platform-kw/` | `sollin.plugin.platform_kw` | 3.0.1 | 酷我音乐 (KW) | `platform-kw.slp` | `main.js`, `manifest.json` |
 | `platform-kg/` | `sollin.plugin.platform_kg` | 3.0.1 | 酷狗音乐 (KG) | `platform-kg.slp` | `main.js`, `manifest.json` |
 | `platform-mg/` | `sollin.plugin.platform_mg` | 3.0.1 | 咪咕音乐 (MG) | `platform-mg.slp` | `main.js`, `manifest.json` |
-| `platform-sd/` | `sollin.plugin.platform_sd` | 3.0.0 | 汽水音乐 (SD) | `platform-sd.slp` | `main.js`, `manifest.json` |
-| `platform-jo/` | `sollin.plugin.platform_jo` | 3.0.0 | JOOX 音乐 (JO) | `platform-jo.slp` | `main.js`, `manifest.json` |
+| `platform-sd/` | `sollin.plugin.platform_sd` | 3.0.1 | 汽水音乐 (SD) | `platform-sd.slp` | `main.js`, `manifest.json` |
+| `platform-jo/` | `sollin.plugin.platform_jo` | 3.0.1 | JOOX 音乐 (JO) | `platform-jo.slp` | `main.js`, `manifest.json` |
 | `platform-am/` | `sollin.plugin.platform_am` | 3.0.1 | Apple Music (AM) | `platform-am.slp` | `main.js`, `manifest.json` |
-| `platform-bili/` | `sollin.plugin.platform_bili` | 3.0.0 | 哔哩哔哩音乐 (BILI) | `platform-bili.slp` | `icon.png`, `main.js`, `manifest.json` |
+| `platform-bili/` | `sollin.plugin.platform_bili` | 3.0.1 | 哔哩哔哩音乐 (BILI) | `platform-bili.slp` | `icon.png`, `main.js`, `manifest.json` |
 | `provider-webdav/` | `sollin.plugin.provider_webdav` | 3.0.0 | WebDAV 云盘音乐 | `provider-webdav.slp` | `main.js`, `manifest.json` |
 | `provider-navidrome/` | `sollin.plugin.provider_navidrome` | 3.0.0 | Navidrome / OpenSubsonic | `provider-navidrome.slp` | `main.js`, `manifest.json` |
 | `global-radio/` | `sollin.plugin.global_radio` | 3.0.0 | 全球电台（实验性） | `global-radio.slp` | `main.js`, `manifest.json` |
@@ -30,8 +30,8 @@
 | `platform-applepodcast/` | `sollin.plugin.applepodcast` | 3.0.0 | Apple Podcasts | `platform-applepodcast.slp` | `README.md`, `icon.png`, `main.js`, `manifest.json` |
 | `platform-fanshu/` | `sollin.plugin.platform_fanshu` | 3.0.0 | 帆书（樊登读书） | `platform-fanshu.slp` | `README.md`, `icon.png`, `main.js`, `manifest.json` |
 | `bili33333-merged/` | `sollin.plugin.bili33333` | 3.0.0 | 哔哩哔哩音乐 (BILI) 合并版 | `bili33333-merged.slp` | `README.md`, `icon.png`, `main.js`, `manifest.json` |
-| `platform-sp/` | `sollin.plugin.platform_sp` | 3.0.0 | Spotify (SP) | `platform-sp.slp` | `main.js`, `manifest.json` |
-| `platform-yt/` | `sollin.plugin.platform_yt` | 3.0.0 | YouTube Music (YT) | `platform-yt.slp` | `main.js`, `manifest.json` |
+| `platform-sp/` | `sollin.plugin.platform_sp` | 3.0.1 | Spotify (SP) | `platform-sp.slp` | `main.js`, `manifest.json` |
+| `platform-yt/` | `sollin.plugin.platform_yt` | 3.0.1 | YouTube Music (YT) | `platform-yt.slp` | `main.js`, `manifest.json` |
 | `creative-nature/` | `sollin.demo.nature` | 3.0.0 | 微观放映室 | `creative-nature.slp` | `main.js`, `manifest.json` |
 
 ## 与指纹的关系

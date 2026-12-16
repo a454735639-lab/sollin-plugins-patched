@@ -1,7 +1,7 @@
 {
   "id": "sollin.plugin.platform_tx",
   "name": "QQ 音乐 (TX)",
-  "version": "3.0.0",
+  "version": "3.0.1",
   "apiVersion": 1,
   "description": "QQ 曲库扩展，支持QQ/微信扫码与短信/网页登录、自动续期、官方播放上报与登录失效检测、VIP、收藏专辑、关注歌手、微云云盘、听歌排行与电台",
   "author": "Community",

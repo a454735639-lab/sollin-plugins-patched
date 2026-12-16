@@ -572,53 +572,14 @@
       payload: { country: r.id }
     }));
 
-    const themeChips = PLAYLIST_THEMES.map((t) => ({
-      id: 'theme:' + t.id,
-      label: t.label,
-      selected: t.id === theme.id,
-      actionId: 'switchTheme',
-      payload: { country: region.id, themeId: t.id }
-    }));
-
     const blocks = [
       {
         id: 'jo_region_chips',
         type: 'chips_bar',
         title: 'JOOX 曲库地区 (' + region.label + ')',
         chips: regionChips
-      },
-      {
-        id: 'jo_theme_chips',
-        type: 'chips_bar',
-        title: '歌单主题',
-        chips: themeChips
       }
     ];
-
-    if (playlists && playlists.length) {
-      blocks.push({
-        id: 'jo_playlists_shelf',
-        type: 'horizontal_shelf',
-        title: '精选歌单 · ' + theme.label,
-        items: playlists.slice(0, 20).map((pl) => ({
-          id: 'pl_' + pl.id,
-          title: pl.name,
-          subtitle: pl.author || 'JOOX',
-          coverUrl: pl.coverUrl,
-          actionId: 'openPlaylist',
-          payload: pl.actionPayload,
-          presentation: { badges: [{ text: '歌单' }] }
-        }))
-      });
-    }
-    else {
-      blocks.push({
-        id: 'jo_playlists_empty',
-        type: 'empty_state',
-        title: '当前主题暂无精选歌单',
-        subtitle: '可以切换曲库地区或歌单主题，稍后也可重新加载'
-      });
-    }
 
     if (charts && charts.length) {
       blocks.push({
@@ -647,17 +608,8 @@
   }
 
   async function loadLibraryRootPage(region, theme) {
-    let playlistError = false;
-    const results = await Promise.all([
-      fetchCharts(region.id).catch(() => []),
-      fetchThemePlaylists(region.id, theme).catch(() => { playlistError = true; return []; })
-    ]);
-    const page = buildLibraryRootPage(region, theme, results[0], results[1]);
-    if (playlistError) {
-      page.subtitle = page.subtitle + ' · 精选歌单暂时加载失败';
-      page.headerActions = [{ id: 'openBoards', label: '重新加载', iconName: 'refresh' }];
-    }
-    return page;
+    const charts = await fetchCharts(region.id).catch(() => []);
+    return buildLibraryRootPage(region, theme, charts, []);
   }
 
   // ---------------------------------------------------------------------------
@@ -788,25 +740,6 @@
               actionId: 'playChartTrack',
               payload: { country: region.id, chartId: top.chartId, index: idx },
               presentation: { badges: [{ text: 'JOOX' }] }
-            }))
-          });
-        }
-      } catch (_) {}
-      try {
-        const playlists = await fetchThemePlaylists(region.id, getSelectedTheme());
-        if (playlists.length) {
-          sections.push({
-            id: 'jo.playlists',
-            type: 'horizontal_shelf',
-            title: 'JOOX · 精选歌单',
-            items: playlists.slice(0, 10).map((pl) => ({
-              id: 'pl_' + pl.id,
-              title: pl.name,
-              subtitle: pl.author || 'JOOX',
-              coverUrl: pl.coverUrl,
-              actionId: 'openPlaylist',
-              payload: pl.actionPayload,
-              presentation: { badges: [{ text: '歌单' }] }
             }))
           });
         }

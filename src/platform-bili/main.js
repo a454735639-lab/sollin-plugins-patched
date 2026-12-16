@@ -1959,18 +1959,17 @@ async function buildLibraryPage(mode, keyword, page) {
     ));
   }
 
+  const loginActions = (await getCookie())
+    ? []
+    : [{ id: 'biliLogin', label: '登录', iconName: 'account', payload: {} }];
+
   return {
     id: 'bili_lib_' + nextMode + '_' + nextPage,
     title: title,
     subtitle: subtitle,
     headerActions: libTracks.length
       ? [
-          {
-            id: 'biliLogin',
-            label: '登录',
-            iconName: 'account',
-            payload: {}
-          },
+          ...loginActions,
           {
             id: 'libPlay',
             label: '播放全部（' + libTracks.length + '首）',
@@ -1986,7 +1985,7 @@ async function buildLibraryPage(mode, keyword, page) {
           }
         ]
       : [
-          { id: 'biliLogin', label: '登录', iconName: 'account', payload: {} },
+          ...loginActions,
           { id: 'libRefresh', label: '重新加载', iconName: 'refresh', payload: {} }
         ],
     blocks: blocks
