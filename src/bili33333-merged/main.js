@@ -60,7 +60,7 @@ let homeLatest = [];
 let commentAllCache = { aid: '', ts: 0, list: [] };
 let pendingCommentTrack = null;
 const videoLikedCache = new Map();
-const PLUGIN_VERSION = '3.4.79';
+const PLUGIN_VERSION = '3.0.0';
 const PAGE_REV = '20261214U';
 
 // 收藏记录/部分曲目 id 会把分P后缀带进 bvid（BV...:p2），统一清洗成纯 BV 号。

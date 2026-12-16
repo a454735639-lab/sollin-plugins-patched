@@ -17,7 +17,7 @@
 
 const SOURCE = 'fanshu';
 const PLUGIN_NAME = '帆书（樊登读书）';
-const PLUGIN_VERSION = '0.3.2';
+const PLUGIN_VERSION = '3.0.0';
 const PAGE_REV = '20261215D';
 
 // 帆书网关 AES-256-ECB 密钥（32 字节，来自官网前端打包代码，仅用于请求/响应加解密）

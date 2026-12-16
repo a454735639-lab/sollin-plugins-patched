@@ -3013,6 +3013,151 @@
     }
   };
 })();
+;/* V3-UI (3.x 改版 UI 线): 官方风格首页头图/金刚区 + 库页快捷入口 + 专辑三列网格.
+   Append-only patch: wraps the exported plugin object, never edits author business code.
+   V10 (action error feedback) / V16 (page cache) intentionally NOT restored. */
+(function () {
+  var p = globalThis.sollinPlugin;
+  if (!p) return;
+  var PREFIX = "sd";
+  var BRAND = {
+  "id": "sd.brand",
+  "type": "hero_banner",
+  "items": [
+    {
+      "id": "sd_brand_item",
+      "title": "汽水音乐 · 发现好音乐",
+      "subtitle": "音乐漫游电台 · 热门歌单广场",
+      "actionId": "openCharts",
+      "payload": {},
+      "presentation": {
+        "badges": [
+          {
+            "text": "汽水音乐"
+          }
+        ]
+      }
+    }
+  ]
+};
+  var QUICK = {
+  "id": "sd.quick",
+  "type": "chips_bar",
+  "chips": [
+    {
+      "id": "sd_q_roam",
+      "label": "音乐漫游",
+      "selected": false,
+      "actionId": "playFeedTrack",
+      "payload": {
+        "sceneId": "",
+        "sceneName": "默认漫游",
+        "index": 0
+      }
+    },
+    {
+      "id": "sd_q_liked",
+      "label": "我喜欢的音乐",
+      "selected": false,
+      "actionId": "openLiked",
+      "payload": {}
+    },
+    {
+      "id": "sd_q_pl",
+      "label": "我的歌单",
+      "selected": false,
+      "actionId": "openUserPlaylists",
+      "payload": {}
+    },
+    {
+      "id": "sd_q_recent",
+      "label": "最近播放",
+      "selected": false,
+      "actionId": "openRecent",
+      "payload": {}
+    }
+  ]
+};
+  var V3_ACTIONS = [
+  "openCharts",
+  "openUserPlaylists"
+];
+  var V3_LABELS = [
+  "官方榜单",
+  "我的歌单"
+];
+
+  /* L1: official-style home header + quick navigation */
+  if (typeof p.getHomeSections === 'function' && !p.__v3HomeUi) {
+    var rawHome = p.getHomeSections.bind(p);
+    p.getHomeSections = async function () {
+      var sections = await rawHome.apply(p, arguments);
+      if (!Array.isArray(sections)) return sections;
+      if (!sections.some(function (b) { return b && b.id === BRAND.id; })) {
+        sections.unshift(BRAND, QUICK);
+      }
+      return sections;
+    };
+    p.__v3HomeUi = true;
+  }
+
+  /* L2 (V3 corrected): quick-entry card grid at the root of the library page */
+  if (typeof p.getLibraryPage === 'function' && !p.__v3LibraryUi) {
+    var rawLib = p.getLibraryPage.bind(p);
+    p.getLibraryPage = async function (args) {
+      var page = await rawLib(args);
+      if (!page || !Array.isArray(page.blocks)) return page;
+      var chip = args && args.filterChipId != null ? String(args.filterChipId) : '';
+      if (chip && chip !== 'default') return page;
+      if (page.blocks.some(function (b) { return b && b.id === PREFIX + '_v4_home_quick'; })) return page;
+      page.blocks.forEach(function (b) {
+        if (b && typeof b === 'object' && b.type === 'grouped_cards') b.columns = 2;
+      });
+      var items = V3_ACTIONS.map(function (a, i) {
+        return { id: PREFIX + '_v4_quick_' + i, title: V3_LABELS[i], subtitle: '快速进入', actionId: a, payload: {} };
+      });
+      page.blocks.unshift({
+        id: PREFIX + '_v4_home_quick', type: 'grouped_cards',
+        title: '快捷入口', columns: 2, items: items
+      });
+      return page;
+    };
+    p.__v3LibraryUi = true;
+  }
+
+  /* L3 (V7): album collections use a consistent three-column grid */
+  if (!p.__v3AlbumGrid) {
+    function normalize(page) {
+      if (!page || !Array.isArray(page.blocks)) return page;
+      page.blocks.forEach(function (b) {
+        if (!b || typeof b !== 'object') return;
+        var title = String(b.title || ''), id = String(b.id || '');
+        var items = Array.isArray(b.items) ? b.items : [];
+        var albumLike = /专辑|album/i.test(title + ' ' + id) || items.some(function (it) {
+          return it && (/openAlbum/i.test(String(it.actionId || '')) || /^al_/.test(String(it.id || '')));
+        });
+        if (albumLike) {
+          if (b.type === 'horizontal_shelf') b.type = 'dial_grid';
+          if (b.type === 'dial_grid') b.columns = 3;
+        }
+      });
+      return page;
+    }
+    if (typeof p.getLibraryPage === 'function') {
+      var get = p.getLibraryPage.bind(p);
+      p.getLibraryPage = async function (args) { return normalize(await get(args)); };
+    }
+    if (typeof p.invokeAction === 'function') {
+      var invoke = p.invokeAction.bind(p);
+      p.invokeAction = async function (args) {
+        var result = await invoke(args);
+        if (result && result.page) result.page = normalize(result.page);
+        return result;
+      };
+    }
+    p.__v3AlbumGrid = true;
+  }
+})();
 
 ;/* P1 net deadline: race host.net.request against a JS timer.
    The host may ignore opts.timeoutMs and leave the promise pending forever;

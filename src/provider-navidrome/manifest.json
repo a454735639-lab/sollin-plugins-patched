@@ -1,7 +1,7 @@
 {
   "id": "sollin.plugin.provider_navidrome",
   "name": "Navidrome / OpenSubsonic",
-  "version": "1.3.0",
+  "version": "3.0.0",
   "apiVersion": 1,
   "description": "Navidrome / OpenSubsonic 私有库扩展，支持同步与歌词",
   "author": "Community",

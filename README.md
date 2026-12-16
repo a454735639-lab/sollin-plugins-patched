@@ -404,3 +404,25 @@ https://raw.githubusercontent.com/<你的用户名>/<仓库名>/main/repo.json
 - **保留 patched 优势**：作者新代码仍无 JS 层超时竞速（`withDeadline` / `Promise.race` / `AbortController` 均为 0，`timeoutMs` 只有统一网络层 3 处），故合并后重新注入 5.32 的 P1 补丁（网络层 `timeoutMs+2000` + 首页 10s 总 deadline）。验证：`node --check` 4/4；VM 用永不 settle 的 `host.net.request` 冒烟，4 个插件首页均 10s 内 settle 且 `wrapped=true`。
 - ⚠️ **改版 UI 随作者新版变化**：作者移除了品牌头图 / 金刚区（`wy.brand`/`wy.quick`、`tx.brand`/`tx.quick`、`kg.brand`/`kg.quick`、`sd.brand`/`sd.quick`），`ui.homeSections` 白名单改为 `wy.radios` / `tx.radios` 等；patched 的 V5「官方风格首页层」/ V10「动作错误兜底」/ V16「页面缓存」通用包装层也未随作者新代码带入（避免与新的播放上报、账号续期逻辑冲突）。如需恢复这些改版特性，须基于新基线单独重做。
 - 重打包 4 个 slp 并刷新 sha256：wy `0bf160c11926…`、tx `2cbc07a20cd1…`、kg `7046d554eda6…`、sd `ae37aa36723b…`；`repo.json` / 包内 manifest / `src/` 三者一致，本地 CI 等价校验 PASS。
+
+### 5.35 3.x 改版 UI 线：全仓库统一 3.0.0（2026-12-16）
+
+**结论**：以 5.34 合并后的作者新代码（wy/tx/kg 1.10.0、sd 1.4.0）+ 5.32 的 P1 超时竞速为基线，把旧改版 UI 以「追加自执行片段」方式重做回来；按用户拍板，**全仓库 22 个插件版本统一 `3.0.0`**，与作者 1.x 序列彻底分叉，便于区分。
+
+**重做的 UI 层（仅 wy/tx/kg/sd 4 个包，追加片段，不改作者业务代码）**
+- **L1 官方风格首页层**：包装 `getHomeSections`，unshift `*.brand`(`hero_banner`) + `*.quick`(`chips_bar`)，沿用旧版文案与徽标；`manifest.ui.homeSections` 白名单前部加回 `*.brand`/`*.quick`，并保留作者新增的 `wy.radios`/`tx.radios` 等条目。
+- **L2 V3 修正版**：包装 `getLibraryPage`，库页根插入 `*_v4_home_quick` `grouped_cards`（columns=2）快捷入口，中文标签重写为正常文案。
+- **L3 V7**：专辑类 `horizontal_shelf`→`dial_grid`、`columns=3`，包装 `getLibraryPage` 与 `invokeAction` 返回的 page。
+- **V10 动作错误兜底 / V16 页面缓存按用户决定不回带**（会吞掉新版扫码/短信登录错误提示、缓存 `invokeAction` 干扰播放上报与登录流程，且并非 UI）。
+- **动作重映射**（旧片段动作在作者新基线失效）：wy V3 `openPersonalFm` → `startPersonalFm`；sd brand 与 V3 `openRecommend` → `openCharts`（标签同步改为「官方榜单」）。其余动作全部在作者新代码动作集内。
+- **片段顺序**：作者代码 → UI 片段 → **P1 放最外层**（首页 10s 总 deadline 覆盖含 UI 的完整首页）；实施时先剥离再重新注入 P1。
+- 幂等标记 `__v3HomeUi` / `__v3LibraryUi` / `__v3AlbumGrid`，防止重复注入。旧版「页内返回条」片段同样未回带（与方案范围一致）。
+
+**版本号与打包**
+- 22 个条目的 `repo.json` 与包内 `manifest.json` 版本标签全部改为 `3.0.0`，重打全部 22 个 slp 并刷新 sha256；`src/README.md` 22 行版本列同步为 3.0.0。
+- 顺带把 3 个显示用的内部常量 `PLUGIN_VERSION` 统一到 `3.0.0`（喜马拉雅原 1.5.4、帆书原 0.3.2、bili33333 原 3.4.79，均与各自 manifest 脱节）；`SODA_APPLOG_VERSION` / `API_VERSION` 属接口版本，不动。
+- 后续本线迭代 `3.0.1` / `3.1.0`；作者再发新版时先合并代码再升一次 3.x。
+
+**验证**：`node --check` 4/4；VM 冒烟（脚本 `verify_v3_ui.cjs`）4 个包全部 PASS —— 正常 mock 下首页前两块恰为 `*.brand,*.quick`、返回 block id 无越出白名单、新增块所有 actionId ⊆ 作者新代码动作集、库页快捷入口 `columns=2` 且动作合法、`wrapped=true`；永不 settle 的 `net.request` 下首页均约 10s settle（空态兜底）。本地 CI 等价校验 PASS（22 slp / 22 条目，无 MISMATCH / UNLISTED，slp 内文件与 `src/` 逐字节一致，三者版本一致）。
+
+⚠️ **已知副作用**：`bili33333-merged` 由 `3.4.82` 降到 `3.0.0`，已安装该版本的 App 按版本比较不会触发升级，需卸载重装或等后续更高 3.x；本线与作者版本号已脱钩，同时订阅两个仓库时同 id 不同版本内容不同，请勿混用。

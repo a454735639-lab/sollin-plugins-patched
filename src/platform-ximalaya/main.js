@@ -11,7 +11,7 @@
 
 const SOURCE = 'ximalaya';
 const PLUGIN_NAME = '喜马拉雅听书';
-const PLUGIN_VERSION = '1.5.4';
+const PLUGIN_VERSION = '3.0.0';
 const PAGE_REV = '20261215H';
 
 // 统一配色：私有 DSL 需具体色值，集中定义便于一致维护，消除近似灰阶的割裂感。
