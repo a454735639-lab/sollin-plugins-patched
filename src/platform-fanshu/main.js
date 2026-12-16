@@ -17,7 +17,7 @@
 
 const SOURCE = 'fanshu';
 const PLUGIN_NAME = '帆书（樊登读书）';
-const PLUGIN_VERSION = '0.3.1';
+const PLUGIN_VERSION = '0.3.2';
 const PAGE_REV = '20261215D';
 
 // 帆书网关 AES-256-ECB 密钥（32 字节，来自官网前端打包代码，仅用于请求/响应加解密）
@@ -412,7 +412,7 @@ function utf8Decode(bytes) {
 
 const AES_W = expandKey256(utf8Encode(AES_KEY_STR));
 
-function aesEncryptBase64(plainText) {
+function aesEncryptBase64Fallback(plainText) {
   const data = utf8Encode(plainText);
   const pad = 16 - (data.length % 16);
   const padded = data.slice();
@@ -425,7 +425,7 @@ function aesEncryptBase64(plainText) {
   return bytesToBase64(out);
 }
 
-function aesDecryptBase64(b64) {
+function aesDecryptBase64Fallback(b64) {
   const ct = base64ToBytes(b64);
   if (!ct.length || ct.length % 16 !== 0) return '';
   let plain = [];
@@ -439,7 +439,7 @@ function aesDecryptBase64(b64) {
 }
 
 // MD5（帆书密码登录的 authToken 字段 = MD5(密码) 小写十六进制，官网前端同样用 MD5）
-function md5Hex(input) {
+function md5HexFallback(input) {
   const bytes = utf8Encode(String(input == null ? '' : input));
   const msg = bytes.slice();
   const bitLen = bytes.length * 8;
@@ -511,6 +511,70 @@ function md5Hex(input) {
     return s;
   }
   return wordToHex(a0) + wordToHex(b0) + wordToHex(c0) + wordToHex(d0);
+}
+
+// ---------------------------------------------------------------------------
+// 加密适配层：优先使用宿主 host.utils.crypto 的原生实现（AES-256-ECB / MD5），
+// 上面的纯 JS 查表实现保留为回退。首次调用时自检一次：宿主不支持该算法、
+// 或加解密结果与纯 JS 实现不一致时自动回退，保证老宿主上行为完全不变。
+// ---------------------------------------------------------------------------
+
+let FS_CRYPTO; // undefined=未探测 / null=不可用 / object=可用
+
+function fsCrypto() {
+  if (FS_CRYPTO !== undefined) return FS_CRYPTO;
+  FS_CRYPTO = null;
+  try {
+    const h = (typeof host !== 'undefined' && host) ||
+              (typeof globalThis !== 'undefined' && globalThis.host);
+    const c = h && h.utils && h.utils.crypto;
+    const b = h && h.utils && h.utils.buffer;
+    if (!c || !b || typeof c.aesEncrypt !== 'function' || typeof c.aesDecrypt !== 'function' ||
+        typeof b.bufToString !== 'function' || typeof b.from !== 'function') return null;
+    const probe = 'sollin-fanshu-crypto-probe';
+    const enc = b.bufToString(c.aesEncrypt(probe, 'aes-256-ecb', AES_KEY_STR, null), 'base64');
+    if (enc !== aesEncryptBase64Fallback(probe)) return null;
+    if (b.bufToString(c.aesDecrypt(b.from(enc, 'base64'), 'aes-256-ecb', AES_KEY_STR, null), 'utf8') !== probe) return null;
+    FS_CRYPTO = {
+      crypto: c,
+      buffer: b,
+      md5: typeof c.md5 === 'function' && c.md5(probe) === md5HexFallback(probe)
+    };
+  } catch (e) {
+    FS_CRYPTO = null;
+  }
+  return FS_CRYPTO;
+}
+
+function aesEncryptBase64(plainText) {
+  const c = fsCrypto();
+  if (!c) return aesEncryptBase64Fallback(plainText);
+  try {
+    return c.buffer.bufToString(
+      c.crypto.aesEncrypt(plainText, 'aes-256-ecb', AES_KEY_STR, null), 'base64');
+  } catch (e) {
+    return aesEncryptBase64Fallback(plainText);
+  }
+}
+
+function aesDecryptBase64(b64) {
+  const c = fsCrypto();
+  if (!c) return aesDecryptBase64Fallback(b64);
+  try {
+    return c.buffer.bufToString(
+      c.crypto.aesDecrypt(c.buffer.from(b64, 'base64'), 'aes-256-ecb', AES_KEY_STR, null), 'utf8');
+  } catch (e) {
+    return aesDecryptBase64Fallback(b64);
+  }
+}
+
+function md5Hex(input) {
+  const text = String(input == null ? '' : input);
+  const c = fsCrypto();
+  if (c && c.md5) {
+    try { return c.crypto.md5(text); } catch (e) { /* 回退到纯 JS */ }
+  }
+  return md5HexFallback(text);
 }
 
 // ---------------------------------------------------------------------------
@@ -2878,4 +2942,68 @@ if (typeof module !== 'undefined' && module.exports) module.exports = globalThis
       return result;
     };
   }
+})();
+
+;/* P1 net deadline: race host.net.request against a JS timer.
+   The host may ignore opts.timeoutMs and leave the promise pending forever;
+   every await in getHomeSections() then hangs and the home page stays blank. */
+(function () {
+  var h = (typeof host !== 'undefined' && host) ||
+          (typeof globalThis !== 'undefined' && globalThis.host);
+  if (!h || !h.net || typeof h.net.request !== 'function' || h.net.__sollinNetDeadline) return;
+  var raw = h.net.request;
+  function deadline(promise, ms, label) {
+    return new Promise(function (resolve, reject) {
+      var done = false;
+      var timer = setTimeout(function () {
+        if (done) return;
+        done = true;
+        reject(new Error('请求超时(' + (label || 'net') + ' ' + ms + 'ms)'));
+      }, Math.max(1000, Number(ms) || 12000));
+      Promise.resolve(promise).then(
+        function (v) {
+          if (done) return;
+          done = true;
+          if (typeof clearTimeout === 'function') clearTimeout(timer);
+          resolve(v);
+        },
+        function (e) {
+          if (done) return;
+          done = true;
+          if (typeof clearTimeout === 'function') clearTimeout(timer);
+          reject(e);
+        }
+      );
+    });
+  }
+  var wrapped = function (opts) {
+    var ms = Number(opts && opts.timeoutMs) || 15000;
+    var p;
+    try { p = raw.call(h.net, opts); } catch (e) { return Promise.reject(e); }
+    return deadline(p, ms + 2000, 'net');
+  };
+  try {
+    h.net.request = wrapped;
+    if (h.net.request !== wrapped) return;
+    h.net.__sollinNetDeadline = true;
+  } catch (e) { /* host.net is frozen: keep original behaviour */ }
+
+  /* A home page may await several requests in series; 17s each still adds up
+     to a blank screen. Give getHomeSections() one overall deadline and let the
+     host render its empty state instead of hanging forever. */
+  var p = (typeof globalThis !== 'undefined' && globalThis.sollinPlugin) ||
+          (typeof sollinPlugin !== 'undefined' && sollinPlugin);
+  if (!p || typeof p.getHomeSections !== 'function' || p.__sollinHomeDeadline) return;
+  var home = p.getHomeSections;
+  p.getHomeSections = function () {
+    var args = arguments;
+    return deadline(
+      Promise.resolve().then(function () { return home.apply(p, args); }),
+      10000, 'home'
+    ).catch(function (e) {
+      if (e && String(e && e.message || '').indexOf('请求超时') !== -1) return [];
+      throw e;
+    });
+  };
+  try { p.__sollinHomeDeadline = true; } catch (e) { /* frozen export */ }
 })();

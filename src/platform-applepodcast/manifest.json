@@ -1,7 +1,7 @@
 {
   "id": "sollin.plugin.applepodcast",
   "name": "applepodcast",
-  "version": "1.4.1",
+  "version": "1.4.2",
   "apiVersion": 1,
   "description": "Apple Podcasts 官方公开源：iTunes 搜索/查询取 feed，RSS enclosure 取公开音频直链；发现页接入 Apple 公开榜单与编辑板块（逐块隔离降级）。",
   "author": "Sollin Community",

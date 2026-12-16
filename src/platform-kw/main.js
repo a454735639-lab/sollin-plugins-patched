@@ -1612,3 +1612,67 @@
     };
   }
 })();
+
+;/* P1 net deadline: race host.net.request against a JS timer.
+   The host may ignore opts.timeoutMs and leave the promise pending forever;
+   every await in getHomeSections() then hangs and the home page stays blank. */
+(function () {
+  var h = (typeof host !== 'undefined' && host) ||
+          (typeof globalThis !== 'undefined' && globalThis.host);
+  if (!h || !h.net || typeof h.net.request !== 'function' || h.net.__sollinNetDeadline) return;
+  var raw = h.net.request;
+  function deadline(promise, ms, label) {
+    return new Promise(function (resolve, reject) {
+      var done = false;
+      var timer = setTimeout(function () {
+        if (done) return;
+        done = true;
+        reject(new Error('请求超时(' + (label || 'net') + ' ' + ms + 'ms)'));
+      }, Math.max(1000, Number(ms) || 12000));
+      Promise.resolve(promise).then(
+        function (v) {
+          if (done) return;
+          done = true;
+          if (typeof clearTimeout === 'function') clearTimeout(timer);
+          resolve(v);
+        },
+        function (e) {
+          if (done) return;
+          done = true;
+          if (typeof clearTimeout === 'function') clearTimeout(timer);
+          reject(e);
+        }
+      );
+    });
+  }
+  var wrapped = function (opts) {
+    var ms = Number(opts && opts.timeoutMs) || 15000;
+    var p;
+    try { p = raw.call(h.net, opts); } catch (e) { return Promise.reject(e); }
+    return deadline(p, ms + 2000, 'net');
+  };
+  try {
+    h.net.request = wrapped;
+    if (h.net.request !== wrapped) return;
+    h.net.__sollinNetDeadline = true;
+  } catch (e) { /* host.net is frozen: keep original behaviour */ }
+
+  /* A home page may await several requests in series; 17s each still adds up
+     to a blank screen. Give getHomeSections() one overall deadline and let the
+     host render its empty state instead of hanging forever. */
+  var p = (typeof globalThis !== 'undefined' && globalThis.sollinPlugin) ||
+          (typeof sollinPlugin !== 'undefined' && sollinPlugin);
+  if (!p || typeof p.getHomeSections !== 'function' || p.__sollinHomeDeadline) return;
+  var home = p.getHomeSections;
+  p.getHomeSections = function () {
+    var args = arguments;
+    return deadline(
+      Promise.resolve().then(function () { return home.apply(p, args); }),
+      10000, 'home'
+    ).catch(function (e) {
+      if (e && String(e && e.message || '').indexOf('请求超时') !== -1) return [];
+      throw e;
+    });
+  };
+  try { p.__sollinHomeDeadline = true; } catch (e) { /* frozen export */ }
+})();

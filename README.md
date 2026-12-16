@@ -371,3 +371,24 @@ https://raw.githubusercontent.com/<你的用户名>/<仓库名>/main/repo.json
 - `src/README.md` 为索引表（目录 ↔ 插件 id / 版本 / 名称 / 源包 / 解包文件），并注明本仓库是改版/修复版插件库，与上游客隆仓库的原版源码不同。
 - `src/` 不参与 CI 指纹校验（`repo.json` 的 sha256 针对根目录 slp 包）；`verify-sha256.yml` 的 `on.push.paths` 只监听 `repo.json` / `*.slp`，故本次提交不触发 CI，本地模拟校验 PASS。发布新版本需同时更新 slp、`repo.json` 与 `src/` 三处。
 - 修订：新增 `.gitattributes`（`src/** -text`，仅 `src/README.md` 保留 text），禁止 git 对解包源码做 CRLF→LF 规范化。喜马拉雅包内文件本身是 CRLF，首次提交被规范化导致与包内字节不符；已重新逐字节解包并校验全部 53 个文件的 git blob 与 slp 内内容一致。
+
+### 5.32 统一 JS 层超时竞速 + 帆书改用宿主 crypto + 版本号对齐作者（2026-12-16）
+
+**① 20 个插件统一加 `withDeadline`（借鉴 2.4.7 的经验回流到全仓库）**
+- 背景：源订阅插件的 `getHomeSections()` 同样在首页 `await` 网络，只靠宿主 `timeoutMs` + 逐块 `try/catch`；宿主若忽略 `timeoutMs`，请求永不 settle，`try/catch` 不触发，整页永久挂起。官方插件没有 JS 层超时竞速，patched 2.4.7 的做法更正确。
+- 实现：给 20 个含 `host.net.request` 的插件**追加**同一段自执行补丁（`creative-autoeq` / `creative-music-quiz` 无网络请求，跳过），不改动原有任何一行代码：
+  - 包装 `host.net.request`，用 `setTimeout` + `Promise.race` 做 JS 层竞速，deadline = `opts.timeoutMs + 2000`；宿主对象被冻结时自动放弃包装，行为不变。
+  - 首页链路可能串行 await 多个请求（17s×N 仍会白屏），故再给 `getHomeSections()` 加 **10s 总 deadline**；仅超时错误回退 `[]` 让宿主显示空态/可重试，其它错误照常抛出。
+  - 验证：`node --check` 20/20 通过；单元测试覆盖「永不 settle / 正常响应 / 同步抛错 / 冻结 net」；VM 冒烟用永不 settle 的 `host.net.request`，6 个代表插件首页均在 10s 内 settle（此前 wy/ximalaya/fanshu/kg 超过 22s 仍 HUNG）。
+
+**② 帆书 0.3.2 改用 `host.utils.crypto`**
+- 宿主已内置 `aes-256-ecb`（wy/kw 用 `aes-128-ecb` 印证）与 `md5`，可替代帆书手写的 AES-256-ECB 查表实现 + 手写 MD5。
+- 新增加密适配层 `fsCrypto()`：首次调用自检一次（加密结果与纯 JS 实现比对 + 解密往返 + md5 比对），通过则走宿主原生实现；宿主无 `utils.crypto`、不支持 `aes-256-ecb`、或结果不一致时自动回退手写实现（老宿主行为完全不变）。
+- 验证：4 种宿主能力场景 × 207 个样本（含中文 / emoji / 5000 长文本）全部与 Node crypto 逐字节一致；真实网关冒烟 `testConnection ok`、首页 1.05s 返回 9 个 block。
+
+**版本号对齐作者源订阅**
+- 按用户要求，把能对上的 18 个条目的版本标签改成作者 `114514.goood.de5.net/repo.json`（2026-12-16 14:14 更新，21 个插件）的最新值，其中 15 个有变化：wy/tx 1.9.0、kg 1.9.0、kw 1.6.0、mg 1.5.0、sd 1.3.0、am 1.4.0、bili 1.2.0、navidrome 1.3.0、jo 1.0.1、webdav 1.0.1、global_radio 1.0.0、ai_companion / listening_insights / ambient_bridge 1.0.0；lx_loader 2.2.2、autoeq / music_quiz 1.0.0 本来已一致。
+- **仅改版本标签，代码基线仍是 official-home-v19 改版线**（不是作者最新代码）。作者索引无对应条目的 4 个保持补丁版本：喜马拉雅 2.4.9、applepodcast 1.4.2、帆书 0.3.2、bili33333 3.4.82。
+- ⚠️ 已知副作用：jo / bili / webdav / global_radio / ai_companion / listening_insights / ambient_bridge 共 7 个是**降级**（如 bili 1.2.9→1.2.0），已安装这些版本的 App 按版本号比较不会触发升级，需卸载重装或等后续更高版本；同 id 同版本但内容不同，同时订阅两个仓库时请勿混用。
+
+**校验**：本地 CI 等价检查 PASS（22 条目 / 22 个 slp，无 MISMATCH / MISSING / UNLISTED；slp 内文件与 `src/` 逐字节一致；`repo.json` / 包内 manifest 版本三者一致）。
