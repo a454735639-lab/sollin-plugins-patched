@@ -495,3 +495,9 @@ https://raw.githubusercontent.com/<你的用户名>/<仓库名>/main/repo.json
 - **缓存复查**：确认上一版 3.0.1 的 `LX-RESOLVE-CACHE` 已正确挂载到导出的 `resolveStream()`；日志中看不到 `[LX-CACHE]` 记录是因为客户端仍是旧版、且缓存日志用了宿主不支持的单参签名。本版改为宿主三参 `h.log(level,msg,tag)`，更新后可在 LX 日志中看到命中/缓存记录。
 - **版本**：仅 `lx-source-loader` 由 3.0.1 升 `3.0.2`并重打 `.slp`、刷新 sha256。
 - **校验**：`node --check` 通过；429 判定单测 10 项 PASS（误判/真频控/握手/空串全覆盖）；缓存测试 12 项 PASS；VM 加载真实文件确认包装挂载成功；本地 CI 等价校验 PASS（25 包 / 25 条目，BAD 0），包内确认含缓存标记、429 修复、三参日志。
+
+### 5.45 修复汽水专辑加载与播放：缓存空页固化 + 播放数据源丢失（2026-12-17）
+- **问题**：5.42 加入的 `SD-CACHE` 存在两个缺陷。其一，`openAlbum`/`openCollectedAlbums` 等详情动作只要返回 `page` 就缓存，即使某次接口抖动/超时产生的是 `empty_state` 空页，也会被缓存 5 分钟，期间反复进入专辑一直显示「暂无歌曲」，无法自愈。其二，`openAlbum`/`openArtist` 在真实执行时会把曲目写入 `cachedSdExtras['alb_'+id]`（这是专辑/歌手页点播放的数据源），而缓存命中时直接 `return hit` 跳过真实执行，导致该播放数据源不被填充，点歌拿到空队列。二者叠加正对应「专辑加载不出来内容 + 播放也有问题」。
+- **修复**：缓存层新增 `hasContent()`，仅当结果含非 `empty_state`/`error_state` 的 block 时才写缓存，空结果一律不缓存、下次进入会重新请求（自愈）；带播放副作用的详情动作（`openAlbum`/`openArtist`/`openPlaylist`/`openLiked`/`openRecent`）即使命中缓存也重放一次底层调用以填充播放数据，重放拿到空结果则用缓存页兜底，纯展示详情（榜单等）保持原样命中缓存。
+- **版本**：仅 `platform-sd` 由 `3.0.4` 升至 `3.0.5`，重打 `.slp` 并刷新 sha256；固化脚本 `v3_ui_patch.py` 的 `CACHE_TMPL` 同步更新，避免后续重建回退。
+- **校验**：`node --check` 通过；`test_sd_cache.cjs` 扩到 10 项 PASS（首页/库页/详情正常缓存与失效、强制绕过、空专辑页不缓存、详情命中重放副作用、纯展示动作仍缓存）；`test_lx_cache.cjs` 12 项 PASS、`verify_v3_ui.cjs` 10 包 PASS；本地 CI 等价校验 PASS（25 包 / 25 条目，BAD 0）。

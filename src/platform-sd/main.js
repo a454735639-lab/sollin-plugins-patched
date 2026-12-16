@@ -3194,6 +3194,26 @@
   p.__sdPageCache = true;
   var store = new Map(), totalBytes = 0, MAX_ENTRIES = 24, MAX_BYTES = 2 * 1024 * 1024;
   var HOME_TTL = 90 * 1000, LIB_TTL = 3 * 60 * 1000, DETAIL_TTL = 5 * 60 * 1000;
+  // 带播放数据副作用的详情动作：命中缓存也要重放一次 rawAct，保证播放队列/曲目最新。
+  var SIDE_EFFECT_ACTIONS = /^(?:openAlbum|openArtist|openPlaylist|openLiked|openRecent)/i;
+
+  // 只有「确实有内容」的结果才写缓存：偶发空结果/接口失败不得固化，允许下次重试自愈。
+  function hasContent(result) {
+    if (!result) return false;
+    var blocks = Array.isArray(result)
+      ? result
+      : (result.page && Array.isArray(result.page.blocks)) ? result.page.blocks
+      : Array.isArray(result.blocks) ? result.blocks : null;
+    if (!blocks || !blocks.length) return false;
+    for (var i = 0; i < blocks.length; i++) {
+      var b = blocks[i];
+      if (!b || typeof b !== 'object') continue;
+      // empty_state / error_state 不算内容（专辑/歌单接口抖动失败时的空页）
+      if (/empty|error/i.test(String(b.type || ''))) continue;
+      return true;
+    }
+    return false;
+  }
 
   function stable(v) {
     if (v === null || typeof v !== 'object') return JSON.stringify(v);
@@ -3239,7 +3259,7 @@
       var hit = read(key);
       if (hit) return hit;
       var result = await rawHome.apply(p, arguments);
-      write(key, result, HOME_TTL);
+      if (hasContent(result)) write(key, result, HOME_TTL);
       return result;
     };
   }
@@ -3251,7 +3271,7 @@
       var hit = read(key);
       if (hit) return hit;
       var result = await rawLib.apply(p, arguments);
-      write(key, result, LIB_TTL);
+      if (hasContent(result)) write(key, result, LIB_TTL);
       return result;
     };
   }
@@ -3271,11 +3291,21 @@
         life = /^(?:openPlaylist|openAlbum|openArtist|selectBoard|openChart|openCharts|openUserPlaylists|openLiked|openRecent)/i.test(action) ? DETAIL_TTL : LIB_TTL;
         key = 'act:' + action + ':' + stable(payload);
         var hit = read(key);
+        // 带播放副作用的详情动作：缓存命中也重放一次 rawAct，确保 cachedSdExtras
+        // （专辑/歌手/歌单的播放队列来源）被填充；若重放拿到空结果则用缓存页兜底。
+        if (hit && SIDE_EFFECT_ACTIONS.test(action)) {
+          var fresh = await rawAct.apply(p, arguments);
+          if (fresh && hasContent(fresh)) {
+            if (life) write(key, fresh, life);
+            return fresh;
+          }
+          return hit;
+        }
         if (hit) return hit;
       }
       var result = await rawAct.apply(p, arguments);
       if (result && (result.accountChanged || result.refreshView || result.refreshLibrary || result.invalidateCache)) clear();
-      if (result && result.page && life) write(key, result, life);
+      if (hasContent(result) && result.page && life) write(key, result, life);
       return result;
     };
   }
