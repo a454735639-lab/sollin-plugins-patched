@@ -1,7 +1,7 @@
 {
   "id": "sollin.plugin.platform_sd",
   "name": "汽水音乐 (SD)",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "apiVersion": 1,
   "description": "汽水曲库扩展，支持扫码登录、推荐漫游、歌单、搜索与歌词",
   "author": "Community",

@@ -9,12 +9,12 @@
 | 目录 | 插件 id | 版本 | 名称 | 源包 | 解包文件 |
 | --- | --- | --- | --- | --- | --- |
 | `lx-source-loader/` | `sollin.plugin.lx_loader` | 2.2.2 | LX 音源加载器 | `lx-source-loader.slp` | `main.js`, `manifest.json` |
-| `platform-wy/` | `sollin.plugin.platform_wy` | 1.9.0 | 网易云音乐 (WY) | `platform-wy.slp` | `main.js`, `manifest.json` |
-| `platform-tx/` | `sollin.plugin.platform_tx` | 1.9.0 | QQ 音乐 (TX) | `platform-tx.slp` | `main.js`, `manifest.json` |
+| `platform-wy/` | `sollin.plugin.platform_wy` | 1.10.0 | 网易云音乐 (WY) | `platform-wy.slp` | `main.js`, `manifest.json` |
+| `platform-tx/` | `sollin.plugin.platform_tx` | 1.10.0 | QQ 音乐 (TX) | `platform-tx.slp` | `main.js`, `manifest.json` |
 | `platform-kw/` | `sollin.plugin.platform_kw` | 1.6.0 | 酷我音乐 (KW) | `platform-kw.slp` | `main.js`, `manifest.json` |
-| `platform-kg/` | `sollin.plugin.platform_kg` | 1.9.0 | 酷狗音乐 (KG) | `platform-kg.slp` | `main.js`, `manifest.json` |
+| `platform-kg/` | `sollin.plugin.platform_kg` | 1.10.0 | 酷狗音乐 (KG) | `platform-kg.slp` | `main.js`, `manifest.json` |
 | `platform-mg/` | `sollin.plugin.platform_mg` | 1.5.0 | 咪咕音乐 (MG) | `platform-mg.slp` | `main.js`, `manifest.json` |
-| `platform-sd/` | `sollin.plugin.platform_sd` | 1.3.0 | 汽水音乐 (SD) | `platform-sd.slp` | `main.js`, `manifest.json` |
+| `platform-sd/` | `sollin.plugin.platform_sd` | 1.4.0 | 汽水音乐 (SD) | `platform-sd.slp` | `main.js`, `manifest.json` |
 | `platform-jo/` | `sollin.plugin.platform_jo` | 1.0.1 | JOOX 音乐 (JO) | `platform-jo.slp` | `main.js`, `manifest.json` |
 | `platform-am/` | `sollin.plugin.platform_am` | 1.4.0 | Apple Music (AM) | `platform-am.slp` | `main.js`, `manifest.json` |
 | `platform-bili/` | `sollin.plugin.platform_bili` | 1.2.0 | 哔哩哔哩音乐 (BILI) | `platform-bili.slp` | `icon.png`, `main.js`, `manifest.json` |

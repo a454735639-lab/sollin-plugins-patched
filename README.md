@@ -392,3 +392,8 @@ https://raw.githubusercontent.com/<你的用户名>/<仓库名>/main/repo.json
 - ⚠️ 已知副作用：jo / bili / webdav / global_radio / ai_companion / listening_insights / ambient_bridge 共 7 个是**降级**（如 bili 1.2.9→1.2.0），已安装这些版本的 App 按版本号比较不会触发升级，需卸载重装或等后续更高版本；同 id 同版本但内容不同，同时订阅两个仓库时请勿混用。
 
 **校验**：本地 CI 等价检查 PASS（22 条目 / 22 个 slp，无 MISMATCH / MISSING / UNLISTED；slp 内文件与 `src/` 逐字节一致；`repo.json` / 包内 manifest 版本三者一致）。
+
+### 5.33 再次对齐作者最新版本号（2026-12-16）
+- 作者源订阅 `114514.goood.de5.net/repo.json` 于 `2026-12-16T06:56:35Z` 再次更新（仍为 21 个插件，无新增条目），4 个插件升版本：wy / tx / kg `1.9.0 → 1.10.0`，sd `1.3.0 → 1.4.0`；kw 1.6.0、mg 1.5.0、am 1.4.0、bili 1.2.0、navidrome 1.3.0 等保持不变。
+- patched 仓库按「版本号对齐作者」的约定同步这 4 个条目的 `repo.json` 与包内 `manifest.json` 版本标签，重打包并刷新 sha256；**代码基线未变**，仍是 official-home-v19 改版线 + 5.32 的 `withDeadline` / 帆书 `utils.crypto` 补丁。本次 4 个均为升级，无降级副作用。
+- 顺带核对作者 4 个新包（`platform-wy/tx/kg/sd.slp`，sha256 与索引一致）：均**仍无 JS 层 `withDeadline`**，`getHomeSections()` 依旧 await 网络；但 `secretGetWithRev` / `secretCas` 账号乐观锁已普遍使用（kg 6 处、tx 8 处、wy 4 处），`empty_state` / `hero_banner` 用法丰富——与 5.32 的借鉴结论一致，P1 超时竞速仍是 patched 独有优势。
