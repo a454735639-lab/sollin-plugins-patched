@@ -3185,6 +3185,102 @@
   p.__v3UiPolish = true;
 })();
 
+;/* SD-CACHE: 汽水音乐展示层短缓存（纯内存、有界、可失效）.
+   首页 sections 90s、库页 3min、详情页 5min；登录/刷新/切换漫游模式等动作清空。
+   仅缓存插件返回的展示数据，不改作者业务代码。 */
+(function () {
+  var p = globalThis.sollinPlugin;
+  if (!p || p.__sdPageCache) return;
+  p.__sdPageCache = true;
+  var store = new Map(), totalBytes = 0, MAX_ENTRIES = 24, MAX_BYTES = 2 * 1024 * 1024;
+  var HOME_TTL = 90 * 1000, LIB_TTL = 3 * 60 * 1000, DETAIL_TTL = 5 * 60 * 1000;
+
+  function stable(v) {
+    if (v === null || typeof v !== 'object') return JSON.stringify(v);
+    if (Array.isArray(v)) return '[' + v.map(stable).join(',') + ']';
+    return '{' + Object.keys(v).sort().map(function (k) { return JSON.stringify(k) + ':' + stable(v[k]); }).join(',') + '}';
+  }
+  function read(key) {
+    var x = store.get(key);
+    if (!x) return null;
+    if (x.expires <= Date.now()) { store.delete(key); totalBytes -= x.bytes; return null; }
+    store.delete(key); store.set(key, x);
+    return x.value;
+  }
+  function write(key, value, life) {
+    if (!life || !value) return;
+    var raw, copy;
+    try { raw = JSON.stringify(value); if (!raw || raw.length > MAX_BYTES) return; copy = JSON.parse(raw); } catch (_) { return; }
+    var bytes = raw.length;
+    if (store.has(key)) { totalBytes -= store.get(key).bytes; store.delete(key); }
+    while (store.size >= MAX_ENTRIES || totalBytes + bytes > MAX_BYTES) {
+      var first = store.keys().next().value;
+      if (first === undefined) break;
+      totalBytes -= store.get(first).bytes; store.delete(first);
+    }
+    store.set(key, { value: copy, bytes: bytes, expires: Date.now() + life });
+    totalBytes += bytes;
+  }
+  function clear() { store.clear(); totalBytes = 0; }
+  function bypass(args) {
+    var a = args || {}, pl = a.payload || {};
+    return a.force === true || pl.force === true || a.refresh === true || a.noCache === true;
+  }
+  function isMutation(action) {
+    var a = String(action || '');
+    return /^(?:toggle|like|unlike|favorite|unfavorite|collect|uncollect|save|delete|remove|add|create|edit|update|login|logout|complete|switch|follow|unfollow|subscribe|unsubscribe|mark|clear|renew|refresh|reload|retry|startQrLogin)/i.test(a) || /feedmode/i.test(a);
+  }
+
+  if (typeof p.getHomeSections === 'function') {
+    var rawHome = p.getHomeSections.bind(p);
+    p.getHomeSections = async function (args) {
+      if (bypass(args)) return await rawHome.apply(p, arguments);
+      var key = 'home:' + stable(args || {});
+      var hit = read(key);
+      if (hit) return hit;
+      var result = await rawHome.apply(p, arguments);
+      write(key, result, HOME_TTL);
+      return result;
+    };
+  }
+  if (typeof p.getLibraryPage === 'function') {
+    var rawLib = p.getLibraryPage.bind(p);
+    p.getLibraryPage = async function (args) {
+      if (bypass(args)) return await rawLib.apply(p, arguments);
+      var key = 'lib:' + stable(args || {});
+      var hit = read(key);
+      if (hit) return hit;
+      var result = await rawLib.apply(p, arguments);
+      write(key, result, LIB_TTL);
+      return result;
+    };
+  }
+  if (typeof p.invokeAction === 'function') {
+    var rawAct = p.invokeAction.bind(p);
+    p.invokeAction = async function (args) {
+      var action = String(args && (args.actionId || args.id) || '');
+      var payload = (args && args.payload) || {};
+      var life = 0, key = '';
+      if (isMutation(action) || bypass(args)) {
+        clear();
+        if (/^selectFeedMode$/i.test(action) && !bypass(args)) {
+          life = LIB_TTL;
+          key = 'act:' + action + ':' + stable(payload);
+        }
+      } else if (!/^(?:v3ui|play|next|stop|pause|seek)/i.test(action)) {
+        life = /^(?:openPlaylist|openAlbum|openArtist|selectBoard|openChart|openCharts|openUserPlaylists|openLiked|openRecent)/i.test(action) ? DETAIL_TTL : LIB_TTL;
+        key = 'act:' + action + ':' + stable(payload);
+        var hit = read(key);
+        if (hit) return hit;
+      }
+      var result = await rawAct.apply(p, arguments);
+      if (result && (result.accountChanged || result.refreshView || result.refreshLibrary || result.invalidateCache)) clear();
+      if (result && result.page && life) write(key, result, life);
+      return result;
+    };
+  }
+})();
+
 ;/* P1 net deadline: race host.net.request against a JS timer.
    The host may ignore opts.timeoutMs and leave the promise pending forever;
    every await in getHomeSections() then hangs and the home page stays blank. */

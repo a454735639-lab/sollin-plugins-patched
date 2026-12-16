@@ -475,3 +475,10 @@ https://raw.githubusercontent.com/<你的用户名>/<仓库名>/main/repo.json
 - **作者原有分页同步为 50/页**：wy `TRACK_PAGE_SIZE` 300→50；tx `TRACK_PAGE_SIZE` 500→50；kg `KG_API_LIMIT` 100→50、`KG_VIEW_PAGES` 5→1；kw `PLAYLIST_PAGE_SIZE` 500→50；mg `MG_PL_VIEW_PAGES` 6→1。
 - **覆盖包**：wy、tx、kg、sd、kw、mg、am、sp、yt、jo（jo 仅加 UI-POLISH，不注入首页头图）；统一升至 `3.0.3` 并重打 `.slp`、刷新 sha256。
 - 校验通过：`node --check` 全部通过；`verify_v3_ui.cjs` 10 包 PASS（无快捷入口、首页仅 brand、`dial_grid` 三列、长列表分页）；分页切片单元测试通过（120 首 → 50/50/20，索引保持 0..119）；本地 CI 等价校验 PASS（25 包 / 25 条目，BAD 0）。
+
+### 5.42 汽水音乐补充页面/首页短缓存（2026-12-17）
+- **原因**：汽水虽已有 token（内存）、漫游模式 15 分钟、热门歌单 10 分钟、歌单详情 5 分钟、榜单 10–15 分钟等数据缓存，但「漫游推荐」接口无缓存，首页 `getHomeSections()` 串行请求 feed + 热门歌单（含 PC 接口 18s 超时与搜索回退），库页 `getLibraryPage()` 也要等 feed、模式、热门歌单与会话一起返回；加上 V16 页面缓存此前按用户决定未回带，重复进入页面会重新请求，表现为加载慢，极端情况被首页 10s 兜底截成空态。
+- **改动**：仅给 `platform-sd` 追加 `SD-CACHE` 展示层缓存：首页 sections 90 秒、库页 3 分钟、详情页（榜单/歌单/专辑/歌手等）5 分钟；纯内存、有界（24 条 / 2MB）、JSON 深拷贝，不改动作者业务代码。`force` / `refresh` 强制绕过；登录、续期、刷新、切换漫游模式等动作自动清空；返回 `refreshView` / `accountChanged` 等标记时也会清空。
+- **顺序**：作者代码 → V3-UI → V3-UI-POLISH → SD-CACHE → P1（P1 仍为最外层）。
+- **版本**：仅汽水由 `3.0.3` 升至 `3.0.4`，其余 24 包保持不变；重打 `.slp` 并刷新 sha256。
+- **校验**：`node --check` 全部通过；`verify_v3_ui.cjs` 10 包 PASS；`test_sd_cache.cjs` 通过（首页/库页/榜单详情第二次调用网络请求数均为 0，force 与模式切换/续期均能正确失效）；本地 CI 等价校验 PASS（25 包 / 25 条目，BAD 0）。
