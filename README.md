@@ -334,3 +334,10 @@ https://raw.githubusercontent.com/<你的用户名>/<仓库名>/main/repo.json
 **repo.json 重建**：8 个条目的版本标签按包内 manifest 同步——wy/tx 1.6.2→1.6.9、kw 1.4.1→1.4.4、kg 1.6.0→1.6.4、mg 1.4.1→1.4.4、sd 1.0.1→1.0.3、bili 1.2.6→1.2.8、ximalaya 2.1.1→2.4.4；`sha256` 全部按实际文件重算。线上逐文件核对 20/20 一致。
 
 **新增登记 2 个**（压缩包里带了包但 repo.json 没有条目）：`platform-fanshu.slp`（帆书 0.3.1，有声书平台 SDK）、`bili33333-merged.slp`（bili33333 合并版 3.4.81，音乐平台 SDK）。仓库现共 **22 个插件**，`verify-sha256` CI 通过。
+
+### 5.26 喜马拉雅 2.4.5：新增新闻专区（2026-12-16）
+- 基于远端 official-home-v19 最新包重做（本地旧版 2.4.4 已作废）：首页金刚区 + 首页中部新增「新闻专区」入口，聚合三组官方媒体公开专辑——央视权威（新闻联播 / 早啊！新闻来了 / 新闻1+1 / 主播说联播）、财经科技（36氪·8点1氪 / 科技早知道 / 财新周刊 / Morning Call）、早间速览（新华社｜早新闻 / 10分钟新闻早餐），均 2026-12-16 实测可列章节、可取流、日更
+- 新增 `buildNewsPage` / `openNews` / `/news` 路径，复用 `fetchAlbum` + `openAlbum` + `resolveStream`，不引入新接口或鉴权；权益由喜马拉雅服务端判定，不绕过付费
+- manifest 版本 2.4.5、`ui.homeSections` 增补 `xm.home.news` / `xm.home.news.more`；插件 id 不变（不丢 Cookie / 书架 / 历史）
+- 验证：`node --check`；VM 全链路（首页区块 / 三组切换 / `/news` 直达 / 进专辑 30 集 / 取流 m4a 直链）通过；新 sha256：`42eddf3104187034ccf5e9efc474973778f070d98b059d956aa21b15e1c1795b`
+
