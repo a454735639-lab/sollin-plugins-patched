@@ -1,7 +1,7 @@
 {
   "name": "Extension Registry",
   "description": "Extension package index.",
-  "updatedAt": "2026-12-16T01:23:17.309Z",
+  "updatedAt": "2026-12-16T01:36:07.000Z",
   "plugins": [
     {
       "id": "sollin.plugin.lx_loader",
@@ -204,10 +204,10 @@
     {
       "id": "sollin.plugin.platform_ximalaya",
       "name": "喜马拉雅听书",
-      "version": "2.4.5",
+      "version": "2.4.6",
       "category": "有声书平台 SDK",
-      "description": "喜马拉雅听书改版（基于 1.2.5）：账号信息置顶首页、已登录收起为小图标；新增「新闻专区」（央视权威 / 财经科技 / 早间速览三组官方媒体公开专辑，日更，首页直达 + 分类切换，取流沿用现有能力）；发现分类提供最热/免费/付费/最近更新四类官方榜单；内嵌搜索、专辑 ID 直开、按集数范围跳转（一次铺 20 段）、章节列表逐集标注免费/付费与明确返回上一级。VIP 权益由账号本身决定，插件不绕过付费。",
-      "sha256": "42eddf3104187034ccf5e9efc474973778f070d98b059d956aa21b15e1c1795b",
+      "description": "喜马拉雅听书改版：首页内置真实数据零网络依赖（网络异常时新闻入口/精选照常显示、秒开）；「新闻专区」（央视权威/财经科技/早间速览官方媒体公开专辑，首页直达+分类切换）；发现分类最热/免费/付费/最近更新；内嵌搜索、专辑ID直开、按集数跳转、逐集标注免费/付费；VIP权益由账号判定不绕过付费。",
+      "sha256": "0ea47566471421774ba2e7e65417e0e812b856079740042ff42bc9acb5d2a156",
       "minApiVersion": 1,
       "slpUrl": "platform-ximalaya.slp"
     },
@@ -247,11 +247,11 @@
     {
       "id": "sollin.plugin.platform_qingting",
       "name": "蜻蜓FM",
-      "version": "0.1.0",
+      "version": "0.1.1",
       "category": "有声平台 SDK",
-      "description": "蜻蜓FM 插件骨架版：分类浏览（播客/小说/脱口秀/头条等 27 类）、专辑节目列表（最新/最早排序、分页）、关键词搜索、本机收藏与收听历史；音频走网页签名接口取直连 m4a，不返回自定义请求头，是否可听完全由蜻蜓服务端判定，不绕过付费。暂不支持直播电台与账号登录。",
+      "description": "蜻蜓FM 插件：首页内置真实分类与推荐（网络异常时照常显示、秒开）；分类浏览27类、专辑节目列表（排序+分页）、关键词搜索、本机收藏与收听历史；音频走网页签名接口取直连m4a，不返回自定义请求头，是否可听由蜻蜓服务端判定不绕过付费。暂不支持直播电台与账号登录。",
       "author": "Community",
-      "sha256": "031d06c942e21db2cd011ef70930170fa9cc24523eb877756758885ab7601f1e",
+      "sha256": "b06a2c23a11d14e54556079a05bbc1cfb1dd9bff6dd504720b8c45ef26c76277",
       "minApiVersion": 2,
       "slpUrl": "platform-qingting.slp"
     }
