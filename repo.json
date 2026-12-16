@@ -1,7 +1,7 @@
 {
   "name": "Extension Registry",
   "description": "Extension package index.",
-  "updatedAt": "2026-12-16T00:33:41.738Z",
+  "updatedAt": "2026-12-16T00:52:39.725Z",
   "plugins": [
     {
       "id": "sollin.plugin.lx_loader",
@@ -221,6 +221,28 @@
       "sha256": "6bb924c5921587c0e5e14a98fb2a833ed79a63aa0bd10f19b42884f2fd2b05d2",
       "minApiVersion": 1,
       "slpUrl": "platform-applepodcast.slp"
+    },
+    {
+      "id": "sollin.plugin.platform_fanshu",
+      "name": "帆书（樊登读书）",
+      "version": "0.3.1",
+      "category": "有声书平台 SDK",
+      "description": "帆书（樊登读书）插件：官方 App 风格首页（频道 tab / 今日推荐 / 快捷入口 / 新书三列网格 / 分类 / TOP10 榜单），书目与课程列表自动补查并标注「免费」；支持手机号短信验证码登录、手机号密码登录与网页 Token 备用登录；浏览樊登讲书 / 非凡精读馆 / 李蕾讲经典 / 课程，权益逐项标注免费 / 试听 / 完整版 / 需购买；音频直连播放，不返回自定义请求头、不绕过付费；暂不支持全局搜索。",
+      "author": "Community",
+      "sha256": "f22850abae2a2ba840dc8abc5cdc4b15cd8ca2382251efe271c52d48280bf6f1",
+      "minApiVersion": 2,
+      "slpUrl": "platform-fanshu.slp"
+    },
+    {
+      "id": "sollin.plugin.bili33333",
+      "name": "哔哩哔哩音乐 (BILI) 合并版",
+      "version": "3.4.81",
+      "category": "音乐平台 SDK",
+      "description": "哔哩哔哩音乐合并版：基于官方 1.1.0 界面，整合社区 3.4.79 修订能力（多P选P、软件收藏夹、收藏到指定收藏夹、内嵌评论区点赞、视频详情页 layout、WBI 限流退避）与 1.2.6 的多P连续播放队列（查看分P/选集 + 从所选集连播）。可与官方原版同时保留，登录 Cookie 由设置页管理。",
+      "author": "Community",
+      "sha256": "267d88667e654e57e1bde1c343e187c350880c597f3a694aacda5535c79919d9",
+      "minApiVersion": 2,
+      "slpUrl": "bili33333-merged.slp"
     }
   ]
 }
