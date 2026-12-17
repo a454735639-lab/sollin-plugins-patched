@@ -715,3 +715,17 @@ https://raw.githubusercontent.com/<你的用户名>/<仓库名>/main/repo.json
   - 空态提示改为「网络较慢或请求超时…点右上角刷新可立即重试」。
 - **版本**：`platform-sd` 1.4.6→**1.4.7**。
 - **校验**：新增 `test_sd_recovery.cjs` **16 项全 PASS**（stub 网络离线可重复：异步 storage 跨实例设备号一致/token KV 复用/feed KV 命中；口味偏好持久化与缓存命中；feed 挂起 6.5s 出页 + 刷新立即重发 2ms 拿到推荐；token 挂起 6.5s 出页 + 刷新重建 token 恢复）。全量门禁（含新加入的 recovery）11 套全 PASS；`probe_sd_modes.cjs` 真网络 17 模式扫描通过；`verify_quality_chip.cjs` 4/4 PASS。
+
+### 5.68 汽水「自动刷新」：缓存常驻秒回 + 关键写入落盘等待 + 发现/曲库共享缓存（2026-12-17）
+- **用户反馈**：停留在汽水发现页时，每隔几分钟就整页变成骨架屏，要手动点右上角刷新才恢复；希望插件自动刷新。
+- **定位**：
+  - 宿主发现页会定期自动重拉插件内容（并在重拉/重建实例时先展示骨架屏）；插件无法主动命令宿主重绘（宿主无此 API），唯一可行路径是让宿主每一次自动重拉都**毫秒级拿到内容**、并在后台刷新数据，这样宿主自带刷新就等效于自动刷新。
+  - 现存三个会让重拉退化成冷加载（甚至超时）的坑：① `kvSetJson` 全部 fire-and-forget，宿主可能在回调返回后销毁插件 VM → 大缓存实际没落盘，下次重建实例只能重新走网络；② 内存缓存 `FEED_RESP_TTL` 5 分钟/歌单 10 分钟一到期就阻塞走网络（设备侧网络偶发挂起即骨架屏）；③ 发现页 feed 请求 count=12、曲库页 count=15，缓存键含 count → 两页缓存互不共享（实测发现→曲库必冷加载 ~1.1s）；④ 口味偏好只在曲库页路径恢复，发现页实例未恢复偏好 → 偏好非默认时缓存键对不上。
+- **修复（SD-PERSIST-AWAIT / SD-MEM-SWR / SD-AUTO-REFRESH）**：
+  - 新增 `kvSetJsonWait`：feed 首屏、热门歌单、场景模式、client_token、pref_mode、设备号等关键写入改为 **await 落盘**（≤400ms 兜底），确保宿主销毁 VM 也不丢缓存；
+  - 内存缓存改为 SWR 语义：feed / 热门歌单 / 场景模式命中即秒回，过期后**后台单飞刷新**（不再阻塞前台），KV 过期同样先回旧数据再后台刷新；
+  - 发现页 feed 统一请求 15 首与曲库页共用同一缓存键（`feed_first|first|default||<pref>|15`），发现↔曲库互切零冷加载；`ensurePrefModeLoaded()` 让发现页也恢复上次口味偏好；
+  - `getHomeSections` 内部两路各限时（feed 4s / 歌单 2s，外层 P1 10s 兜底），`loadLibraryData` 四路限时收紧为会话/模式/歌单 2s、推荐 4s（原 6.5s）：即便网络挂起也最迟 4s 出页，不会让宿主把骨架屏晾到放弃；全部异常兜底返回空但绝不抛错；
+  - 修复 token 挂起重发时「时间戳刷新」导致每秒仍再等 3s 的问题（重发沿用原占位时间戳，下一次立即判死重试）。
+- **版本**：`platform-sd` 1.4.7→**1.4.8**。
+- **校验**：新增 `test_sd_autorefresh.cjs` **14 项全 PASS**（发现页冷启后连续 3 轮新建实例自动重拉均 1~3ms 零网络；发现页→曲库页共享 feed 缓存 3ms；异步 kvSet 80ms 延迟下返回时已落盘；口味跨页共享缓存）；`test_sd_swr.cjs` 24/24、`test_sd_recovery.cjs` 16/16（挂起 4s 出页 + 刷新 4ms 恢复）、全量门禁 12 套全 PASS；`test_sd_autorefresh.cjs` 已加入 sync_upstream.py 每日自动门禁。

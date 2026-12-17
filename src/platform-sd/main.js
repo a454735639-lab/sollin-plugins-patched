@@ -79,12 +79,12 @@
   // 不命中（多一次令牌请求）、服务端把每次进入当新设备，慢且易触发风控/挂起。
   let deviceIdMemo = null;
   let deviceIdPersisted = false;
+  let deviceIdPersistPromise = null;
   function persistDeviceId(id) {
     if (!id) return;
     deviceIdPersisted = true;
     try {
-      const r = host.storage.kvSet(KV_DEVICE_ID, id);
-      if (r && typeof r.catch === 'function') r.catch(() => {});
+      deviceIdPersistPromise = Promise.resolve(host.storage.kvSet(KV_DEVICE_ID, id)).catch(() => {});
     } catch (_) {}
     kvSetJson('device_id', id, 365 * 24 * 60 * 60 * 1000);
   }
@@ -123,6 +123,10 @@
     const id = getDeviceId();
     // 种子完成时若还没有临时号（首次启动的时序），在此兜底落盘，保证下次重建实例可恢复。
     if (!deviceIdPersisted && id) persistDeviceId(id);
+    // SD-PERSIST-AWAIT: 等持久化完成（≤400ms），避免宿主回调返回后销毁 VM 丢掉写入。
+    if (deviceIdPersistPromise) {
+      try { await raceTimeout(deviceIdPersistPromise, 400, null); } catch (_) {}
+    }
     return id;
   }
 
@@ -352,6 +356,17 @@
       if (r && typeof r.catch === 'function') r.catch(() => {});
     } catch (_) {}
   }
+  // SD-PERSIST-AWAIT: 宿主可能在回调返回后销毁/重建插件 VM，fire-and-forget 的 kvSet 会丢失
+  // （表现为设备端永远读不到缓存，宿主每次自动重拉/重建实例都重新走冷网络 → 骨架屏）。
+  // 关键缓存写入统一 await 落盘（≤400ms 兜底，不拖慢首屏）。
+  function kvSetJsonWait(key, data, ttlMs) {
+    const payload = JSON.stringify({ data: data, expires: Date.now() + Math.max(5000, Number(ttlMs) || 300000), ts: Date.now() });
+    return raceReject(
+      Promise.resolve().then(() => host.storage.kvSet('sd_kv_' + key, payload)),
+      400,
+      'storage kvSet timeout'
+    ).catch(() => {});
+  }
 
   // SD-PARTIAL-RENDER: 设备端偶发单个请求挂起（宿主可能忽略 timeoutMs）会拖死整页。
   // 每个板块独立限时：到点先渲染其余内容，挂起任务后台继续跑完并落缓存（刷新即得）。
@@ -417,22 +432,28 @@
     if (!force && clientTokenCache && clientTokenCache.deviceId === targetDev) {
       return clientTokenCache.token;
     }
+    let inheritedAt = 0;
     if (clientTokenInFlight && clientTokenInFlight.deviceId === targetDev) {
       // SD-HANG-RECOVERY: 旧令牌请求可能正被持久化层挂起。等待超过 3s 视为死请求，
       // 直接摘掉占位重发，不让后续所有请求被它拖死（旧实现会等原始 promise 永远 pending）。
       if (Date.now() - (clientTokenInFlight.at || 0) > 3000) {
+        inheritedAt = clientTokenInFlight.at || 0;
         clientTokenInFlight = null;
       } else {
+        const waitingOn = clientTokenInFlight;
         const shared = await raceTimeout(
-          Promise.resolve(clientTokenInFlight.promise).catch(() => null),
+          Promise.resolve(waitingOn.promise).catch(() => null),
           3000,
           null
         );
         if (typeof shared === 'string' && shared) return shared;
+        // 等了 3s 还没回：沿用原请求的时间戳重发；新请求若也挂起，下次调用立刻就判定过期，
+        // 不会再被「重发后时间戳刷新」骗着再等一轮 3s。
+        inheritedAt = waitingOn.at || 0;
         if (clientTokenInFlight && clientTokenInFlight.deviceId === targetDev) clientTokenInFlight = null;
       }
     }
-    const entry = { deviceId: targetDev, promise: null, at: Date.now() };
+    const entry = { deviceId: targetDev, promise: null, at: inheritedAt || Date.now() };
     clientTokenInFlight = entry; // 先占位再 await：并发首调只发一次令牌请求
     const task = (async () => {
       if (!force) {
@@ -454,7 +475,7 @@
         throw new Error('汽水未返回访客令牌');
       }
       clientTokenCache = { deviceId: targetDev, token };
-      kvSetJson('client_token', { deviceId: targetDev, token: token }, 30 * 60 * 1000);
+      await kvSetJsonWait('client_token', { deviceId: targetDev, token: token }, 30 * 60 * 1000);
       return token;
     })().finally(() => {
       if (clientTokenInFlight === entry) clientTokenInFlight = null;
@@ -840,16 +861,8 @@
     return { items, hasMore: hasMore && items.length > 0 };
   }
 
-  async function fetchFeedModes() {
-    if (cache.feedModes && cache.feedModes.expiresAt > Date.now()) {
-      return cache.feedModes.items;
-    }
-    // SD-KV-CACHE: 场景模式列表跨实例复用（30min）
-    const kvHit = await kvGetJson('feed_modes');
-    if (Array.isArray(kvHit) && kvHit.length) {
-      cache.feedModes = { items: kvHit, expiresAt: Date.now() + 15 * 60 * 1000 };
-      return kvHit;
-    }
+  const feedModesRefresh = { inFlight: null };
+  async function fetchFeedModesNetwork() {
     const data = await platformPost('/feed/mode/', {});
     const blocks = Array.isArray(data.feed_mode_block) ? data.feed_mode_block : [];
     const modes = [];
@@ -868,9 +881,36 @@
         });
       }
     }
-    cache.feedModes = { items: modes, expiresAt: Date.now() + 15 * 60 * 1000 };
-    if (modes.length) kvSetJson('feed_modes', modes, 30 * 60 * 1000);
+    if (modes.length) {
+      cache.feedModes = { items: modes, expiresAt: Date.now() + 15 * 60 * 1000 };
+      await kvSetJsonWait('feed_modes', modes, 30 * 60 * 1000);
+    }
     return modes;
+  }
+  async function fetchFeedModes() {
+    if (cache.feedModes && Array.isArray(cache.feedModes.items) && cache.feedModes.items.length) {
+      if (cache.feedModes.expiresAt <= Date.now() && !feedModesRefresh.inFlight) {
+        cache.feedModes.expiresAt = Date.now() + 15 * 60 * 1000;
+        feedModesRefresh.inFlight = fetchFeedModesNetwork().then(
+          () => { feedModesRefresh.inFlight = null; },
+          () => { feedModesRefresh.inFlight = null; }
+        );
+      }
+      return cache.feedModes.items;
+    }
+    // SD-KV-CACHE/SWR: 场景模式列表跨实例复用（30min），过期先秒回旧数据 + 后台刷新
+    const kvEntry = await kvGetJsonRaw('feed_modes');
+    if (kvEntry && Array.isArray(kvEntry.data) && kvEntry.data.length) {
+      cache.feedModes = { items: kvEntry.data, expiresAt: Date.now() + 15 * 60 * 1000 };
+      if (kvEntry.stale && !feedModesRefresh.inFlight) {
+        feedModesRefresh.inFlight = fetchFeedModesNetwork().then(
+          () => { feedModesRefresh.inFlight = null; },
+          () => { feedModesRefresh.inFlight = null; }
+        );
+      }
+      return kvEntry.data;
+    }
+    return fetchFeedModesNetwork();
   }
 
   const PC_API = 'https://api.qishui.com';
@@ -888,7 +928,22 @@
   // SD-PREF-PERSIST: 口味偏好跨实例持久化。此前只存实例内存：重建实例后偏好丢失，
   // 缓存键（含 prefMode）与上次成功缓存对不上 → 每次进界面都强制走网络冷加载。
   let activePrefModeSynced = false;
+  let prefModeLoading = null;
   const PREF_MODE_KV = 'pref_mode';
+  // 实例首次需要口味偏好时从 KV 恢复（≤300ms 兜底）；单飞并发读取。
+  async function ensurePrefModeLoaded() {
+    if (activePrefModeSynced) return;
+    if (!prefModeLoading) {
+      prefModeLoading = (async () => {
+        const saved = await raceTimeout(kvGetJson(PREF_MODE_KV), 300, null);
+        if (!activePrefModeSynced) {
+          activePrefMode = saved === null || saved === undefined ? null : (String(saved || '').trim() || null);
+          activePrefModeSynced = true;
+        }
+      })().catch(() => { activePrefModeSynced = true; });
+    }
+    await prefModeLoading;
+  }
   const cachedSdExtras = Object.create(null);
 
   async function pcApiRequest(method, url, bodyObj, pcCookie, customUa) {
@@ -1057,7 +1112,7 @@
           hasMore: result.hasMore,
           expires: Date.now() + FEED_RESP_TTL
         };
-        kvSetJson('feed_first|' + cacheKey, { tracks: tracks.slice(), hasMore: result.hasMore }, FEED_KV_FRESH);
+        await kvSetJsonWait('feed_first|' + cacheKey, { tracks: tracks.slice(), hasMore: result.hasMore }, FEED_KV_FRESH);
       }
       return result;
     })();
@@ -1082,6 +1137,7 @@
 
   async function fetchFeedSongs(sceneId, first, count, prefModeOverride) {
     const key = sceneId ? String(sceneId) : 'default';
+    if (prefModeOverride === undefined) await ensurePrefModeLoaded();
     const prefMode = prefModeOverride !== undefined ? prefModeOverride : activePrefMode;
     const prev = feedStates[key];
     const state =
@@ -1093,8 +1149,14 @@
     const cacheKey =
       (first ? 'first' : 'more') + '|' + key + '|' + String(prefMode || '') + '|' + String(count || 0);
     if (first) {
+      // SD-MEM-SWR: 内存缓存也不因过期而阻塞——总是先返回旧数据，过期后后台刷新。
+      // 宿主重建实例时内存缓存自然失效，再由 KV 兜底；同实例长时间停留则永不冷加载。
       const hit = feedRespCache[cacheKey];
-      if (hit && hit.expires > Date.now()) {
+      if (hit && Array.isArray(hit.tracks) && hit.tracks.length) {
+        if (hit.expires <= Date.now()) {
+          hit.expires = Date.now() + FEED_RESP_TTL;
+          refreshFeedFirst(cacheKey, sceneId, count, prefMode);
+        }
         activeFeedKey = key;
         feedStates[key] = { count: state.count + 1, selectedAt: state.selectedAt };
         return { tracks: hit.tracks.slice(), hasMore: hit.hasMore };
@@ -1182,27 +1244,34 @@
     }
     if (items.length) {
       cache.browsePlaylists = { items, expiresAt: Date.now() + 10 * 60 * 1000 };
-      kvSetJson('hot_playlists', items, 15 * 60 * 1000);
+      await kvSetJsonWait('hot_playlists', items, 15 * 60 * 1000);
     }
     return items;
   }
 
   const hotPlRefresh = { inFlight: null };
+  function kickHotPlaylistsRefresh() {
+    if (hotPlRefresh.inFlight) return;
+    hotPlRefresh.inFlight = fetchHotPlaylistsNetwork().then(
+      function () { hotPlRefresh.inFlight = null; },
+      function () { hotPlRefresh.inFlight = null; }
+    );
+  }
 
   async function fetchHotPlaylists() {
-    if (cache.browsePlaylists && cache.browsePlaylists.expiresAt > Date.now()) {
+    // SD-MEM-SWR: 内存命中即秒回（过期后后台刷新），不再是过期就落到网络阻塞。
+    if (cache.browsePlaylists && Array.isArray(cache.browsePlaylists.items) && cache.browsePlaylists.items.length) {
+      if (cache.browsePlaylists.expiresAt <= Date.now()) {
+        cache.browsePlaylists.expiresAt = Date.now() + 10 * 60 * 1000;
+        kickHotPlaylistsRefresh();
+      }
       return cache.browsePlaylists.items;
     }
     // SD-KV/SWR: 歌单货架跨实例复用（新鲜 15min；过期后秒回旧数据 + 后台刷新）
     const kvEntry = await kvGetJsonRaw('hot_playlists');
     if (kvEntry && Array.isArray(kvEntry.data) && kvEntry.data.length) {
       cache.browsePlaylists = { items: kvEntry.data, expiresAt: Date.now() + 10 * 60 * 1000 };
-      if (kvEntry.stale && !hotPlRefresh.inFlight) {
-        hotPlRefresh.inFlight = fetchHotPlaylistsNetwork().then(
-          function () { hotPlRefresh.inFlight = null; },
-          function () { hotPlRefresh.inFlight = null; }
-        );
-      }
+      if (kvEntry.stale) kickHotPlaylistsRefresh();
       return kvEntry.data;
     }
     return fetchHotPlaylistsNetwork();
@@ -1212,15 +1281,17 @@
   // 2.5s 内拿不到就先空着返回（底层任务继续并写 KV，下次刷新即得），只让 feed 最多等 6.5s；
   // 全部路线都有硬超时兜底，任何一路挂起都不会拖死整页。
   async function loadLibraryData(sceneId, prefMode) {
+    // 固定 15 首：与首页 getHomeSections 共用同一个 feed 缓存键（此前 12/15 不一致，
+    // 发现页↔曲库互切必冷加载一次）。
     const [{ session }, modes, feedRes, playlists] = await Promise.all([
-      raceTimeout(loadSessionWithRev(), 2500, { session: null, revision: '' }),
-      raceTimeout(fetchFeedModes().catch(() => []), 2500, []),
+      raceTimeout(loadSessionWithRev(), 2000, { session: null, revision: '' }),
+      raceTimeout(fetchFeedModes().catch(() => []), 2000, []),
       raceTimeout(
         fetchFeedSongs(sceneId, true, 15, prefMode).catch(() => ({ tracks: [], hasMore: false })),
-        6500,
+        4000,
         { tracks: [], hasMore: false }
       ),
-      raceTimeout(fetchHotPlaylists().catch(() => []), 2500, [])
+      raceTimeout(fetchHotPlaylists().catch(() => []), 2000, [])
     ]);
     return { session, modes, feedRes, playlists };
   }
@@ -3077,54 +3148,66 @@
     },
 
     async getHomeSections() {
-      // SD-FEED-PERF: feed 与热门歌单互不依赖，改为并行拉取（原为串行两段 await）。
-      // 保留 try/catch 语义：任一路失败不影响另一路，页面按原顺序拼装。
-      const [feedRes, listsRes] = await Promise.all([
-        fetchFeedSongs('', true, 12).then((v) => ({ ok: true, v })).catch(() => ({ ok: false })),
-        fetchHotPlaylists().then((v) => ({ ok: true, v })).catch(() => ({ ok: false }))
-      ]);
-      const sections = [];
-      if (feedRes.ok) {
-        const feed = feedRes.v;
-        lastFeedTracks = feed.tracks;
-        lastSceneId = '';
-        if (feed.tracks.length) {
-          sections.push({
-            id: 'sd.feed',
-            type: 'horizontal_shelf',
-            title: '汽水音乐 · 漫游推荐',
-            items: feed.tracks.slice(0, 10).map((t, idx) => ({
-              id: t.id,
-              title: t.title,
-              subtitle: t.artist,
-              coverUrl: t.coverUrl,
-              actionId: 'playFeedTrack',
-              payload: { sceneId: '', index: idx },
-              presentation: { badges: [{ text: (t.pluginExtra && t.pluginExtra.qualityLabel) || '汽水' }] }
-            }))
-          });
+      // SD-AUTO-REFRESH: 首页/发现页任何一次宿主重拉（含定期自动刷新）都必须快速返回：
+      // 只用缓存优先 + 限量等待；拿不到先出已有板块，其余后台继续拉并落 KV，下次自动刷新补全。
+      try {
+        const [feedRes, listsRes] = await Promise.all([
+          raceTimeout(
+            fetchFeedSongs('', true, 15).then((v) => ({ ok: true, v })).catch(() => ({ ok: false })),
+            4000,
+            { ok: false }
+          ),
+          raceTimeout(
+            fetchHotPlaylists().then((v) => ({ ok: true, v })).catch(() => ({ ok: false })),
+            2000,
+            { ok: false }
+          )
+        ]);
+        const sections = [];
+        if (feedRes.ok) {
+          const feed = feedRes.v;
+          lastFeedTracks = feed.tracks;
+          lastSceneId = '';
+          if (feed.tracks.length) {
+            sections.push({
+              id: 'sd.feed',
+              type: 'horizontal_shelf',
+              title: '汽水音乐 · 漫游推荐',
+              items: feed.tracks.slice(0, 10).map((t, idx) => ({
+                id: t.id,
+                title: t.title,
+                subtitle: t.artist,
+                coverUrl: t.coverUrl,
+                actionId: 'playFeedTrack',
+                payload: { sceneId: '', index: idx },
+                presentation: { badges: [{ text: (t.pluginExtra && t.pluginExtra.qualityLabel) || '汽水' }] }
+              }))
+            });
+          }
         }
-      }
-      if (listsRes.ok) {
-        const playlists = listsRes.v;
-        if (playlists.length) {
-          sections.push({
-            id: 'sd.playlists',
-            type: 'horizontal_shelf',
-            title: '汽水音乐 · 热门歌单',
-            items: playlists.slice(0, 10).map((pl) => ({
-              id: 'pl_' + pl.id,
-              title: pl.name,
-              subtitle: pl.author || '汽水音乐',
-              coverUrl: pl.coverUrl,
-              actionId: 'openPlaylist',
-              payload: pl.actionPayload,
-              presentation: { badges: [{ text: '歌单' }] }
-            }))
-          });
+        if (listsRes.ok) {
+          const playlists = listsRes.v;
+          if (playlists.length) {
+            sections.push({
+              id: 'sd.playlists',
+              type: 'horizontal_shelf',
+              title: '汽水音乐 · 热门歌单',
+              items: playlists.slice(0, 10).map((pl) => ({
+                id: 'pl_' + pl.id,
+                title: pl.name,
+                subtitle: pl.author || '汽水音乐',
+                coverUrl: pl.coverUrl,
+                actionId: 'openPlaylist',
+                payload: pl.actionPayload,
+                presentation: { badges: [{ text: '歌单' }] }
+              }))
+            });
+          }
         }
+        return sections;
+      } catch (_) {
+        return [];
       }
-      return sections;
     },
 
     async getLibraryPage(args) {
@@ -3137,10 +3220,8 @@
       if (args && Object.prototype.hasOwnProperty.call(args, 'prefMode')) {
         activePrefMode = String(args.prefMode || '').trim() || null;
         activePrefModeSynced = true;
-      } else if (!activePrefModeSynced) {
-        const saved = await raceTimeout(kvGetJson(PREF_MODE_KV), 300, null);
-        activePrefMode = saved === null || saved === undefined ? null : (String(saved || '').trim() || null);
-        activePrefModeSynced = true;
+      } else {
+        await ensurePrefModeLoaded();
       }
       const data = await loadLibraryData(sceneId, activePrefMode);
       lastFeedTracks = data.feedRes.tracks;
@@ -3196,7 +3277,7 @@
       if (actionId === 'selectPrefMode') {
         activePrefMode = String(payload.prefMode || '').trim() || null;
         activePrefModeSynced = true;
-        kvSetJson(PREF_MODE_KV, activePrefMode || '', 30 * 24 * 60 * 60 * 1000);
+        await kvSetJsonWait(PREF_MODE_KV, activePrefMode || '', 30 * 24 * 60 * 60 * 1000);
         return {
           page: await globalThis.sollinPlugin.getLibraryPage({
             filterChipId: lastSceneId || 'default',
