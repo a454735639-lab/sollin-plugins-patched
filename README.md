@@ -685,3 +685,9 @@ https://raw.githubusercontent.com/<你的用户名>/<仓库名>/main/repo.json
 - **保留**：5.63 的白屏修复不受影响（SWR 无上限秒回、qishuiHttp 15s、库页 20s deadline 重试页）。
 - **版本**：`platform-sd` 1.4.3→**1.4.4**。
 - **校验**：`test_sd_swr.cjs` 21 项全 PASS（广场断言改为「存在且条目全量」）；vip_badge/v3_ui/sd_cache/sd_feed_perf 门禁全 PASS。
+
+### 5.65 广场歌单条目按用户反馈回退为接口实际数量（2026-12-17）
+- **用户反馈**：热门歌单广场不用补齐到 18，接口实际返回多少就显示多少。
+- **说明**：汽水 `discover/mix` 接口单次只返回 ~8-10 个歌单（请求 count=30 亦然），此前数量少是接口数据量、非本地截断；曾短暂改为不足 18 用「热门」搜索补齐，按用户要求撤销，恢复「仅当为空才搜索兜底」的原逻辑。
+- **版本**：`platform-sd` 1.4.4→**1.4.5**。
+- **校验**：test_sd_swr 21 项 / test_sd_playlist_fallback 8 项 / test_vip_badge 49 项全 PASS。
