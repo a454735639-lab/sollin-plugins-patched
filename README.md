@@ -611,3 +611,15 @@ https://raw.githubusercontent.com/<你的用户名>/<仓库名>/main/repo.json
 - **版本号全量对齐作者**：wy/tx `1.10.0`、kg `1.11.0`、kw `1.6.0`、mg `1.5.0`、sd/am `1.4.0`、bili/yt `1.2.0`、sp `1.1.0`、navidrome `1.3.0`、jo/webdav `1.0.1`、lx-source-loader `2.2.2`、creative-*/global-radio `1.0.0`；非作者包（bili33333-merged/applepodcast/fanshu/ximalaya）保持 3.0.x。重打全部 `.slp` 并刷新 sha256。
 - **注意**：对宿主而言这是一次「降版本号」更新（3.0.x → 1.x），若宿主按 semver 比较不提示更新，删除插件重装即可；后续作者升级只改第三段或小版本，同步逻辑不变。
 - **校验**：新增 `smoke_merge.cjs`（bili/navidrome VM 冒烟 6 项：插件导出、onScrobble 心跳跳过、search 行为与合并前一致、未配置安全返回）全 PASS；全量套件（vip_badge 39 / jo_num_fix 18 / jo_mid_fix 10 / sd 五套 31 / lx_cache 16 / verify_v3_ui）全 PASS；七平台 `node --check` 通过；20 个 slp 与 src 逐字节一致、repo.json sha256 已刷新、与作者版本号 100% 对齐。
+
+### 5.59 新增上游自动同步脚本 sync_upstream.py（作者升级自动检测/合并/同步版本号）（2026-12-17）
+- **用户要求**：写个脚本自动同步版本号，以后作者升级自动跑。
+- **实现（bili-merge/sync_upstream.py，脚本与 baseline 快照在本仓库外本地保存）**：
+  1. curl 走代理拉上游 `https://114514.goood.de5.net/repo.json`（urllib 会被 403，必须 curl --ssl-no-revoke）；
+  2. 与 `baseline/upstream_baseline.json`（上游 sha256 快照 + 21 个 baseline slp）比对，找 sha256 变化的插件 = 作者升级；
+  3. 升级插件做**三方合并**：main.js（base=baseline slp / ours=补丁版 / theirs=作者新版）与 manifest.json **同样三方合并**（我们的 manifest 有本地定制——如 JOOX homeSections 移除 jo.playlists——不能直接取作者版，实测直接覆盖会复活已下线功能），0 冲突自动落位、冲突/语法错误转人工；README/icon 等附属文件取作者新版；
+  4. 上游没变但版本号漂移 → 自动对齐作者版本（manifest/PLUGIN_VERSION/slp/repo.json/src README 版本列）；
+  5. 上游新增插件只报告不自动收录；合并发生自动跑全量测试套件（10 套），任一 FAIL 不提交不推送；
+  6. 成功后刷新 baseline 快照；`--push` 自动 commit+push（凭据/代理内置）；`--check` 只检测不落盘。
+- **验证（全部实测）**：版本漂移模拟（jo 9.9.9→自动回正 1.0.1，sha/slp/README 三处一致）；作者升级模拟（篡改 baseline sha 走完整流水线：合并落位→10 套测试全 PASS→baseline 恢复与上游一致，且 jo homeSections 定制保留、worktree 最终零 diff）；三方合并函数 clean/conflict 用例行为正确（相邻行编辑按 git diff3 判冲突属预期）；幂等复跑零操作。
+- **后续**：配合定时任务每日自动执行；作者真实升级时若出现「冲突待人工/失败待人工」报告项，需人工按 sync_tmp/*.merged.js 手工合并。
