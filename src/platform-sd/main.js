@@ -40,7 +40,10 @@
   // SD-FEED-PERF: feed 网络响应会话内短缓存 + 并发单飞。
   // 只缓存 map 后的 tracks 数据，不缓存展示层；getHomeSections/invokeAction
   // 的副作用（lastFeedTracks、feedStates 推进）全部照常执行，播放队列不受影响。
-  const FEED_RESP_TTL = 60 * 1000;
+  const FEED_RESP_TTL = 5 * 60 * 1000;
+  // SD-SWR: KV 层新鲜期 15min；过期后 60min 内仍先秒回旧数据、后台静默刷新。
+  const FEED_KV_FRESH = 15 * 60 * 1000;
+  const FEED_KV_STALE_MAX = 60 * 60 * 1000;
   const feedRespCache = Object.create(null);
   const feedInFlight = Object.create(null);
   const qrSessions = Object.create(null);
@@ -294,23 +297,23 @@
   // song-tab 326KB ≈ 1.2s+）。把首屏数据按 TTL 写入宿主 storage，重进界面先读缓存，
   // 过期或出错再走网络；翻页/续播不受影响。
   function kvGetJson(key) {
-    return Promise.resolve()
-      .then(() => host.storage.kvGet('sd_kv_' + key))
-      .then((v) => {
-        if (!v || typeof v !== 'string') return null;
-        try {
-          const o = JSON.parse(v);
-          if (!o || typeof o !== 'object' || o.data === undefined) return null;
-          if (o.expires && o.expires < Date.now()) return null;
-          return o.data;
-        } catch (_) {
-          return null;
-        }
-      })
-      .catch(() => null);
+    return kvGetJsonRaw(key).then((e) => (e && !e.stale ? e.data : null));
+  }
+  // SD-SWR: 返回 {data, stale}。stale=true 表示已过新鲜期但仍在兜底窗口内，
+  // 调用方可先秒回旧数据、再后台刷新（stale-while-revalidate）。
+  async function kvGetJsonRaw(key) {
+    try {
+      const v = await host.storage.kvGet('sd_kv_' + key);
+      if (!v || typeof v !== 'string') return null;
+      const o = JSON.parse(v);
+      if (!o || typeof o !== 'object' || o.data === undefined) return null;
+      return { data: o.data, stale: !(o.expires && o.expires >= Date.now()), ts: Number(o.ts) || 0 };
+    } catch (_) {
+      return null;
+    }
   }
   function kvSetJson(key, data, ttlMs) {
-    const payload = JSON.stringify({ data: data, expires: Date.now() + Math.max(5000, Number(ttlMs) || 300000) });
+    const payload = JSON.stringify({ data: data, expires: Date.now() + Math.max(5000, Number(ttlMs) || 300000), ts: Date.now() });
     try {
       const r = host.storage.kvSet('sd_kv_' + key, payload);
       if (r && typeof r.catch === 'function') r.catch(() => {});
@@ -926,40 +929,10 @@
     };
   }
 
-  async function fetchFeedSongs(sceneId, first, count, prefModeOverride) {
-    const key = sceneId ? String(sceneId) : 'default';
-    const prefMode = prefModeOverride !== undefined ? prefModeOverride : activePrefMode;
-    const prev = feedStates[key];
-    const state =
-      first || !prev || activeFeedKey !== key
-        ? { count: 0, selectedAt: Date.now() }
-        : prev;
-    // SD-FEED-PERF: 首页/库页首屏的同一 scene+preference 请求在 TTL 内复用响应。
-    // 首屏(first=true)才缓存；翻页/续播(first=false)始终走网络，保证推荐流推进。
-    const cacheKey =
-      (first ? 'first' : 'more') + '|' + key + '|' + String(prefMode || '') + '|' + String(count || 0);
-    if (first) {
-      const hit = feedRespCache[cacheKey];
-      if (hit && hit.expires > Date.now()) {
-        activeFeedKey = key;
-        feedStates[key] = { count: state.count + 1, selectedAt: state.selectedAt };
-        return { tracks: hit.tracks.slice(), hasMore: hit.hasMore };
-      }
-      if (feedInFlight[cacheKey]) {
-        const shared = await feedInFlight[cacheKey];
-        activeFeedKey = key;
-        feedStates[key] = { count: state.count + 1, selectedAt: state.selectedAt };
-        return { tracks: shared.tracks.slice(), hasMore: shared.hasMore };
-      }
-      // SD-KV-CACHE: 首屏推荐跨实例复用（5min），重进界面免去 326KB 大包请求
-      const kvHit = await kvGetJson('feed_first|' + cacheKey);
-      if (kvHit && Array.isArray(kvHit.tracks) && kvHit.tracks.length) {
-        activeFeedKey = key;
-        feedStates[key] = { count: state.count + 1, selectedAt: state.selectedAt };
-        return { tracks: kvHit.tracks.slice(), hasMore: Boolean(kvHit.hasMore) };
-      }
-    }
-    const task = (async () => {
+  // SD-SWR: feed 首屏网络任务。前台等待与后台刷新共用；成功且非空才写缓存。
+  // cacheable=false（翻页/续播）只走网络，不写任何缓存。
+  function feedSongsNetwork(cacheKey, sceneId, count, prefMode, state, cacheable) {
+    return (async () => {
       const data = await platformPost(
         '/feed/song-tab/',
         {
@@ -989,16 +962,66 @@
       }
       const result = { tracks, hasMore: Boolean(data.has_more) };
       // 只缓存非空成功结果；空结果不缓存，接口抖动后下次进入可自愈重试。
-      if (first && tracks.length) {
+      if (cacheable && tracks.length) {
         feedRespCache[cacheKey] = {
           tracks: tracks.slice(),
           hasMore: result.hasMore,
           expires: Date.now() + FEED_RESP_TTL
         };
-        kvSetJson('feed_first|' + cacheKey, { tracks: tracks.slice(), hasMore: result.hasMore }, 5 * 60 * 1000);
+        kvSetJson('feed_first|' + cacheKey, { tracks: tracks.slice(), hasMore: result.hasMore }, FEED_KV_FRESH);
       }
       return result;
     })();
+  }
+
+  // SD-SWR: 过期缓存的后台静默刷新（单飞防抖，失败自愈，不阻塞本次返回）。
+  function refreshFeedFirst(cacheKey, sceneId, count, prefMode) {
+    if (feedInFlight[cacheKey]) return;
+    const entry = feedSongsNetwork(cacheKey, sceneId, count, prefMode, { count: 0, selectedAt: Date.now() }, true);
+    feedInFlight[cacheKey] = entry;
+    const dropFlight = function () { if (feedInFlight[cacheKey] === entry) delete feedInFlight[cacheKey]; };
+    entry.then(dropFlight, dropFlight);
+  }
+
+  async function fetchFeedSongs(sceneId, first, count, prefModeOverride) {
+    const key = sceneId ? String(sceneId) : 'default';
+    const prefMode = prefModeOverride !== undefined ? prefModeOverride : activePrefMode;
+    const prev = feedStates[key];
+    const state =
+      first || !prev || activeFeedKey !== key
+        ? { count: 0, selectedAt: Date.now() }
+        : prev;
+    // SD-FEED-PERF: 首页/库页首屏的同一 scene+preference 请求在 TTL 内复用响应。
+    // 首屏(first=true)才缓存；翻页/续播(first=false)始终走网络，保证推荐流推进。
+    const cacheKey =
+      (first ? 'first' : 'more') + '|' + key + '|' + String(prefMode || '') + '|' + String(count || 0);
+    if (first) {
+      const hit = feedRespCache[cacheKey];
+      if (hit && hit.expires > Date.now()) {
+        activeFeedKey = key;
+        feedStates[key] = { count: state.count + 1, selectedAt: state.selectedAt };
+        return { tracks: hit.tracks.slice(), hasMore: hit.hasMore };
+      }
+      if (feedInFlight[cacheKey]) {
+        const shared = await feedInFlight[cacheKey];
+        activeFeedKey = key;
+        feedStates[key] = { count: state.count + 1, selectedAt: state.selectedAt };
+        return { tracks: shared.tracks.slice(), hasMore: shared.hasMore };
+      }
+      // SD-KV/SWR: 新鲜期直接复用；过期但仍在兜底窗口内 → 秒回旧数据 + 后台刷新。
+      // 老版本写入的缓存没有 ts 字段，视为刚写入（格式兼容，直接可用）。
+      const kvEntry = await kvGetJsonRaw('feed_first|' + cacheKey);
+      if (kvEntry && Array.isArray(kvEntry.data.tracks) && kvEntry.data.tracks.length) {
+        const age = kvEntry.ts ? Date.now() - kvEntry.ts : 0;
+        if (!kvEntry.stale || age < FEED_KV_STALE_MAX) {
+          if (kvEntry.stale) refreshFeedFirst(cacheKey, sceneId, count, prefMode);
+          activeFeedKey = key;
+          feedStates[key] = { count: state.count + 1, selectedAt: state.selectedAt };
+          return { tracks: kvEntry.data.tracks.slice(), hasMore: Boolean(kvEntry.data.hasMore) };
+        }
+      }
+    }
+    const task = feedSongsNetwork(cacheKey, sceneId, count, prefMode, state, first);
     if (first) {
       feedInFlight[cacheKey] = task;
       var dropFlight = function () { if (feedInFlight[cacheKey] === task) delete feedInFlight[cacheKey]; };
@@ -1010,16 +1033,8 @@
     return result;
   }
 
-  async function fetchHotPlaylists() {
-    if (cache.browsePlaylists && cache.browsePlaylists.expiresAt > Date.now()) {
-      return cache.browsePlaylists.items;
-    }
-    // SD-KV-CACHE: 歌单货架跨实例复用（15min）
-    const kvHit = await kvGetJson('hot_playlists');
-    if (Array.isArray(kvHit) && kvHit.length) {
-      cache.browsePlaylists = { items: kvHit, expiresAt: Date.now() + 10 * 60 * 1000 };
-      return kvHit;
-    }
+  // SD-SWR: 歌单货架网络任务，前台/后台刷新共用。
+  async function fetchHotPlaylistsNetwork() {
     const items = [];
     const seen = Object.create(null);
     // Primary: real Qishui discovery mix endpoint (unauthenticated)
@@ -1052,6 +1067,27 @@
       kvSetJson('hot_playlists', items, 15 * 60 * 1000);
     }
     return items;
+  }
+
+  const hotPlRefresh = { inFlight: null };
+
+  async function fetchHotPlaylists() {
+    if (cache.browsePlaylists && cache.browsePlaylists.expiresAt > Date.now()) {
+      return cache.browsePlaylists.items;
+    }
+    // SD-KV/SWR: 歌单货架跨实例复用（新鲜 15min；过期后秒回旧数据 + 后台刷新）
+    const kvEntry = await kvGetJsonRaw('hot_playlists');
+    if (kvEntry && Array.isArray(kvEntry.data) && kvEntry.data.length) {
+      cache.browsePlaylists = { items: kvEntry.data, expiresAt: Date.now() + 10 * 60 * 1000 };
+      if (kvEntry.stale && !hotPlRefresh.inFlight) {
+        hotPlRefresh.inFlight = fetchHotPlaylistsNetwork().then(
+          function () { hotPlRefresh.inFlight = null; },
+          function () { hotPlRefresh.inFlight = null; }
+        );
+      }
+      return kvEntry.data;
+    }
+    return fetchHotPlaylistsNetwork();
   }
 
   async function fetchOfficialCharts() {
@@ -2147,15 +2183,15 @@
     const coverPreview = (feedTracks && feedTracks[0] && feedTracks[0].coverUrl) || null;
 
     if (session && session.user) {
+      // SD-UI-COMPACT: 原 grouped_cards(2列×6项) 竖向占三行屏高，改为单行横滑货架。
       blocks.push({
         id: 'sd_mine_shortcuts',
-        type: 'grouped_cards',
+        type: 'horizontal_shelf',
         title: '我的汽水',
-        columns: 2,
         items: [
           {
             id: 'sd_roam_start',
-            title: '开启音乐漫游',
+            title: '音乐漫游',
             subtitle: activeLabel + ' · 点击即放无限续播',
             coverUrl: coverPreview,
             actionId: 'playFeedTrack',
@@ -2165,7 +2201,7 @@
           {
             id: 'sd_liked',
             title: '我喜欢的音乐',
-            subtitle: '同步汽水红心歌单',
+            subtitle: '汽水红心歌单',
             actionId: 'openLiked',
             payload: {},
             presentation: { badges: [{ text: '红心' }] }
@@ -2189,7 +2225,7 @@
           {
             id: 'sd_charts_btn',
             title: '官方排行榜',
-            subtitle: '热歌榜/新歌榜/欧美榜',
+            subtitle: '热歌/新歌/欧美',
             actionId: 'openCharts',
             payload: {},
             presentation: { badges: [{ text: '榜单' }] }
@@ -2197,7 +2233,7 @@
           {
             id: 'sd_col_albums_btn',
             title: '收藏专辑',
-            subtitle: '同步汽水收藏专辑',
+            subtitle: '汽水收藏专辑',
             actionId: 'openCollectedAlbums',
             payload: {},
             presentation: { badges: [{ text: '专辑' }] }

@@ -639,3 +639,16 @@ https://raw.githubusercontent.com/<你的用户名>/<仓库名>/main/repo.json
 - **下拉刷新**：属宿主交互手势，插件页面 schema 无 pullToRefresh 字段（文档与全插件源码检索确认），插件无法改变刷新方式；宿主已有 `refreshView` 机制。Kv 缓存后进界面即时呈现，刷新体验问题随之消解。
 - **版本**：sd/am 重打 `.slp`（版本号维持与作者对齐 1.4.0），repo.json sha256 已刷新。
 - **校验**：`test_vip_badge.cjs` 扩至 **49 项 PASS**（新增 sd/am 档位映射与落位、kv 缓存四类数据、设备号修复、token 去重占位断言）；新增 `verify_quality_chip.cjs` 真网络动态验证 4 项 PASS；sd 五套 31 项 + jo 28 项 + smoke_merge 6 项全 PASS；计时探针 `probe_sd_timing.cjs` 三场景复测。
+
+### 5.61 汽水「我的汽水」版面压缩 + SWR 秒开（过期缓存先行、后台静默刷新）（2026-12-17）
+- **用户反馈**：①「我的汽水」板块占屏太长；②进汽水界面还是加载很慢（其他平台很快）。
+- **版面（SD-UI-COMPACT）**：`buildRootPage` 的「我的汽水」由 `grouped_cards`（2 列×6 项，竖向占三行屏高）改为 `horizontal_shelf` 单行横滑货架；六入口（音乐漫游/我喜欢的音乐/我的歌单/最近播放/官方排行榜/收藏专辑）全保留，仅精简副标题。游客分支版面不变。
+- **进界面慢的定位**：计时探针复测——热进（有缓存）已 1~3ms 零网络，用户仍感觉慢的真实原因是 5.60 的 KV 首屏缓存只有 5 分钟新鲜期，过期后首次进入又是 ~1.7s 冷启（feed/song-tab 335KB 大包占 1.4s，接口本身无法加速）。
+- **修复（SD-SWR，stale-while-revalidate）**：
+  - feed 首屏 KV 新鲜期 5min→**15min**，内存 TTL 60s→5min；
+  - 新增 `kvGetJsonRaw`（返回 `{data, stale, ts}`，`kvSetJson` 附写 `ts`）；feed 与热门歌单过期后**先秒回旧数据**（实测 1~2ms 进页），同时**后台静默刷新**单飞重拉并回写 KV（单飞防抖、失败自愈不阻塞）；
+  - 兜底窗口 60min：超过 60min 的旧缓存不再秒回，前台正常拉新（实测 931ms~1.3s，与原冷启一致）；老版本写入的无 `ts` 缓存视为可秒回（格式兼容）；
+  - 翻页/续播（first=false）不写任何缓存（`feedSongsNetwork` 加 `cacheable` 参数），推荐流推进语义不变。
+- **sync_upstream.py 防回退**：版本号漂移对齐增加 semver 比较——作者版本**不高于本地**时保持本地版本（本地定制升版如 1.4.1 不再被作者旧版本号拉回，否则宿主拒绝更新本地改动）。
+- **版本**：`platform-sd` 1.4.0→**1.4.1**（manifest/slp/repo.json sha256/src README 四处一致，bump_pkgs.py 落位）。
+- **校验**：新增 `test_sd_swr.cjs` 真网络 15 项全 PASS（冷启灌缓存→人为过期→新实例秒回+后台刷新落 KV→60min 外正常拉新→我的汽水货架断言）；全量门禁 10 套（49+10+18+v3ui+16+sd_cache+9+7+7+8）全 PASS。SWR 测试走真网络，刻意不进每日自动门禁 TESTS 列表（避免网络抖动误伤自动同步），发布前手动跑。
