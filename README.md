@@ -729,3 +729,16 @@ https://raw.githubusercontent.com/<你的用户名>/<仓库名>/main/repo.json
   - 修复 token 挂起重发时「时间戳刷新」导致每秒仍再等 3s 的问题（重发沿用原占位时间戳，下一次立即判死重试）。
 - **版本**：`platform-sd` 1.4.7→**1.4.8**。
 - **校验**：新增 `test_sd_autorefresh.cjs` **14 项全 PASS**（发现页冷启后连续 3 轮新建实例自动重拉均 1~3ms 零网络；发现页→曲库页共享 feed 缓存 3ms；异步 kvSet 80ms 延迟下返回时已落盘；口味跨页共享缓存）；`test_sd_swr.cjs` 24/24、`test_sd_recovery.cjs` 16/16（挂起 4s 出页 + 刷新 4ms 恢复）、全量门禁 12 套全 PASS；`test_sd_autorefresh.cjs` 已加入 sync_upstream.py 每日自动门禁。
+
+### 5.69 汽水：播完自动续播预取 + 发现/曲库内容快照兜底（2026-12-17）
+- **用户反馈**：①15 首漫游推荐播完后如何衔接 → 改为「快播到最后 2 首就预取下一批」；②1.4.8 后界面仍会过几分钟卡骨架屏。
+- **预取（SD-FEED-PREFETCH）**：
+  - `playFeedTrack` / `nextFeedBatch` 建立续播会话 `sid`（随 `queueContinuation.payload` 透传），会话队列尾 2 首 id 存内存 + KV `feed_queue_active`；
+  - `onScrobble`（`start` / `progress`）检测当前曲目命中队尾最后 2 首时触发 `ensureFeedPrefetch`：后台调 `fetchFeedSongs(sceneId, false, 15)` 预拉下一批并落 KV `feed_prefetch|<sid>`（单飞、重复回调不重复请求、最多等 5s 确保落盘）；预取失败静默不写 KV；
+  - `nextFeedBatch` 优先消费内存/KV 预取（跨 VM 重建也可用，零网络、0ms 追加）；没有预取或预取失败时现场拉取（失败再重试一次）兜底；消费后推进会话尾 id 继续触发下一轮预取。
+- **骨架屏兜底（SD-SNAP）**：
+  - 首页 `getHomeSections` 与曲库页 `getLibraryPage`（含 `selectFeedMode` 切模式）先毫秒级返回上次成功的内容快照（内存 + KV `home_snapshot` / `lib_snapshot`，同场景+口味键），后台按 60s 新鲜期静默刷新并回写快照；首次无快照才走原有 4s 限时网络；
+  - 缓存键与快照键不匹配的场景不会误用（曲库快照带 `场景|口味` key 校验）；登录/扫码/登出/网页 Cookie 保存时清空快照，避免登录态切换后展示旧身份界面；
+  - 即使 feed/歌单/模式 KV 缓存被清空且网络完全挂起，宿主自动重拉也稳定毫秒拿到完整板块（实测 2~4ms），不再停留在骨架屏。
+- **版本**：`platform-sd` 1.4.8→**1.4.9**。
+- **校验**：新增 `test_sd_prefetch.cjs` **23 项全 PASS**（最后 2 首触发/前段不触发/重复回调不重复拉、预取参数 `count=15&is_first_request=false&with_client_cache=true`、预取落 KV、同实例与跨 VM `nextFeedBatch` 零网络消费、预取失败现场兜底、首页/曲库页在清空缓存+网络挂起下 2~4ms 返回快照、不同场景不误用快照）；既有全量门禁 12 套全 PASS；`test_sd_prefetch.cjs` 已加入 sync_upstream.py 每日自动门禁。

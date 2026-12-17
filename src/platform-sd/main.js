@@ -47,6 +47,12 @@
   const feedRespCache = Object.create(null);
   const feedInFlight = Object.create(null);
   const feedInFlightAt = Object.create(null);
+  // SD-FEED-PREFETCH: 漫游无限续播会话与预取（sid -> {sceneId, ids, prefetch, inFlight}）。
+  const feedQueueSessions = Object.create(null);
+  let activeFeedSid = null;
+  const FEED_QUEUE_KV = 'feed_queue_active';
+  const FEED_PREFETCH_KV_PREFIX = 'feed_prefetch|';
+  const FEED_QUEUE_TTL = 10 * 60 * 1000;
   const qrSessions = Object.create(null);
   const playlistOwners = Object.create(null);
   const cache = {
@@ -2126,6 +2132,7 @@
         lastRenewedAt: now
       });
       await saveSession(session);
+      await invalidateContentSnapshots();
       delete qrSessions[sid];
       return {
         status: 'authenticated',
@@ -2283,6 +2290,7 @@
 
     async logout() {
       await saveSession(null);
+      await invalidateContentSnapshots();
       return { outcome: 'success', message: '已退出汽水音乐登录' };
     }
   };
@@ -2622,6 +2630,319 @@
 
   let lastFeedTracks = [];
   let lastSceneId = '';
+  // SD-SNAP: 上次成功的发现页/曲库页内容快照（内存 + KV）。宿主定期自动重拉/重建实例时
+  // 毫秒级先回快照内容、后台刷新，不再依赖当次网络/存储是否及时，避免一直卡骨架屏。
+  let homeSnapshot = null; // {feedTracks, playlists, at}
+  let libSnapshot = null;  // {key, feedTracks, playlists, modes, user, at}
+  let homeSnapshotRefresh = null;
+  let libSnapshotRefresh = null;
+  const HOME_SNAP_FRESH_MS = 60 * 1000;
+
+  function sdNumericTrackId(track) {
+    if (!track) return '';
+    const extra = track.pluginExtra || {};
+    const raw = String(extra.track_id || extra.trackId || extra.songId || track.id || '');
+    return raw.replace(/^(sd|qs):/i, '').trim();
+  }
+
+  function normalizeFeedSession(session) {
+    if (!session) return null;
+    session.ids = Array.isArray(session.ids) ? session.ids.map(String).filter(Boolean) : [];
+    session.prefetch =
+      session.prefetch && Array.isArray(session.prefetch.tracks) && session.prefetch.tracks.length
+        ? session.prefetch
+        : null;
+    session.inFlight = session.inFlight || null;
+    return session;
+  }
+
+  function rememberFeedQueueSession(session, persist) {
+    if (!session || !session.sid) return Promise.resolve();
+    feedQueueSessions[session.sid] = session;
+    activeFeedSid = session.sid;
+    if (!persist) return Promise.resolve();
+    return kvSetJsonWait(FEED_QUEUE_KV, {
+      sid: session.sid,
+      sceneId: String(session.sceneId || ''),
+      ids: (session.ids || []).slice(),
+      at: Date.now()
+    }, FEED_QUEUE_TTL);
+  }
+
+  async function recoverActiveFeedSession(sceneIdHint) {
+    if (activeFeedSid && feedQueueSessions[activeFeedSid]) return feedQueueSessions[activeFeedSid];
+    const entry = await raceTimeout(kvGetJsonRaw(FEED_QUEUE_KV), 700, null);
+    const d = entry && entry.data;
+    if (!d || !d.sid) return null;
+    if (sceneIdHint !== undefined && sceneIdHint !== null && String(d.sceneId || '') !== String(sceneIdHint || '')) {
+      return null;
+    }
+    let s = feedQueueSessions[d.sid];
+    if (!s) {
+      s = normalizeFeedSession({
+        sid: String(d.sid),
+        sceneId: String(d.sceneId || ''),
+        ids: Array.isArray(d.ids) ? d.ids.slice() : [],
+        prefetch: null,
+        inFlight: null
+      });
+      feedQueueSessions[d.sid] = s;
+    }
+    activeFeedSid = s.sid;
+    return s;
+  }
+
+  // 后台预取下一批 15 首推荐（同一会话单飞；成功后写内存 + KV，供 nextFeedBatch 零等待消费）。
+  function ensureFeedPrefetch(session) {
+    if (!session) return Promise.resolve(null);
+    if (session.prefetch && session.prefetch.tracks && session.prefetch.tracks.length) {
+      return Promise.resolve(session.prefetch);
+    }
+    if (session.inFlight) return session.inFlight;
+    const sid = session.sid;
+    const sceneId = String(session.sceneId || '');
+    const task = (async () => {
+      let tracks = [];
+      try {
+        const res = await fetchFeedSongs(sceneId, false, 15);
+        tracks = res && Array.isArray(res.tracks) ? res.tracks : [];
+      } catch (_) {
+        tracks = [];
+      }
+      const payload = tracks.length ? { tracks: tracks.slice(), at: Date.now() } : null;
+      session.inFlight = null;
+      if (payload) session.prefetch = payload;
+      if (payload) await kvSetJsonWait(FEED_PREFETCH_KV_PREFIX + sid, payload, FEED_QUEUE_TTL);
+      return payload;
+    })();
+    session.inFlight = task;
+    return task;
+  }
+
+  async function consumeFeedPrefetch(session, sid) {
+    if (session && session.prefetch && session.prefetch.tracks && session.prefetch.tracks.length) {
+      const tracks = session.prefetch.tracks.slice();
+      session.prefetch = null;
+      return tracks;
+    }
+    if (session && session.inFlight) {
+      const r = await raceTimeout(Promise.resolve(session.inFlight).catch(() => null), 3000, null);
+      if (r && r.tracks && r.tracks.length) {
+        session.prefetch = null;
+        return r.tracks.slice();
+      }
+    }
+    const keySid = (session && session.sid) || sid;
+    if (keySid) {
+      const entry = await raceTimeout(kvGetJsonRaw(FEED_PREFETCH_KV_PREFIX + keySid), 700, null);
+      const d = entry && entry.data;
+      if (d && Array.isArray(d.tracks) && d.tracks.length) {
+        try {
+          const r = host.storage.kvDelete('sd_kv_' + FEED_PREFETCH_KV_PREFIX + keySid);
+          if (r && typeof r.catch === 'function') r.catch(() => {});
+        } catch (_) {}
+        if (session) session.prefetch = null;
+        return d.tracks.slice();
+      }
+    }
+    return null;
+  }
+
+  // onScrobble 回调：播到最后 2 首时触发预取（最多等 5s 确保 KV 落盘后再返回；
+  // 宿主若在回调后销毁 VM，预取结果仍保留在 KV；失败静默，不影响播放与上报）。
+  async function maybePrefetchNextFeedBatch(track) {
+    try {
+      const curId = sdNumericTrackId(track);
+      if (!curId) return;
+      let session = activeFeedSid ? feedQueueSessions[activeFeedSid] : null;
+      if (!session) session = await recoverActiveFeedSession();
+      if (!session) return;
+      const ids = session.ids || [];
+      if (!ids.length) return;
+      const idx = ids.indexOf(curId);
+      if (idx < 0 || idx < ids.length - 2) return;
+      if (session.prefetch && session.prefetch.tracks && session.prefetch.tracks.length) return;
+      if (session.inFlight) {
+        await raceTimeout(Promise.resolve(session.inFlight).catch(() => null), 5000, null);
+        return;
+      }
+      // 上一个 VM 实例可能已预取并落盘
+      const cached = await raceTimeout(kvGetJsonRaw(FEED_PREFETCH_KV_PREFIX + session.sid), 700, null);
+      const cd = cached && cached.data;
+      if (cd && Array.isArray(cd.tracks) && cd.tracks.length) {
+        session.prefetch = { tracks: cd.tracks.slice(), at: Number(cd.at) || 0 };
+        return;
+      }
+      const task = ensureFeedPrefetch(session);
+      await raceTimeout(task, 5000, null);
+    } catch (_) {}
+  }
+
+  function buildHomeSectionsList(feedTracks, playlists) {
+    const sections = [];
+    const tracks = Array.isArray(feedTracks) ? feedTracks : [];
+    if (tracks.length) {
+      sections.push({
+        id: 'sd.feed',
+        type: 'horizontal_shelf',
+        title: '汽水音乐 · 漫游推荐',
+        items: tracks.slice(0, 10).map((t, idx) => ({
+          id: t.id,
+          title: t.title,
+          subtitle: t.artist,
+          coverUrl: t.coverUrl,
+          actionId: 'playFeedTrack',
+          payload: { sceneId: '', index: idx },
+          presentation: { badges: [{ text: (t.pluginExtra && t.pluginExtra.qualityLabel) || '汽水' }] }
+        }))
+      });
+    }
+    const pls = Array.isArray(playlists) ? playlists : [];
+    if (pls.length) {
+      sections.push({
+        id: 'sd.playlists',
+        type: 'horizontal_shelf',
+        title: '汽水音乐 · 热门歌单',
+        items: pls.slice(0, 10).map((pl) => ({
+          id: 'pl_' + pl.id,
+          title: pl.name,
+          subtitle: pl.author || '汽水音乐',
+          coverUrl: pl.coverUrl,
+          actionId: 'openPlaylist',
+          payload: pl.actionPayload,
+          presentation: { badges: [{ text: '歌单' }] }
+        }))
+      });
+    }
+    return sections;
+  }
+
+  async function saveHomeSnapshot(feedTracks, playlists) {
+    const tracks = Array.isArray(feedTracks) ? feedTracks.slice() : [];
+    const pls = Array.isArray(playlists) ? playlists.slice() : [];
+    if (!tracks.length && !pls.length) return;
+    homeSnapshot = { feedTracks: tracks, playlists: pls, at: Date.now() };
+    await kvSetJsonWait('home_snapshot', { feedTracks: tracks, playlists: pls, at: homeSnapshot.at }, 24 * 60 * 60 * 1000);
+  }
+
+  function refreshHomeSnapshotInBackground() {
+    if (homeSnapshotRefresh) return;
+    const cur = homeSnapshot;
+    if (!cur) return;
+    if (Date.now() - (cur.at || 0) < HOME_SNAP_FRESH_MS) return;
+    homeSnapshotRefresh = (async () => {
+      let tracks = null;
+      let pls = null;
+      try {
+        const feedRes = await raceTimeout(fetchFeedSongs('', true, 15), 8000, null);
+        if (feedRes && Array.isArray(feedRes.tracks) && feedRes.tracks.length) tracks = feedRes.tracks;
+      } catch (_) {}
+      try {
+        const list = await raceTimeout(fetchHotPlaylists(), 6000, null);
+        if (Array.isArray(list) && list.length) pls = list;
+      } catch (_) {}
+      if (tracks || pls) {
+        await saveHomeSnapshot(
+          tracks || (homeSnapshot ? homeSnapshot.feedTracks : []),
+          pls || (homeSnapshot ? homeSnapshot.playlists : [])
+        );
+      }
+    })().then(
+      () => { homeSnapshotRefresh = null; },
+      () => { homeSnapshotRefresh = null; }
+    );
+  }
+
+  function libSnapKey(sceneId, prefMode) {
+    return (sceneId ? String(sceneId) : 'default') + '|' + (prefMode ? String(prefMode) : 'default');
+  }
+
+  function snapshotUserOf(session) {
+    const u = session && session.user;
+    if (!u) return null;
+    return {
+      id: u.id ? String(u.id) : '',
+      nickname: String(u.nickname || '汽水用户'),
+      avatar: u.avatar || null,
+      isVip: Boolean(u.isVip)
+    };
+  }
+
+  async function saveLibSnapshot(key, data) {
+    if (!data) return;
+    const feedTracks = Array.isArray(data.feedRes && data.feedRes.tracks) ? data.feedRes.tracks.slice() : [];
+    const playlists = Array.isArray(data.playlists) ? data.playlists.slice() : [];
+    const modes = Array.isArray(data.modes) ? data.modes.slice() : [];
+    if (!feedTracks.length && !playlists.length) return;
+    libSnapshot = {
+      key,
+      feedTracks,
+      playlists,
+      modes,
+      user: snapshotUserOf(data.session),
+      at: Date.now()
+    };
+    await kvSetJsonWait('lib_snapshot', libSnapshot, 24 * 60 * 60 * 1000);
+  }
+
+  async function readLibSnapshot(key) {
+    if (libSnapshot && libSnapshot.key === key) return libSnapshot;
+    const entry = await raceTimeout(kvGetJsonRaw('lib_snapshot'), 600, null);
+    const d = entry && entry.data;
+    if (!d || d.key !== key) return null;
+    const snap = {
+      key,
+      feedTracks: Array.isArray(d.feedTracks) ? d.feedTracks : [],
+      playlists: Array.isArray(d.playlists) ? d.playlists : [],
+      modes: Array.isArray(d.modes) ? d.modes : [],
+      user: d.user && typeof d.user === 'object' ? d.user : null,
+      at: Number(d.at) || 0
+    };
+    if (!snap.feedTracks.length && !snap.playlists.length) return null;
+    libSnapshot = snap;
+    return snap;
+  }
+
+  function refreshLibSnapshotInBackground(sceneId, prefMode, key) {
+    if (libSnapshotRefresh) return;
+    const cur = libSnapshot;
+    if (!cur || cur.key !== key) return;
+    if (Date.now() - (cur.at || 0) < HOME_SNAP_FRESH_MS) return;
+    libSnapshotRefresh = (async () => {
+      try {
+        const data = await loadLibraryData(sceneId, prefMode);
+        if (data && data.feedRes && data.feedRes.tracks && data.feedRes.tracks.length) {
+          await saveLibSnapshot(key, data);
+        } else if (data && data.playlists && data.playlists.length) {
+          await saveLibSnapshot(key, data);
+        }
+      } catch (_) {}
+    })().then(
+      () => { libSnapshotRefresh = null; },
+      () => { libSnapshotRefresh = null; }
+    );
+  }
+
+  async function invalidateContentSnapshots() {
+    homeSnapshot = null;
+    libSnapshot = null;
+    homeSnapshotRefresh = null;
+    libSnapshotRefresh = null;
+    try {
+      await raceReject(
+        Promise.resolve().then(() => host.storage.kvDelete('sd_kv_home_snapshot')),
+        400,
+        'storage kvDelete timeout'
+      ).catch(() => {});
+    } catch (_) {}
+    try {
+      await raceReject(
+        Promise.resolve().then(() => host.storage.kvDelete('sd_kv_lib_snapshot')),
+        400,
+        'storage kvDelete timeout'
+      ).catch(() => {});
+    } catch (_) {}
+  }
 
   const SODA_MCS_URL = 'https://mcs.zijieapi.com/v1/json';
   const SODA_APPLOG_APP_ID = '386088';
@@ -2828,6 +3149,11 @@
 
     async onScrobble(args) {
       if (!args || !args.track) return null;
+      const event = args.event ? String(args.event).toLowerCase() : '';
+      // SD-FEED-PREFETCH: 播到最后 2 首时后台预取下一批 15 首（不依赖登录态，失败静默）。
+      if (event === 'start' || event === 'progress') {
+        try { await maybePrefetchNextFeedBatch(args.track); } catch (_) {}
+      }
       const extra = args.track.pluginExtra || {};
       const songId = String(extra.track_id || extra.trackId || extra.songId || args.track.id || '').replace(/^(sd|qs):/i, '').trim();
       if (!/^\d+$/.test(songId)) return null;
@@ -2837,7 +3163,6 @@
         return { ok: false, cookieExpired: true, message: '汽水音乐登录态已失效，播放记录无法回传，请重新登录' };
       }
 
-      const event = args.event ? String(args.event).toLowerCase() : '';
       const durationMs = Math.max(0, Number(args.durationMs || args.track.durationMs || 0));
       const positionMs = Math.max(0, Number(args.positionMs || 0));
       const playedMs = Math.max(0, Number(args.playedMs || 0));
@@ -3148,9 +3473,27 @@
     },
 
     async getHomeSections() {
-      // SD-AUTO-REFRESH: 首页/发现页任何一次宿主重拉（含定期自动刷新）都必须快速返回：
-      // 只用缓存优先 + 限量等待；拿不到先出已有板块，其余后台继续拉并落 KV，下次自动刷新补全。
+      // SD-AUTO-REFRESH / SD-SNAP: 首页/发现页任何一次宿主重拉（含定期自动刷新）都毫秒级返回：
+      // 有上次成功快照（内存/KV）直接回快照并后台刷新；首次无快照才限量等待网络，超时也先返回已有板块。
       try {
+        if (!homeSnapshot) {
+          const snapEntry = await raceTimeout(kvGetJsonRaw('home_snapshot'), 600, null);
+          const d = snapEntry && snapEntry.data;
+          if (d && (Array.isArray(d.feedTracks) || Array.isArray(d.playlists))) {
+            homeSnapshot = {
+              feedTracks: Array.isArray(d.feedTracks) ? d.feedTracks : [],
+              playlists: Array.isArray(d.playlists) ? d.playlists : [],
+              at: Number(d.at) || 0
+            };
+          }
+        }
+        if (homeSnapshot && (homeSnapshot.feedTracks.length || homeSnapshot.playlists.length)) {
+          const tracks = homeSnapshot.feedTracks;
+          lastFeedTracks = tracks;
+          lastSceneId = '';
+          refreshHomeSnapshotInBackground();
+          return buildHomeSectionsList(tracks, homeSnapshot.playlists);
+        }
         const [feedRes, listsRes] = await Promise.all([
           raceTimeout(
             fetchFeedSongs('', true, 15).then((v) => ({ ok: true, v })).catch(() => ({ ok: false })),
@@ -3163,48 +3506,16 @@
             { ok: false }
           )
         ]);
-        const sections = [];
+        let feedTracks = [];
+        let playlists = [];
         if (feedRes.ok) {
-          const feed = feedRes.v;
-          lastFeedTracks = feed.tracks;
+          feedTracks = feedRes.v.tracks;
+          lastFeedTracks = feedTracks;
           lastSceneId = '';
-          if (feed.tracks.length) {
-            sections.push({
-              id: 'sd.feed',
-              type: 'horizontal_shelf',
-              title: '汽水音乐 · 漫游推荐',
-              items: feed.tracks.slice(0, 10).map((t, idx) => ({
-                id: t.id,
-                title: t.title,
-                subtitle: t.artist,
-                coverUrl: t.coverUrl,
-                actionId: 'playFeedTrack',
-                payload: { sceneId: '', index: idx },
-                presentation: { badges: [{ text: (t.pluginExtra && t.pluginExtra.qualityLabel) || '汽水' }] }
-              }))
-            });
-          }
         }
-        if (listsRes.ok) {
-          const playlists = listsRes.v;
-          if (playlists.length) {
-            sections.push({
-              id: 'sd.playlists',
-              type: 'horizontal_shelf',
-              title: '汽水音乐 · 热门歌单',
-              items: playlists.slice(0, 10).map((pl) => ({
-                id: 'pl_' + pl.id,
-                title: pl.name,
-                subtitle: pl.author || '汽水音乐',
-                coverUrl: pl.coverUrl,
-                actionId: 'openPlaylist',
-                payload: pl.actionPayload,
-                presentation: { badges: [{ text: '歌单' }] }
-              }))
-            });
-          }
-        }
-        return sections;
+        if (listsRes.ok) playlists = listsRes.v;
+        try { await saveHomeSnapshot(feedTracks, playlists); } catch (_) {}
+        return buildHomeSectionsList(feedTracks, playlists);
       } catch (_) {
         return [];
       }
@@ -3223,11 +3534,30 @@
       } else {
         await ensurePrefModeLoaded();
       }
+      const snapKey = libSnapKey(sceneId, activePrefMode);
+      // SD-SNAP: 曲库页同样优先毫秒回上次成功快照（同场景+口味），后台刷新数据。
+      try {
+        const snap = await readLibSnapshot(snapKey);
+        if (snap) {
+          lastFeedTracks = snap.feedTracks;
+          lastSceneId = sceneId;
+          refreshLibSnapshotInBackground(sceneId, activePrefMode, snapKey);
+          const matchedSnap = (snap.modes || []).find((m) => String(m.id) === String(sceneId));
+          return buildRootPage(
+            snap.user ? { user: snap.user } : null,
+            snap.modes,
+            sceneId,
+            matchedSnap ? matchedSnap.name : '默认漫游',
+            snap.feedTracks,
+            snap.playlists
+          );
+        }
+      } catch (_) {}
       const data = await loadLibraryData(sceneId, activePrefMode);
       lastFeedTracks = data.feedRes.tracks;
       lastSceneId = sceneId;
       const matched = data.modes.find((m) => String(m.id) === String(sceneId));
-      return buildRootPage(
+      const page = buildRootPage(
         data.session,
         data.modes,
         sceneId,
@@ -3235,6 +3565,8 @@
         data.feedRes.tracks,
         data.playlists
       );
+      try { await saveLibSnapshot(snapKey, data); } catch (_) {}
+      return page;
     },
 
     async invokeAction(args) {
@@ -3269,6 +3601,7 @@
             lastVerifiedAt: nowSec()
           });
           await saveSession(merged);
+          await invalidateContentSnapshots();
           return { accountChanged: true, refreshView: true, toast: '汽水网页 Cookie 已保存：' + merged.user.nickname };
         } catch (e) {
           return { toast: '校验汽水 Cookie 失败：' + String(e) };
@@ -3470,10 +3803,35 @@
       if (actionId === 'selectFeedMode') {
         const sceneId = String(payload.sceneId || '');
         const sceneName = String(payload.sceneName || (sceneId ? '漫游模式' : '默认漫游'));
+        const snapKey = libSnapKey(sceneId, activePrefMode);
+        try {
+          const snap = await readLibSnapshot(snapKey);
+          if (snap) {
+            lastFeedTracks = snap.feedTracks;
+            lastSceneId = sceneId;
+            refreshLibSnapshotInBackground(sceneId, activePrefMode, snapKey);
+            const matchedSnap = (snap.modes || []).find((m) => String(m.id) === String(sceneId));
+            return {
+              page: buildRootPage(
+                snap.user ? { user: snap.user } : null,
+                snap.modes,
+                sceneId,
+                matchedSnap ? matchedSnap.name : sceneName,
+                snap.feedTracks,
+                snap.playlists
+              ),
+              replacePage: true,
+              toast: snap.feedTracks.length
+                ? '已切换至「' + sceneName + '」（' + snap.feedTracks.length + ' 首推荐）'
+                : '已切换至「' + sceneName + '」'
+            };
+          }
+        } catch (_) {}
         // 复用库页同一套分路限时加载：切换模式也有硬超时兜底，不会整页卡死。
         const data = await loadLibraryData(sceneId, activePrefMode);
         lastFeedTracks = data.feedRes.tracks;
         lastSceneId = sceneId;
+        try { await saveLibSnapshot(snapKey, data); } catch (_) {}
         return {
           page: buildRootPage(data.session, data.modes, sceneId, sceneName, data.feedRes.tracks, data.playlists),
           replacePage: true,
@@ -3492,20 +3850,76 @@
           lastFeedTracks = tracks;
           lastSceneId = sceneId;
         }
+        const sid = 'sdq_' + Date.now() + '_' + Math.floor(Math.random() * 1000000);
+        const session = normalizeFeedSession({
+          sid,
+          sceneId,
+          ids: tracks.map(sdNumericTrackId).filter(Boolean),
+          prefetch: null,
+          inFlight: null
+        });
+        await rememberFeedQueueSession(session, true);
         return {
           playTracks: tracks,
           startIndex: Number(payload.index || 0),
           queueContinuation: {
             label: sceneName,
             nextBatchActionId: 'nextFeedBatch',
-            payload: { sceneId }
+            payload: { sceneId, sid }
           }
         };
       }
       if (actionId === 'nextFeedBatch') {
         const sceneId = String(payload.sceneId || '');
-        const res = await fetchFeedSongs(sceneId, false, 15);
-        return { playTracks: res.tracks };
+        const sid = String(payload.sid || '');
+        let session = sid ? feedQueueSessions[sid] : null;
+        if (!session) {
+          const active = (activeFeedSid && feedQueueSessions[activeFeedSid]) || null;
+          if (active && String(active.sceneId || '') === sceneId) session = active;
+        }
+        if (!session) {
+          const recovered = await recoverActiveFeedSession(sceneId);
+          if (recovered) {
+            if (sid && recovered.sid !== sid && String(recovered.sceneId || '') !== sceneId) {
+              session = null;
+            } else {
+              session = recovered;
+            }
+          }
+        }
+        if (!session) {
+          session = normalizeFeedSession({
+            sid: sid || ('sdq_' + Date.now()),
+            sceneId,
+            ids: [],
+            prefetch: null,
+            inFlight: null
+          });
+        }
+        let tracks = await consumeFeedPrefetch(session, sid || session.sid);
+        if (!tracks || !tracks.length) {
+          try {
+            const res = await fetchFeedSongs(sceneId, false, 15);
+            tracks = res && Array.isArray(res.tracks) ? res.tracks : [];
+          } catch (_) {
+            tracks = [];
+          }
+          if (!tracks.length) {
+            try {
+              const retry = await fetchFeedSongs(sceneId, false, 15);
+              tracks = retry && Array.isArray(retry.tracks) ? retry.tracks : [];
+            } catch (_) {
+              tracks = [];
+            }
+          }
+        }
+        if (tracks.length) {
+          session.ids = tracks.map(sdNumericTrackId).filter(Boolean);
+          session.prefetch = null;
+          session.inFlight = null;
+          await rememberFeedQueueSession(session, true);
+        }
+        return { playTracks: tracks };
       }
       if (actionId === 'openPlaylist') {
         const playlistId = String(payload.playlistId || payload.id || '');
