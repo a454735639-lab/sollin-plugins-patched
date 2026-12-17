@@ -522,3 +522,10 @@ https://raw.githubusercontent.com/<你的用户名>/<仓库名>/main/repo.json
 - **固化**：新增幂等脚本 `sd_detail_guard_patch.py`（8 处替换，从 3.0.6 基线重建与当前源码逐字一致），运行顺序 v3_ui_patch → sd_feed_perf_patch → sd_detail_guard_patch。
 - **版本**：仅 `platform-sd` 由 `3.0.6` 升至 `3.0.7`，重打 `.slp` 并刷新 sha256。
 - **校验**：新增 `test_sd_detail_guard.cjs` 9 项 PASS（成功路径不受影响、错误码触发重试、失败页带重试、首次失败重试自愈、真空专辑不误判、变体曲目不丢弃）；`test_sd_cache.cjs`、`test_sd_feed_perf.cjs` 7 项、`test_lx_cache.cjs` 16 项、`verify_v3_ui.cjs` 10 包 PASS；本地 CI 等价校验 PASS（25 包 / 25 条目，BAD 0）。
+
+### 5.49 汽水歌单/封面「打不开」：修复 fetchPlaylistDetail 空结果缓存（2026-12-17）
+- **问题**：用户反馈「汽水好多专辑内容加载不出来、个别能」。此前 3.0.7 修的是 `fetchPcAlbumDetail`（真专辑详情，只在收藏专辑入口用），而封面卡片绝大多数走 `openPlaylist → fetchPlaylistDetail`，前几轮修错了函数。根因：`fetchPlaylistDetail` 第 1171 行 `cache.playlists[id] = ...` **无条件缓存**，是全文件唯一没有 `if (items.length)` 守卫的缓存点。首次加载遇网络抖动/超时/握手异常返回空，空歌单即被固化 5 分钟，期间反复点都是「暂无歌曲」、无法自愈——取决于首次加载时的网络状态，故表现为「部分能、部分不能」。实测真实接口正常（周杰伦歌单 204/271 首均能解析），确认非接口/参数问题。
+- **修复 SD-LIST-GUARD**（不碰成功路径、不碰播放队列、不碰真专辑/榜单详情）：① `fetchPlaylistDetail` 仅当 `tracks.length>0` 才写缓存，空结果不落缓存、下次打开重新请求自愈；② 新增 `force` 参数，重试可绕过缓存；③ `openPlaylist` 捕获异常返回失败页（复用 `buildDetailErrorPage`）+ force 重试，空结果页增加「重试加载」入口；④ `playPlaylistTrack` 透传 force。
+- **固化**：新增幂等脚本 `sd_list_guard_patch.py`（4 处替换，从 3.0.7 基线重建与当前源码逐字一致），运行顺序 v3_ui_patch → sd_feed_perf_patch → sd_detail_guard_patch → sd_list_guard_patch。
+- **版本**：仅 `platform-sd` 由 `3.0.7` 升至 `3.0.8`，重打 `.slp` 并刷新 sha256。
+- **校验**：新增 `test_sd_list_guard.cjs` 7 项 PASS（空结果不缓存/自愈、有结果正常缓存、force 绕过、异常失败页+重试）；`test_sd_cache`、`test_sd_feed_perf` 7 项、`test_sd_detail_guard` 9 项、`test_lx_cache` 16 项、`verify_v3_ui` 均 PASS；端到端真实接口验证歌单正常加载；本地 CI 等价校验 PASS（25 包 / 25 条目，BAD 0）。

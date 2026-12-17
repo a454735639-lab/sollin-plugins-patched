@@ -1120,10 +1120,10 @@
     return null;
   }
 
-  async function fetchPlaylistDetail(playlistId, ownerHint, metaHint) {
+  async function fetchPlaylistDetail(playlistId, ownerHint, metaHint, force) {
     const id = String(playlistId || '').trim();
     const cached = cache.playlists[id];
-    if (cached && cached.expiresAt > Date.now()) {
+    if (!force && cached && cached.expiresAt > Date.now()) {
       return cached.data;
     }
     const owner = String(ownerHint || playlistOwners[id] || '');
@@ -1168,7 +1168,12 @@
         (playlistMeta && playlistMeta.description) || (metaHint && metaHint.description) || '',
       tracks
     };
-    cache.playlists[id] = { data: out, expiresAt: Date.now() + 5 * 60 * 1000 };
+    // SD-LIST-GUARD: 空结果不缓存。此前无条件缓存导致接口抖动产生的空歌单被固化 5 分钟，
+    // 期间反复打开都为空、无法自愈（对应「好多专辑/歌单打不开、个别能」）。
+    // 仅缓存有曲目的成功结果；空结果直接返回空页且不落缓存，下次打开会重新请求并自愈。
+    if (tracks.length) {
+      cache.playlists[id] = { data: out, expiresAt: Date.now() + 5 * 60 * 1000 };
+    }
     return out;
   }
 
@@ -3029,22 +3034,48 @@
       if (actionId === 'openPlaylist') {
         const playlistId = String(payload.playlistId || payload.id || '');
         if (!playlistId) return {};
-        const detail = await fetchPlaylistDetail(playlistId, payload.ownerId, payload);
-        return {
-          page: buildTrackPage(
-            'sd_pl_' + playlistId,
-            detail.name,
-            detail.author + ' · 共 ' + detail.tracks.length + ' 首',
-            detail.tracks,
-            'playPlaylistTrack',
-            { playlistId, ownerId: payload.ownerId || '' },
-            detail
-          )
-        };
+        let detail;
+        try {
+          // SD-LIST-GUARD: force 让「重试」绕过缓存重新请求。
+          detail = await fetchPlaylistDetail(playlistId, payload.ownerId, payload, Boolean(payload.force));
+        } catch (e) {
+          return {
+            page: buildDetailErrorPage(
+              'sd_pl_' + playlistId,
+              (payload.name || '汽水歌单'),
+              e,
+              'openPlaylist',
+              Object.assign({}, payload, { force: true })
+            )
+          };
+        }
+        const page = buildTrackPage(
+          'sd_pl_' + playlistId,
+          detail.name,
+          detail.author + ' · 共 ' + detail.tracks.length + ' 首',
+          detail.tracks,
+          'playPlaylistTrack',
+          { playlistId, ownerId: payload.ownerId || '' },
+          detail
+        );
+        // SD-LIST-GUARD: 空结果给一个可见的重试入口，用户无需退出重进即可重新拉取。
+        if (!detail.tracks.length) {
+          page.headerActions = (page.headerActions || []).concat([
+            { id: 'openPlaylist', label: '重试加载', iconName: 'refresh',
+              payload: Object.assign({}, payload, { force: true }) }
+          ]);
+          page.blocks = (page.blocks || []).concat([{
+            id: 'sd_pl_empty_retry',
+            type: 'empty_state',
+            title: '暂时没有加载到歌曲',
+            subtitle: '可能是网络波动，可点右上角「重试加载」'
+          }]);
+        }
+        return { page };
       }
       if (actionId === 'playPlaylistTrack') {
         const playlistId = String(payload.playlistId || '');
-        const detail = await fetchPlaylistDetail(playlistId, payload.ownerId, payload);
+        const detail = await fetchPlaylistDetail(playlistId, payload.ownerId, payload, Boolean(payload.force));
         return { playTracks: detail.tracks, startIndex: Number(payload.index || 0) };
       }
       if (actionId === 'openRecommend') {
