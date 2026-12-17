@@ -320,6 +320,18 @@
     } catch (_) {}
   }
 
+  // SD-PARTIAL-RENDER: 设备端偶发单个请求挂起（宿主可能忽略 timeoutMs）会拖死整页。
+  // 每个板块独立限时：到点先渲染其余内容，挂起任务后台继续跑完并落缓存（刷新即得）。
+  function raceTimeout(promise, ms, fallback) {
+    let timer;
+    const input = Promise.resolve(promise).then(
+      (v) => { clearTimeout(timer); return v; },
+      () => { clearTimeout(timer); return fallback; }
+    );
+    const t = new Promise((resolve) => { timer = setTimeout(() => resolve(fallback), ms); });
+    return Promise.race([input, t]);
+  }
+
   async function loadSessionWithRev() {
     try {
       const entry = await host.storage.secretGetWithRev(SECRET_SESSION);
@@ -2336,6 +2348,14 @@
           sceneName: activeLabel
         })
       });
+    } else {
+      // SD-PARTIAL-RENDER: 推荐一路挂起/失败时给出可见提示而不是悄悄消失。
+      blocks.push({
+        id: 'sd_feed_empty',
+        type: 'empty_state',
+        title: '漫游推荐暂未加载',
+        subtitle: (selectedScene ? '「' + activeLabel + '」模式' : '漫游') + '暂时没有返回内容（网络较慢或请求挂起）。后台仍在加载，稍后点右上角刷新即可秒出。'
+      });
     }
 
     if (playlists && playlists.length) {
@@ -2986,11 +3006,12 @@
         args && args.filterChipId && args.filterChipId !== 'default'
           ? String(args.filterChipId)
           : '';
+      // SD-PARTIAL-RENDER: 会话/模式/推荐/歌单四路各自限时，任何一路挂起不拖死整页。
       const [{ session }, modes, feedRes, playlists] = await Promise.all([
-        loadSessionWithRev(),
-        fetchFeedModes().catch(() => []),
-        fetchFeedSongs(sceneId, true, 15).catch(() => ({ tracks: [], hasMore: false })),
-        fetchHotPlaylists().catch(() => [])
+        raceTimeout(loadSessionWithRev(), 6000, { session: null, revision: '' }),
+        raceTimeout(fetchFeedModes().catch(() => []), 6000, []),
+        raceTimeout(fetchFeedSongs(sceneId, true, 15).catch(() => ({ tracks: [], hasMore: false })), 7000, { tracks: [], hasMore: false }),
+        raceTimeout(fetchHotPlaylists().catch(() => []), 6000, [])
       ]);
       lastFeedTracks = feedRes.tracks;
       lastSceneId = sceneId;
