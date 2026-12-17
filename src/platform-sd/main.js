@@ -335,43 +335,88 @@
   // （feedRespCache/cache.*）全部失效，每次都走完整网络链（实测 token×2+feed/mode+
   // song-tab 326KB ≈ 1.2s+）。把首屏数据按 TTL 写入宿主 storage，重进界面先读缓存，
   // 过期或出错再走网络；翻页/续播不受影响。
-  function kvGetJson(key) {
-    return kvGetJsonRaw(key).then((e) => (e && !e.stale ? e.data : null));
-  }
-  // SD-SWR: 返回 {data, stale}。stale=true 表示已过新鲜期但仍在兜底窗口内，
-  // 调用方可先秒回旧数据、再后台刷新（stale-while-revalidate）。
+  // SD-KV-CHUNK: 宿主 storage 对单个值大小/写入时长可能有限制（快照、模式列表这类
+  // 20KB+ 的 JSON 会写失败或超时，且错误被静默吞掉 → 重建实例后永远读不到缓存）。
+  // 大值自动拆成 ≤1.6KB 的分片键（sd_kv_<key>#0..N-1），主键只存清单；读取时并行拼回。
+  // 小值（device_id/token/pref_mode 等）仍单键直写，旧缓存格式完全兼容。
+  const KV_CHUNK_SIZE = 1600;
+  const KV_GET_TIMEOUT = 1500;
+  const KV_SET_TIMEOUT = 1000;
   async function kvGetJsonRaw(key) {
     try {
+      const fullKey = 'sd_kv_' + key;
       const v = await raceReject(
-        Promise.resolve().then(() => host.storage.kvGet('sd_kv_' + key)),
-        1500,
+        Promise.resolve().then(() => host.storage.kvGet(fullKey)),
+        KV_GET_TIMEOUT,
         'storage kvGet timeout'
       );
       if (!v || typeof v !== 'string') return null;
-      const o = JSON.parse(v);
+      let o = JSON.parse(v);
+      if (o && typeof o === 'object' && o.__kvChunks) {
+        const n = Math.max(0, Math.floor(Number(o.__kvChunks) || 0));
+        if (!n) return null;
+        const reads = [];
+        for (let i = 0; i < n; i++) {
+          (function (idx) {
+            reads.push(Promise.resolve().then(function () {
+              return host.storage.kvGet(fullKey + '#' + idx);
+            }));
+          })(i);
+        }
+        const joined = await raceReject(
+          Promise.all(reads).then(function (parts) {
+            return (parts || []).map(function (x) { return x == null ? '' : String(x); }).join('');
+          }),
+          KV_GET_TIMEOUT,
+          'storage kvGet chunk timeout'
+        );
+        o = JSON.parse(joined);
+      }
       if (!o || typeof o !== 'object' || o.data === undefined) return null;
       return { data: o.data, stale: !(o.expires && o.expires >= Date.now()), ts: Number(o.ts) || 0 };
     } catch (_) {
       return null;
     }
   }
-  function kvSetJson(key, data, ttlMs) {
-    const payload = JSON.stringify({ data: data, expires: Date.now() + Math.max(5000, Number(ttlMs) || 300000), ts: Date.now() });
-    try {
-      const r = host.storage.kvSet('sd_kv_' + key, payload);
-      if (r && typeof r.catch === 'function') r.catch(() => {});
-    } catch (_) {}
+  function kvWritePayloadWait(key, payload, timeoutMs) {
+    const fullKey = 'sd_kv_' + key;
+    const text = String(payload);
+    let op;
+    if (text.length <= KV_CHUNK_SIZE) {
+      op = Promise.resolve().then(function () { return host.storage.kvSet(fullKey, text); });
+    } else {
+      const n = Math.ceil(text.length / KV_CHUNK_SIZE);
+      const writes = [];
+      for (let i = 0; i < n; i++) {
+        (function (idx) {
+          const part = text.slice(idx * KV_CHUNK_SIZE, (idx + 1) * KV_CHUNK_SIZE);
+          writes.push(Promise.resolve().then(function () {
+            return host.storage.kvSet(fullKey + '#' + idx, part);
+          }));
+        })(i);
+      }
+      // 先写全部分片再写主键清单，避免读端看到清单时分片尚未就绪。
+      op = Promise.all(writes).then(function () {
+        return host.storage.kvSet(fullKey, JSON.stringify({ __kvChunks: n, ts: Date.now() }));
+      });
+    }
+    return raceReject(op, Math.max(200, Number(timeoutMs) || KV_SET_TIMEOUT), 'storage kvSet timeout').catch(function () {});
   }
+  function kvGetJson(key) {
+    return kvGetJsonRaw(key).then((e) => (e && !e.stale ? e.data : null));
+  }
+  // SD-SWR: 返回 {data, stale}。stale=true 表示已过新鲜期但仍在兜底窗口内，
+  // 调用方可先秒回旧数据、再后台刷新（stale-while-revalidate）。
   // SD-PERSIST-AWAIT: 宿主可能在回调返回后销毁/重建插件 VM，fire-and-forget 的 kvSet 会丢失
   // （表现为设备端永远读不到缓存，宿主每次自动重拉/重建实例都重新走冷网络 → 骨架屏）。
-  // 关键缓存写入统一 await 落盘（≤400ms 兜底，不拖慢首屏）。
+  // 关键缓存写入统一 await 落盘（分片并行写，≤1000ms 兜底，不拖慢首屏）。
+  function kvSetJson(key, data, ttlMs) {
+    const payload = JSON.stringify({ data: data, expires: Date.now() + Math.max(5000, Number(ttlMs) || 300000), ts: Date.now() });
+    kvWritePayloadWait(key, payload, 700);
+  }
   function kvSetJsonWait(key, data, ttlMs) {
     const payload = JSON.stringify({ data: data, expires: Date.now() + Math.max(5000, Number(ttlMs) || 300000), ts: Date.now() });
-    return raceReject(
-      Promise.resolve().then(() => host.storage.kvSet('sd_kv_' + key, payload)),
-      400,
-      'storage kvSet timeout'
-    ).catch(() => {});
+    return kvWritePayloadWait(key, payload, KV_SET_TIMEOUT);
   }
 
   // SD-PARTIAL-RENDER: 设备端偶发单个请求挂起（宿主可能忽略 timeoutMs）会拖死整页。
@@ -889,7 +934,9 @@
     }
     if (modes.length) {
       cache.feedModes = { items: modes, expiresAt: Date.now() + 15 * 60 * 1000 };
-      await kvSetJsonWait('feed_modes', modes, 30 * 60 * 1000);
+      // KV 只存 chips 需要的 id/name/group（去掉每个模式几百字节的签名封面 URL），
+      // 7.7KB → ~1KB，跨实例读取更快且不触发宿主 storage 单值限制。
+      await kvSetJsonWait('feed_modes', modes.map(slimMode).filter((m) => m.id), 30 * 60 * 1000);
     }
     return modes;
   }
@@ -1250,7 +1297,7 @@
     }
     if (items.length) {
       cache.browsePlaylists = { items, expiresAt: Date.now() + 10 * 60 * 1000 };
-      await kvSetJsonWait('hot_playlists', items, 15 * 60 * 1000);
+      await kvSetJsonWait('hot_playlists', items.map(slimPlaylist).filter(Boolean), 15 * 60 * 1000);
     }
     return items;
   }
@@ -2817,40 +2864,96 @@
     return sections;
   }
 
+  // SD-KV-SLIM: 快照只保留渲染/播放所需字段，压缩到原来的 1/3 左右（减少 KV 写入量与分片数）。
+  function slimTrack(t) {
+    if (!t || !t.id) return null;
+    return {
+      id: String(t.id),
+      sourceId: t.sourceId || SOURCE_ID,
+      title: String(t.title || ''),
+      artist: String(t.artist || ''),
+      album: String(t.album || ''),
+      durationMs: Number(t.durationMs) || 0,
+      coverUrl: t.coverUrl || null,
+      quality: t.quality || 'flac',
+      pluginExtra: Object.assign({}, t.pluginExtra || {})
+    };
+  }
+  function slimPlaylist(pl) {
+    if (!pl || !pl.id) return null;
+    const ap = pl.actionPayload || {};
+    return {
+      id: String(pl.id),
+      sourceId: pl.sourceId || SOURCE_ID,
+      name: String(pl.name || '汽水歌单'),
+      author: String(pl.author || '汽水音乐'),
+      coverUrl: pl.coverUrl || null,
+      actionId: 'openPlaylist',
+      actionPayload: {
+        playlistId: String(ap.playlistId || pl.id),
+        ownerId: String(ap.ownerId || ''),
+        name: String(ap.name || pl.name || '汽水歌单'),
+        coverUrl: pl.coverUrl || ap.coverUrl || null,
+        author: String(ap.author || pl.author || '汽水音乐')
+      }
+    };
+  }
+  function slimMode(m) {
+    return { id: String((m && m.id) || ''), name: String((m && m.name) || ''), group: String((m && m.group) || '') };
+  }
+
   async function saveHomeSnapshot(feedTracks, playlists) {
-    const tracks = Array.isArray(feedTracks) ? feedTracks.slice() : [];
-    const pls = Array.isArray(playlists) ? playlists.slice() : [];
+    const tracks = Array.isArray(feedTracks) ? feedTracks.map(slimTrack).filter(Boolean) : [];
+    const pls = Array.isArray(playlists) ? playlists.slice(0, 10).map(slimPlaylist).filter(Boolean) : [];
     if (!tracks.length && !pls.length) return;
     homeSnapshot = { feedTracks: tracks, playlists: pls, at: Date.now() };
     await kvSetJsonWait('home_snapshot', { feedTracks: tracks, playlists: pls, at: homeSnapshot.at }, 24 * 60 * 60 * 1000);
   }
 
+  let homeNetJob = null;
+  // 首页网络拉取（发现页 feed + 热门歌单）：与 KV 快照读取并行，谁先有数据用谁；
+  // 单飞合并，快照命中后的后台刷新与首次冷加载共用同一任务。
+  function loadHomeDataFromNetwork(feedMs, listMs) {
+    if (homeNetJob && Date.now() - homeNetJob.at < 9000) return homeNetJob.promise;
+    const job = { at: Date.now(), promise: null };
+    const feedLimit = Math.max(1000, Number(feedMs) || 4000);
+    const listLimit = Math.max(1000, Number(listMs) || 2000);
+    job.promise = Promise.all([
+      raceTimeout(
+        fetchFeedSongs('', true, 15).then(function (v) { return { ok: true, v: v }; }).catch(function () { return { ok: false }; }),
+        feedLimit,
+        { ok: false }
+      ),
+      raceTimeout(
+        fetchHotPlaylists().then(function (v) { return { ok: true, v: v }; }).catch(function () { return { ok: false }; }),
+        listLimit,
+        { ok: false }
+      )
+    ]).then(function (res) {
+      let tracks = [];
+      let pls = [];
+      if (res[0] && res[0].ok && res[0].v) tracks = res[0].v.tracks || [];
+      if (res[1] && res[1].ok && Array.isArray(res[1].v)) pls = res[1].v;
+      if (!tracks.length && !pls.length) return { tracks: [], playlists: [] };
+      return saveHomeSnapshot(tracks, pls).catch(function () {}).then(function () {
+        return { tracks: tracks, playlists: pls };
+      });
+    }).then(function (v) {
+      if (homeNetJob === job) homeNetJob = null;
+      return v;
+    }, function () {
+      if (homeNetJob === job) homeNetJob = null;
+      return { tracks: [], playlists: [] };
+    });
+    homeNetJob = job;
+    return job.promise;
+  }
+
   function refreshHomeSnapshotInBackground() {
-    if (homeSnapshotRefresh) return;
     const cur = homeSnapshot;
     if (!cur) return;
     if (Date.now() - (cur.at || 0) < HOME_SNAP_FRESH_MS) return;
-    homeSnapshotRefresh = (async () => {
-      let tracks = null;
-      let pls = null;
-      try {
-        const feedRes = await raceTimeout(fetchFeedSongs('', true, 15), 8000, null);
-        if (feedRes && Array.isArray(feedRes.tracks) && feedRes.tracks.length) tracks = feedRes.tracks;
-      } catch (_) {}
-      try {
-        const list = await raceTimeout(fetchHotPlaylists(), 6000, null);
-        if (Array.isArray(list) && list.length) pls = list;
-      } catch (_) {}
-      if (tracks || pls) {
-        await saveHomeSnapshot(
-          tracks || (homeSnapshot ? homeSnapshot.feedTracks : []),
-          pls || (homeSnapshot ? homeSnapshot.playlists : [])
-        );
-      }
-    })().then(
-      () => { homeSnapshotRefresh = null; },
-      () => { homeSnapshotRefresh = null; }
-    );
+    loadHomeDataFromNetwork(8000, 6000).catch(function () {});
   }
 
   function libSnapKey(sceneId, prefMode) {
@@ -2868,11 +2971,32 @@
     };
   }
 
+  function libSnapshotFromEntry(entry, key) {
+    const d = entry && entry.data;
+    if (!d || d.key !== key) return null;
+    const snap = {
+      key,
+      feedTracks: Array.isArray(d.feedTracks) ? d.feedTracks : [],
+      playlists: Array.isArray(d.playlists) ? d.playlists : [],
+      modes: Array.isArray(d.modes) ? d.modes : [],
+      user: d.user && typeof d.user === 'object' ? d.user : null,
+      at: Number(d.at) || 0
+    };
+    if (!snap.feedTracks.length && !snap.playlists.length) return null;
+    return snap;
+  }
+
   async function saveLibSnapshot(key, data) {
     if (!data) return;
-    const feedTracks = Array.isArray(data.feedRes && data.feedRes.tracks) ? data.feedRes.tracks.slice() : [];
-    const playlists = Array.isArray(data.playlists) ? data.playlists.slice() : [];
-    const modes = Array.isArray(data.modes) ? data.modes.slice() : [];
+    const feedTracks = Array.isArray(data.feedRes && data.feedRes.tracks)
+      ? data.feedRes.tracks.map(slimTrack).filter(Boolean)
+      : [];
+    const playlists = Array.isArray(data.playlists)
+      ? data.playlists.slice(0, 18).map(slimPlaylist).filter(Boolean)
+      : [];
+    const modes = Array.isArray(data.modes)
+      ? data.modes.slice(0, 24).map(slimMode).filter((m) => m.id)
+      : [];
     if (!feedTracks.length && !playlists.length) return;
     libSnapshot = {
       key,
@@ -2887,20 +3011,32 @@
 
   async function readLibSnapshot(key) {
     if (libSnapshot && libSnapshot.key === key) return libSnapshot;
-    const entry = await raceTimeout(kvGetJsonRaw('lib_snapshot'), 600, null);
-    const d = entry && entry.data;
-    if (!d || d.key !== key) return null;
-    const snap = {
-      key,
-      feedTracks: Array.isArray(d.feedTracks) ? d.feedTracks : [],
-      playlists: Array.isArray(d.playlists) ? d.playlists : [],
-      modes: Array.isArray(d.modes) ? d.modes : [],
-      user: d.user && typeof d.user === 'object' ? d.user : null,
-      at: Number(d.at) || 0
-    };
-    if (!snap.feedTracks.length && !snap.playlists.length) return null;
+    const entry = await raceTimeout(kvGetJsonRaw('lib_snapshot'), 1300, null);
+    const snap = libSnapshotFromEntry(entry, key);
+    if (!snap) return null;
     libSnapshot = snap;
     return snap;
+  }
+
+  const libNetJobs = Object.create(null);
+  // 曲库页四路加载单飞：快照后台刷新与无快照前台网络请求共用，避免重复拉取。
+  function loadLibraryDataShared(sceneId, prefMode) {
+    const k = (sceneId ? String(sceneId) : '') + '|' + String(prefMode || '');
+    const cur = libNetJobs[k];
+    if (cur && Date.now() - cur.at < 9000) return cur.promise;
+    const job = { at: Date.now(), promise: null };
+    job.promise = loadLibraryData(sceneId, prefMode).then(
+      function (d) {
+        if (libNetJobs[k] === job) delete libNetJobs[k];
+        return d;
+      },
+      function (e) {
+        if (libNetJobs[k] === job) delete libNetJobs[k];
+        throw e;
+      }
+    );
+    libNetJobs[k] = job;
+    return job.promise;
   }
 
   function refreshLibSnapshotInBackground(sceneId, prefMode, key) {
@@ -2910,7 +3046,7 @@
     if (Date.now() - (cur.at || 0) < HOME_SNAP_FRESH_MS) return;
     libSnapshotRefresh = (async () => {
       try {
-        const data = await loadLibraryData(sceneId, prefMode);
+        const data = await loadLibraryDataShared(sceneId, prefMode);
         if (data && data.feedRes && data.feedRes.tracks && data.feedRes.tracks.length) {
           await saveLibSnapshot(key, data);
         } else if (data && data.playlists && data.playlists.length) {
@@ -2921,6 +3057,63 @@
       () => { libSnapshotRefresh = null; },
       () => { libSnapshotRefresh = null; }
     );
+  }
+
+  // SD-SNAP-RACE: 快照读取（可能跨实例/分片，耗时不确定）与网络拉取赛跑：
+  // - 快照先回（正常 <50ms）→ 立即返回快照，不启动网络；
+  // - 快照读取超过 hedgeMs 仍未回 → 同时启动网络，谁先拿到有效数据用谁；
+  // - 快照确认不存在/读取失败 → 立即转网络。
+  // 这样即使宿主 storage 偶发变慢或网络挂起，也不会落在 600ms 截止的悬崖上。
+  function snapshotOrNetwork(snapP, startNet, hedgeMs) {
+    return new Promise(function (resolve) {
+      let settled = false;
+      let snapDone = false;
+      let snapVal = null;
+      let netStarted = false;
+      let netDone = false;
+      let netVal = null;
+      let timer = null;
+      function finish(kind, val) {
+        if (settled) return;
+        settled = true;
+        if (timer) { clearTimeout(timer); timer = null; }
+        resolve({ from: kind, value: val });
+      }
+      function startNetOnce() {
+        if (netStarted || settled) return;
+        netStarted = true;
+        if (timer) { clearTimeout(timer); timer = null; }
+        Promise.resolve().then(startNet).then(function (v) {
+          netDone = true;
+          netVal = v == null ? null : v;
+          evaluate();
+        }, function () {
+          netDone = true;
+          netVal = null;
+          evaluate();
+        });
+      }
+      function evaluate() {
+        if (settled) return;
+        if (snapVal) return finish('snap', snapVal);
+        if (netVal) return finish('net', netVal);
+        if (snapDone && !snapVal) startNetOnce();
+        if (snapDone && netStarted && netDone) return finish('net', netVal);
+      }
+      timer = setTimeout(function () {
+        timer = null;
+        if (!settled && !netStarted) startNetOnce();
+      }, Math.max(0, Number(hedgeMs) || 350));
+      Promise.resolve(snapP).then(function (s) {
+        snapDone = true;
+        snapVal = s || null;
+        evaluate();
+      }, function () {
+        snapDone = true;
+        snapVal = null;
+        evaluate();
+      });
+    });
   }
 
   async function invalidateContentSnapshots() {
@@ -3473,20 +3666,9 @@
     },
 
     async getHomeSections() {
-      // SD-AUTO-REFRESH / SD-SNAP: 首页/发现页任何一次宿主重拉（含定期自动刷新）都毫秒级返回：
-      // 有上次成功快照（内存/KV）直接回快照并后台刷新；首次无快照才限量等待网络，超时也先返回已有板块。
+      // SD-AUTO-REFRESH / SD-SNAP / SD-SNAP-RACE: 首页/发现页任何一次宿主重拉（含定期自动刷新）都毫秒级返回：
+      // 内存/分片 KV 快照与网络并行赛跑，谁先有数据用谁；快照后台静默刷新。
       try {
-        if (!homeSnapshot) {
-          const snapEntry = await raceTimeout(kvGetJsonRaw('home_snapshot'), 600, null);
-          const d = snapEntry && snapEntry.data;
-          if (d && (Array.isArray(d.feedTracks) || Array.isArray(d.playlists))) {
-            homeSnapshot = {
-              feedTracks: Array.isArray(d.feedTracks) ? d.feedTracks : [],
-              playlists: Array.isArray(d.playlists) ? d.playlists : [],
-              at: Number(d.at) || 0
-            };
-          }
-        }
         if (homeSnapshot && (homeSnapshot.feedTracks.length || homeSnapshot.playlists.length)) {
           const tracks = homeSnapshot.feedTracks;
           lastFeedTracks = tracks;
@@ -3494,28 +3676,38 @@
           refreshHomeSnapshotInBackground();
           return buildHomeSectionsList(tracks, homeSnapshot.playlists);
         }
-        const [feedRes, listsRes] = await Promise.all([
-          raceTimeout(
-            fetchFeedSongs('', true, 15).then((v) => ({ ok: true, v })).catch(() => ({ ok: false })),
-            4000,
-            { ok: false }
-          ),
-          raceTimeout(
-            fetchHotPlaylists().then((v) => ({ ok: true, v })).catch(() => ({ ok: false })),
-            2000,
-            { ok: false }
-          )
-        ]);
-        let feedTracks = [];
-        let playlists = [];
-        if (feedRes.ok) {
-          feedTracks = feedRes.v.tracks;
-          lastFeedTracks = feedTracks;
+        const snapReadP = raceTimeout(
+          kvGetJsonRaw('home_snapshot').then(function (entry) {
+            const d = entry && entry.data;
+            if (!d || (!Array.isArray(d.feedTracks) && !Array.isArray(d.playlists))) return null;
+            const snap = {
+              feedTracks: Array.isArray(d.feedTracks) ? d.feedTracks : [],
+              playlists: Array.isArray(d.playlists) ? d.playlists : [],
+              at: Number(d.at) || 0
+            };
+            if (!snap.feedTracks.length && !snap.playlists.length) return null;
+            homeSnapshot = snap;
+            return snap;
+          }),
+          1300,
+          null
+        );
+        const picked = await snapshotOrNetwork(snapReadP, function () {
+          return loadHomeDataFromNetwork(4000, 2000);
+        }, 350);
+        if (picked && picked.from === 'snap' && picked.value) {
+          const snap = picked.value;
+          lastFeedTracks = snap.feedTracks;
+          lastSceneId = '';
+          refreshHomeSnapshotInBackground();
+          return buildHomeSectionsList(snap.feedTracks, snap.playlists);
+        }
+        const net = (picked && picked.value) || { tracks: [], playlists: [] };
+        if (net.tracks && net.tracks.length) {
+          lastFeedTracks = net.tracks;
           lastSceneId = '';
         }
-        if (listsRes.ok) playlists = listsRes.v;
-        try { await saveHomeSnapshot(feedTracks, playlists); } catch (_) {}
-        return buildHomeSectionsList(feedTracks, playlists);
+        return buildHomeSectionsList(net.tracks || [], net.playlists || []);
       } catch (_) {
         return [];
       }
@@ -3526,40 +3718,79 @@
         args && args.filterChipId && args.filterChipId !== 'default'
           ? String(args.filterChipId)
           : '';
-      // SD-PREF-PERSIST: 显式参数优先；否则实例首次调用时从 KV 恢复上次口味偏好，
-      // 保证缓存键（含 prefMode）与上次成功缓存一致 → 重进界面也能命中秒开。
+      // SD-PREF-PERSIST: 显式参数优先；否则实例首次调用时从 KV 恢复上次口味偏好。
+      // SD-SNAP-RACE: pref_mode 与 lib_snapshot 两个 KV 读并行启动，不再串行叠加等待。
+      let prefP = null;
       if (args && Object.prototype.hasOwnProperty.call(args, 'prefMode')) {
         activePrefMode = String(args.prefMode || '').trim() || null;
         activePrefModeSynced = true;
       } else {
-        await ensurePrefModeLoaded();
+        prefP = ensurePrefModeLoaded();
       }
+      let snapEntryP = null;
+      if (!libSnapshot) {
+        snapEntryP = raceTimeout(kvGetJsonRaw('lib_snapshot'), 1300, null);
+      }
+      if (prefP) await prefP;
       const snapKey = libSnapKey(sceneId, activePrefMode);
-      // SD-SNAP: 曲库页同样优先毫秒回上次成功快照（同场景+口味），后台刷新数据。
-      try {
-        const snap = await readLibSnapshot(snapKey);
-        if (snap) {
-          lastFeedTracks = snap.feedTracks;
-          lastSceneId = sceneId;
-          refreshLibSnapshotInBackground(sceneId, activePrefMode, snapKey);
-          const matchedSnap = (snap.modes || []).find((m) => String(m.id) === String(sceneId));
-          return buildRootPage(
-            snap.user ? { user: snap.user } : null,
-            snap.modes,
-            sceneId,
-            matchedSnap ? matchedSnap.name : '默认漫游',
-            snap.feedTracks,
-            snap.playlists
-          );
-        }
-      } catch (_) {}
-      const data = await loadLibraryData(sceneId, activePrefMode);
+
+      // 已在本实例内存里的快照直接返回（同步，0 等待），过期则后台刷新。
+      if (libSnapshot && libSnapshot.key === snapKey) {
+        const snap = libSnapshot;
+        lastFeedTracks = snap.feedTracks;
+        lastSceneId = sceneId;
+        refreshLibSnapshotInBackground(sceneId, activePrefMode, snapKey);
+        const matchedSnap = (snap.modes || []).find((m) => String(m.id) === String(sceneId));
+        return buildRootPage(
+          snap.user ? { user: snap.user } : null,
+          snap.modes,
+          sceneId,
+          matchedSnap ? matchedSnap.name : '默认漫游',
+          snap.feedTracks,
+          snap.playlists
+        );
+      }
+
+      // 无内存快照（新实例/切场景/切口味）：KV 分片快照与网络四路加载赛跑。
+      const snapReadP = (snapEntryP || raceTimeout(kvGetJsonRaw('lib_snapshot'), 1300, null)).then(
+        function (entry) {
+          const s = libSnapshotFromEntry(entry, snapKey);
+          if (!s) return null;
+          libSnapshot = s;
+          return s;
+        },
+        function () { return null; }
+      );
+      const picked = await snapshotOrNetwork(snapReadP, function () {
+        return loadLibraryDataShared(sceneId, activePrefMode);
+      }, 350);
+
+      if (picked && picked.from === 'snap' && picked.value) {
+        const snap = picked.value;
+        lastFeedTracks = snap.feedTracks;
+        lastSceneId = sceneId;
+        refreshLibSnapshotInBackground(sceneId, activePrefMode, snapKey);
+        const matchedSnap = (snap.modes || []).find((m) => String(m.id) === String(sceneId));
+        return buildRootPage(
+          snap.user ? { user: snap.user } : null,
+          snap.modes,
+          sceneId,
+          matchedSnap ? matchedSnap.name : '默认漫游',
+          snap.feedTracks,
+          snap.playlists
+        );
+      }
+
+      let data = picked && picked.value;
+      if (!data || !data.feedRes) {
+        data = { session: null, modes: [], feedRes: { tracks: [], hasMore: false }, playlists: [] };
+      }
       lastFeedTracks = data.feedRes.tracks;
       lastSceneId = sceneId;
-      const matched = data.modes.find((m) => String(m.id) === String(sceneId));
+      const matched = (data.modes || []).find((m) => String(m.id) === String(sceneId));
       const page = buildRootPage(
         data.session,
-        data.modes,
+        data.modes || [],
         sceneId,
         matched ? matched.name : '默认漫游',
         data.feedRes.tracks,
@@ -3828,7 +4059,7 @@
           }
         } catch (_) {}
         // 复用库页同一套分路限时加载：切换模式也有硬超时兜底，不会整页卡死。
-        const data = await loadLibraryData(sceneId, activePrefMode);
+        const data = await loadLibraryDataShared(sceneId, activePrefMode);
         lastFeedTracks = data.feedRes.tracks;
         lastSceneId = sceneId;
         try { await saveLibSnapshot(snapKey, data); } catch (_) {}

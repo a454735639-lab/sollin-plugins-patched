@@ -742,3 +742,17 @@ https://raw.githubusercontent.com/<你的用户名>/<仓库名>/main/repo.json
   - 即使 feed/歌单/模式 KV 缓存被清空且网络完全挂起，宿主自动重拉也稳定毫秒拿到完整板块（实测 2~4ms），不再停留在骨架屏。
 - **版本**：`platform-sd` 1.4.8→**1.4.9**。
 - **校验**：新增 `test_sd_prefetch.cjs` **23 项全 PASS**（最后 2 首触发/前段不触发/重复回调不重复拉、预取参数 `count=15&is_first_request=false&with_client_cache=true`、预取落 KV、同实例与跨 VM `nextFeedBatch` 零网络消费、预取失败现场兜底、首页/曲库页在清空缓存+网络挂起下 2~4ms 返回快照、不同场景不误用快照）；既有全量门禁 12 套全 PASS；`test_sd_prefetch.cjs` 已加入 sync_upstream.py 每日自动门禁。
+
+### 5.70 汽水：KV 大值分片落盘 + 快照/网络赛跑（真机 5 分钟卡骨架屏根治）（2026-12-17）
+- **用户反馈**：升级 1.4.9 后停留在界面约 5 分钟仍会卡骨架屏，必须点右上角刷新才显示内容。
+- **根因定位（真机与测试 harness 的差异）**：
+  1. **宿主 storage 单值限制**：本地测试 harness 的 kvSet 无大小限制，但真机 1.4.9 写入的快照/模式/feed 载荷达 7.7~21KB（实测 lib_snapshot 21232B、home_snapshot 13553B、feed_first 7759B、feed_modes 7686B），宿主 storage 对单值大小/写入时长限制会让 `kvSet` 失败或超时；`kvSetJsonWait` 统一 catch 吞掉错误 → 快照只在内存生效，宿主约 5 分钟重建实例后 KV 里根本没有快照 → 退回网络冷加载；网络偶发挂起就整页骨架屏，直到手动刷新重建一次成功加载。
+  2. **串行等待叠加**：新实例先等 `pref_mode` KV（≤300ms）再读 `lib_snapshot` KV（≤600ms），任何一段 storage 稍慢就会越过 600ms 截止线被判无快照 → 直接走网络；网络一挂就回到骨架屏。
+  3. **快照载荷冗余**：模式列表带每个几百字节的签名封面 URL（7.7KB），歌单/曲目重复字段多，进一步放大上述写入问题。
+- **修复（SD-KV-CHUNK / SD-KV-SLIM / SD-SNAP-RACE）**：
+  - **KV 自动分片**：`kvWritePayloadWait` 对 >1600 字符的值自动拆成 `sd_kv_<key>#0..N-1` 分片并行写入（全部分片成功后再写主键清单 `{"__kvChunks":n,"ts":...}`）；`kvGetJsonRaw` 读回清单后并行拼装复原；小值（device_id/token/pref_mode 等）仍单键直写，旧版单值缓存无需迁移直接兼容；写入兜底 1000ms、读取 1500ms；
+  - **快照瘦身**：首页/曲库快照只保留渲染/播放所需字段（`slimTrack/slimPlaylist/slimMode`）；`feed_modes` 只存 `{id,name,group}`（7.7KB→~1.9KB），`hot_playlists` 存精简歌单；首页快照 13.5KB→~12KB 且拆 8 片、曲库快照 21KB→~12.6KB 拆 8 片，每个存储值 ≤1.6KB；
+  - **快照/网络赛跑**：`getLibraryPage` 的 `pref_mode` 与 `lib_snapshot` 两个 KV 读并行启动；`snapshotOrNetwork` 让「KV 分片快照读取」与「网络拉取」赛跑——快照先回（正常 <50ms）立即返回且不发起网络；快照超过 350ms 仍未回则同时启动网络，谁先有有效数据用谁；网络请求对首页/曲库页分别单飞合并（`loadHomeDataFromNetwork`/`loadLibraryDataShared`），后台刷新与前台共用不重复；
+  - 即使宿主 storage 拒绝 >1.9KB 的单值写入，分片快照/feed 缓存也能跨 VM 重建在 0~2ms 命中，网络全挂起也不再卡骨架屏。
+- **版本**：`platform-sd` 1.4.9→**1.4.10**。
+- **校验**：新增 `test_sd_kvchunk.cjs` **15 项全 PASS**（模拟宿主单值 ≤1900 字符上限：冷启首页/曲库均分片落盘且无超限值、新 VM 网络全挂起 0~2ms 回分片快照、删除快照后仍由分片 feed KV 零网络出内容、旧版单值格式兼容读取、分片缺失安全降级）；`test_sd_prefetch.cjs` 23/23、`test_sd_autorefresh.cjs` 14/14、`test_sd_recovery.cjs` 16/16、`test_sd_swr.cjs` 24/24（测试存储辅助函数适配分片格式，快照 `at` 回拨验证过期后台刷新）；全量门禁 14 套全 PASS；`test_sd_kvchunk.cjs` 已加入 sync_upstream.py 每日自动门禁。
