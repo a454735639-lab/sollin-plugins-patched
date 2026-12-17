@@ -1085,7 +1085,7 @@
           coverUrl: t.coverUrl,
           actionId: 'playCachedCollection',
           payload: { cacheKey: 'discover_songs', index: i },
-          presentation: { badges: (t.pluginExtra && t.pluginExtra.vip ? [{ text: '👑 VIP' }, { text: { flac24bit: 'Hi-Res', flac: 'SQ', '320k': 'HQ', '128k': '标准' }[t.quality] || String(t.quality || '').toUpperCase() }] : [{ text: { flac24bit: 'Hi-Res', flac: 'SQ', '320k': 'HQ', '128k': '标准' }[t.quality] || String(t.quality || '').toUpperCase() }]) }
+          presentation: { badges: [{ text: t.quality === 'flac24bit' ? 'Hi-Res' : t.quality.toUpperCase() }] }
         }))
       });
     } else if (!disc.newAlbums.length) {
@@ -1299,7 +1299,7 @@
               actionId: 'playPlaylistTrack',
               payload: { playlistId: info.id, page, index: i },
               presentation: {
-                badges: (t.pluginExtra && t.pluginExtra.vip ? [{ text: '👑 VIP' }, { text: { flac24bit: 'Hi-Res', flac: 'SQ', '320k': 'HQ', '128k': '标准' }[t.quality] || String(t.quality || '').toUpperCase() }] : [{ text: { flac24bit: 'Hi-Res', flac: 'SQ', '320k': 'HQ', '128k': '标准' }[t.quality] || String(t.quality || '').toUpperCase() }])
+                badges: [{ text: t.quality === 'flac24bit' ? 'Hi-Res' : t.quality.toUpperCase() }]
               }
             }))
           }
@@ -1408,7 +1408,7 @@
                 payload: { columnId: active.id, index: i },
                 presentation: {
                   rank: i + 1,
-                  badges: (t.pluginExtra && t.pluginExtra.vip ? [{ text: '👑 VIP' }, { text: { flac24bit: 'Hi-Res', flac: 'SQ', '320k': 'HQ', '128k': '标准' }[t.quality] || String(t.quality || '').toUpperCase() }] : [{ text: { flac24bit: 'Hi-Res', flac: 'SQ', '320k': 'HQ', '128k': '标准' }[t.quality] || String(t.quality || '').toUpperCase() }])
+                  badges: [{ text: t.quality === 'flac24bit' ? 'Hi-Res' : t.quality.toUpperCase() }]
                 }
               }))
             }
@@ -1475,7 +1475,7 @@
                 actionId: 'playCachedCollection',
                 payload: { cacheKey, index: i },
                 presentation: {
-                  badges: (t.pluginExtra && t.pluginExtra.vip ? [{ text: '👑 VIP' }, { text: { flac24bit: 'Hi-Res', flac: 'SQ', '320k': 'HQ', '128k': '标准' }[t.quality] || String(t.quality || '').toUpperCase() }] : [{ text: { flac24bit: 'Hi-Res', flac: 'SQ', '320k': 'HQ', '128k': '标准' }[t.quality] || String(t.quality || '').toUpperCase() }])
+                  badges: [{ text: t.quality === 'flac24bit' ? 'Hi-Res' : t.quality.toUpperCase() }]
                 }
               }))
             }

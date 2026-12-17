@@ -1959,7 +1959,7 @@
       payload: Object.assign({ index: idx }, basePayload || {}),
       presentation: {
         rank: idx + 1,
-        badges: (t.pluginExtra && t.pluginExtra.vip ? [{ text: '👑 VIP' }, { text: '汽水' }] : [{ text: '汽水' }])
+        badges: [{ text: '汽水' }]
       }
     }));
   }
@@ -2821,7 +2821,7 @@
               coverUrl: t.coverUrl,
               actionId: 'playFeedTrack',
               payload: { sceneId: '', index: idx },
-              presentation: { badges: (t.pluginExtra && t.pluginExtra.vip ? [{ text: '👑 VIP' }, { text: '汽水' }] : [{ text: '汽水' }]) }
+              presentation: { badges: [{ text: '汽水' }] }
             }))
           });
         }

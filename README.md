@@ -591,3 +591,11 @@ https://raw.githubusercontent.com/<你的用户名>/<仓库名>/main/repo.json
 - **固化**：新增幂等脚本 `badge_crown_jo_cleanup.py`（crown 19 处 + 档位名映射 34 处 + jo 三元 2 处；JOOX 发现页移除为手工编辑，脚本做兜底断言），运行顺序在 vip_badge_fix2.py 之后。
 - **版本**：wy/tx/kw/mg `3.0.5→3.0.6`，sd `3.0.11→3.0.12`，kg `3.0.4→3.0.5`，jo `3.0.8→3.0.9`，重打 `.slp` 并刷新 sha256。
 - **校验**：`test_vip_badge.cjs` 扩至 50 项 PASS（皇冠 chip 落位逐平台断言、官方档位名计数、旧 `FLAC`/`toUpperCase`/纯文本 VIP 清除、jo 搜索 album/playlist 返回空、openDiscover 下线、资料库根页无速览 chips、专辑页 `[👑 VIP][HQ]` 双 chip）；全量套件（jo_num_fix 18 / jo_mid_fix 10 / sd 五套 31 / lx_cache 16 / verify_v3_ui）全 PASS；七个平台 `node --check` 通过。
+
+### 5.57 VIP 徽标退回原样（用户决定不加 VIP 标注）（2026-12-17）
+- **用户反馈**：皇冠配色版上线后表示「还是退回原来的吧，不加 vip 了」——撤销 VIP 曲目标注渲染。
+- **回退（BADGE-REVERT）**：wy 5/tx 4/kw 3/mg 4/sd 2/jo 1 共 19 处徽标从 `[👑 VIP][音质]` 双 chip 条件判定退回 VIP 功能前（1e5fc19 之前）的原单 chip 形态——wy/tx/kw/mg 恢复 `[音质]`（`FLAC`/`320K` 大写形态）、sd 恢复 `[汽水]`、jo 恢复 `[JOOX/FLAC]`；kg 8 处档位名同步退回大写形态。逐文件与原形态逐字核对、徽标总数与 1e5fc19~1 完全一致（wy26/tx21/kw8/mg9/sd15/jo3/kg24）。
+- **保留**：①各平台 `pluginExtra.vip` 字段计算（不再渲染，仅供数据层使用）；②JOOX 专辑/歌单入口下线（5.56，用户明确要求）；③JOOX 榜单 mid 修复、sd sdVipOf 去重等既有修复。
+- **固化**：新增幂等脚本 `badge_revert_no_vip.py`；`badge_crown_jo_cleanup.py` 保留作历史记录（其徽标替换已被本脚本抵消）。
+- **版本**：wy/tx/kw/mg `3.0.6→3.0.7`，sd `3.0.12→3.0.13`，kg `3.0.5→3.0.6`，jo `3.0.9→3.0.10`，重打 `.slp` 并刷新 sha256。
+- **校验**：`test_vip_badge.cjs` 改为 39 项 PASS（原单 chip 逐字恢复断言、皇冠/VIP chip/SQ 映射零残留、vip 字段保留、发现页移除状态保持、sdVipOf 唯一）；全量套件（jo_num_fix 18 / jo_mid_fix 10 / sd 五套 31 / lx_cache 16 / verify_v3_ui）全 PASS；七个平台 `node --check` 通过。

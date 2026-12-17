@@ -589,7 +589,7 @@
           payload: Object.assign({ index: idx }, basePayload || {}),
           presentation: {
             rank: idx + 1,
-            badges: (t.pluginExtra && t.pluginExtra.vip ? [{ text: '👑 VIP' }, { text: t.quality === 'flac' ? 'SQ' : 'HQ' }] : [{ text: t.quality === 'flac' ? 'SQ' : 'HQ' }])
+            badges: [{ text: t.quality === 'flac' ? 'FLAC' : 'JOOX' }]
           }
         }))
       });
