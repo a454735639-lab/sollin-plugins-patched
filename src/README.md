@@ -14,9 +14,9 @@
 | `platform-kw/` | `sollin.plugin.platform_kw` | 1.6.0 | 酷我音乐 (KW) | `platform-kw.slp` | `main.js`, `manifest.json` |
 | `platform-kg/` | `sollin.plugin.platform_kg` | 1.11.0 | 酷狗音乐 (KG) | `platform-kg.slp` | `main.js`, `manifest.json` |
 | `platform-mg/` | `sollin.plugin.platform_mg` | 1.5.0 | 咪咕音乐 (MG) | `platform-mg.slp` | `main.js`, `manifest.json` |
-| `platform-sd/` | `sollin.plugin.platform_sd` | 1.4.1 | 汽水音乐 (SD) | `platform-sd.slp` | `main.js`, `manifest.json` |
+| `platform-sd/` | `sollin.plugin.platform_sd` | 1.4.2 | 汽水音乐 (SD) | `platform-sd.slp` | `main.js`, `manifest.json` |
 | `platform-jo/` | `sollin.plugin.platform_jo` | 1.0.1 | JOOX 音乐 (JO) | `platform-jo.slp` | `main.js`, `manifest.json` |
-| `platform-am/` | `sollin.plugin.platform_am` | 1.4.0 | Apple Music (AM) | `platform-am.slp` | `main.js`, `manifest.json` |
+| `platform-am/` | `sollin.plugin.platform_am` | 1.4.1 | Apple Music (AM) | `platform-am.slp` | `main.js`, `manifest.json` |
 | `platform-bili/` | `sollin.plugin.platform_bili` | 1.2.0 | 哔哩哔哩音乐 (BILI) | `platform-bili.slp` | `icon.png`, `main.js`, `manifest.json` |
 | `provider-webdav/` | `sollin.plugin.provider_webdav` | 1.0.1 | WebDAV 云盘音乐 | `provider-webdav.slp` | `main.js`, `manifest.json` |
 | `provider-navidrome/` | `sollin.plugin.provider_navidrome` | 1.3.0 | Navidrome / OpenSubsonic | `provider-navidrome.slp` | `main.js`, `manifest.json` |

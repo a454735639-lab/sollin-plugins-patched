@@ -1375,7 +1375,7 @@
         id: 'am_featured_playlists',
         type: 'horizontal_shelf',
         title: themeLabel,
-        items: playlists.slice(0, 24).map(function (pl) {
+        items: playlists.slice(0, 12).map(function (pl) {
           return {
             id: 'pl_' + pl.id,
             title: pl.name,
@@ -1410,17 +1410,17 @@
       id: 'am_regional_boards',
       type: 'grouped_cards',
       title: '全球地区热门榜',
-      columns: 2,
+      columns: 3,
       items: regionBoardItems
     });
 
     if (genres && genres.length) {
       blocks.push({
-        id: 'am_genre_boards',
-        type: 'grouped_cards',
-        title: getRegionLabel(sf) + ' · 官方流派排行榜',
-        columns: 2,
-        items: genres.slice(0, 24).map(function (g) {
+      id: 'am_genre_boards',
+      type: 'grouped_cards',
+      title: getRegionLabel(sf) + ' · 官方流派排行榜',
+      columns: 3,
+      items: genres.slice(0, 12).map(function (g) {
           return {
             id: 'am_genre_' + sf + '_' + g.id,
             title: g.name + '榜',

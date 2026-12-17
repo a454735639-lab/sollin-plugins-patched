@@ -2262,7 +2262,7 @@
         id: 'sd_roam_card_guest',
         type: 'grouped_cards',
         title: '汽水漫游电台',
-        columns: 2,
+        columns: 3,
         items: [
           {
             id: 'sd_roam_start_guest',
@@ -2342,11 +2342,12 @@
     }
 
     if (playlists && playlists.length) {
+      // SD-UI-COMPACT: v3 层会把歌单货架转成 3 列网格，18 项=6 行过长；9 项=3 行。
       blocks.push({
         id: 'sd_hot_playlists',
         type: 'horizontal_shelf',
         title: '热门歌单广场',
-        items: playlists.slice(0, 18).map((pl) => ({
+        items: playlists.slice(0, 9).map((pl) => ({
           id: 'pl_' + pl.id,
           title: pl.name,
           subtitle: pl.author || '汽水音乐',
@@ -3065,7 +3066,7 @@
               id: 'sd_charts_grid',
               type: 'grouped_cards',
               title: '官方排行榜',
-              columns: 2,
+              columns: 3,
               items: charts.map(c => ({
                 id: 'ch_' + c.id,
                 title: c.title,

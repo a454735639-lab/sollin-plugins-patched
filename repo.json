@@ -1,7 +1,7 @@
 {
   "name": "Extension Registry",
   "description": "Extension package index.",
-  "updatedAt": "2026-12-17T07:26:45.000Z",
+  "updatedAt": "2026-12-17T07:39:30.000Z",
   "plugins": [
     {
       "id": "sollin.plugin.lx_loader",
@@ -72,11 +72,11 @@
     {
       "id": "sollin.plugin.platform_sd",
       "name": "汽水音乐 (SD)",
-      "version": "1.4.1",
+      "version": "1.4.2",
       "category": "音乐平台 SDK",
       "description": "汽水曲库扩展，支持扫码登录、推荐漫游、歌单、搜索与歌词",
       "author": "Community",
-      "sha256": "c9064245be45d8bb9fea99c05a642d5a6f219387969a20cffadf8a0297734a76",
+      "sha256": "a6261addf04a510b1e8272727858519c42f8c5070ab74df80daad185392e8adf",
       "minApiVersion": 1,
       "slpUrl": "platform-sd.slp"
     },
@@ -94,11 +94,11 @@
     {
       "id": "sollin.plugin.platform_am",
       "name": "Apple Music (AM)",
-      "version": "1.4.0",
+      "version": "1.4.1",
       "category": "音乐平台 SDK",
       "description": "Apple 曲库扩展，支持多地区切换、榜单、歌单、搜索与歌词（社区修复版：移除默认第三方音源）",
       "author": "Community",
-      "sha256": "dba4851f75f9dbd4c83fe4683ecee8ab4a0264fe6eedae85e1fff0e1e5abff0b",
+      "sha256": "e20ff0c350134acb3c1a22c7ca8138312f508246fb1992331aae16f4de42db73",
       "minApiVersion": 1,
       "slpUrl": "platform-am.slp"
     },
