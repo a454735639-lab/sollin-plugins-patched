@@ -767,3 +767,13 @@ https://raw.githubusercontent.com/<你的用户名>/<仓库名>/main/repo.json
 - **其他**：分片键后缀 `#`→`.c`（避免宿主对键名特殊字符的潜在限制）；SWR 测试 harness 分片辅助函数同步适配。
 - **版本**：`platform-sd` 1.4.10→**1.4.11**。
 - **校验**：真网验证副标题/标题/`diag_log` KV 均正确（首页 1.1s 网络、曲库 131ms 网络、热进 1ms 快照）；门禁 SWR 24/24（harness 修复后）、kvchunk 15/15、prefetch 23/23、recovery 16/16、autorefresh 14/14、cache/detail/feed_perf/list_guard/playlist_fallback 全 PASS。
+
+### 5.72 汽水：骨架屏真机取证升级——入站标记 + VM 启动标记 + 完整记录块（2026-12-17）
+- **用户截图证据（1.4.11）**：①18:39 正常页副标题 `v1.4.11 · 拉取: 18:37:46首网络2011ms…`；②18:42 骨架屏标题为「汽水音乐 (SD)」（= manifest 注册名，宿主自己的加载占位页），无任何拉取记录；③18:43 手动刷新后记录从 18:37 直接跳到 18:4x——骨架屏期间疑似宿主未成功调用插件。
+- **取证升级（SD-DIAG v2）**：
+  - **入站标记**：`getHomeSections` / `getLibraryPage` 一进入就记一条「入」并 `kvWritePayloadWait` 立即落盘（≤400ms）——即使调用中途 VM 被杀也会留痕，区分「宿主没调用」与「调用了但没跑完」；
+  - **VM 启动标记**：实例每次启动从 KV 载入历史记录后追加「启」条目并落盘，可统计宿主重建插件实例的次数与时机；
+  - **完整记录块**：曲库页底部新增 `sd_diag` 块（empty_state），展示全部最近 8 条紧凑记录（`18:49库入 ｜ 18:49启 ｜ 18:49库网167ms`），不再依赖副标题截断；副标题仍显示最近 3 条；
+  - 记录格式紧凑化：HH:MM + 首/库 + 快/网/空/异/超/入/启 + 耗时（≥1s 显示 x.xs）；`DIAG_MAX` 6→8；超时路径（外层 deadline）写入与内存格式统一。
+- **版本**：`platform-sd` 1.4.11→**1.4.12**（界面标识同步）。
+- **校验**：真网验证跨 VM 记录链（18:49库入 ｜ 18:49启 ｜ 18:49库网167ms）与 KV 持久化；门禁 SWR 24/24、kvchunk 15/15、prefetch 23/23、recovery 16/16、autorefresh 14/14、cache/detail/feed_perf/list_guard/playlist_fallback、v3 全 PASS。

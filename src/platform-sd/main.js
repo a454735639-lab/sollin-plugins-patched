@@ -338,35 +338,59 @@
   // SD-KV-CHUNK: 宿主 storage 对单个值大小/写入时长可能有限制（快照、模式列表这类
   // 20KB+ 的 JSON 会写失败或超时，且错误被静默吞掉 → 重建实例后永远读不到缓存）。
   // SD-VER-STAMP: 界面可见版本标识，用于真机确认升级是否真正安装成功。
-  const SD_VERSION = '1.4.11';
+  const SD_VERSION = '1.4.12';
   // SD-DIAG: 页面拉取面包屑 —— 记录宿主每次调用首页/曲库页的时间、耗时与数据来源（快照/网络），
-  // 并显示在曲库页副标题与首页推荐标题尾部。用于真机判断「卡骨架屏期间宿主到底有没有调用插件」。
-  const DIAG_MAX = 6;
+  // 并显示在曲库页底部诊断块与首页推荐标题尾部。用于真机判断「卡骨架屏期间宿主到底有没有调用插件」。
+  // 入站即记一条「入」并立即落盘（≤400ms），即使调用中途 VM 被杀也会留下痕迹；
+  // VM 启动时记一条「启动」，用于统计宿主重建插件实例的次数。
+  const DIAG_MAX = 8;
   let diagLog = [];
+  function diagSrcShort(src) {
+    return { '快照': '快', '网络': '网', '空': '空', '异常': '异', '超时': '超', '入': '入', '启动': '启' }[src] || String(src || '');
+  }
+  function diagFmtMs(ms) {
+    if (ms >= 1000) return (ms / 1000).toFixed(1) + 's';
+    return ms + 'ms';
+  }
+  function diagEntryText(e) {
+    return e.t + (e.fn === 'home' ? '首' : e.fn === 'lib' ? '库' : '') + diagSrcShort(e.src) + (e.ms > 0 ? diagFmtMs(e.ms) : '');
+  }
+  function diagPersistNow() {
+    try {
+      return kvWritePayloadWait('diag_log', JSON.stringify({ data: diagLog, expires: Date.now() + 24 * 60 * 60 * 1000, ts: Date.now() }), 400);
+    } catch (_) { return Promise.resolve(); }
+  }
+  function diagPush(fn, src, ms) {
+    try {
+      diagLog.push({ t: diagFmtTime(Date.now()), fn: fn, ms: Math.max(0, Number(ms) || 0), src: src || '' });
+      if (diagLog.length > DIAG_MAX) diagLog = diagLog.slice(-DIAG_MAX);
+    } catch (_) {}
+  }
   try {
     raceTimeout(kvGetJsonRaw('diag_log'), 800, null).then(function (e) {
       if (e && e.data && Array.isArray(e.data)) diagLog = e.data.slice(-DIAG_MAX);
+      diagPush('boot', '启动', 0);
+      return diagPersistNow();
     }).catch(function () {});
   } catch (_) {}
   function diagFmtTime(ts) {
     const d = new Date(ts);
     const p = function (n) { return n < 10 ? '0' + n : '' + n; };
-    return p(d.getHours()) + ':' + p(d.getMinutes()) + ':' + p(d.getSeconds());
+    return p(d.getHours()) + ':' + p(d.getMinutes());
   }
   function recordDiag(fn, t0, src) {
-    try {
-      diagLog.push({ t: diagFmtTime(Date.now()), fn: fn, ms: Math.max(0, Date.now() - t0), src: src || '' });
-      if (diagLog.length > DIAG_MAX) diagLog = diagLog.slice(-DIAG_MAX);
-      kvSetJson('diag_log', diagLog, 24 * 60 * 60 * 1000);
-    } catch (_) {}
+    diagPush(fn, src, Date.now() - t0);
+    diagPersistNow();
     return diagLog;
+  }
+  function recordDiagStart(fn) {
+    diagPush(fn, '入', 0);
+    return diagPersistNow();
   }
   function diagSummary(n) {
     const items = n ? diagLog.slice(-n) : diagLog;
     if (!items.length) return '';
-    return items.map(function (e) {
-      return e.t + (e.fn === 'home' ? '首' : '库') + (e.src || '') + e.ms + 'ms';
-    }).join(' ');
+    return items.map(diagEntryText).join(' ｜ ');
   }
   // 大值自动拆成 ≤1.6KB 的分片键（sd_kv_<key>.c0..N-1），主键只存清单；读取时并行拼回。
   // 小值（device_id/token/pref_mode 等）仍单键直写，旧缓存格式完全兼容。
@@ -2658,6 +2682,16 @@
       });
     }
 
+    // SD-DIAG: 页面底部完整拉取记录（诊断用），不再依赖副标题截断显示。
+    if (diagLog.length) {
+      blocks.push({
+        id: 'sd_diag',
+        type: 'empty_state',
+        title: '拉取记录（诊断）',
+        subtitle: diagSummary()
+      });
+    }
+
     return {
       id: 'sd_library_' + (selectedScene || 'default'),
       title: '汽水音乐',
@@ -3701,6 +3735,7 @@
       // SD-AUTO-REFRESH / SD-SNAP / SD-SNAP-RACE: 首页/发现页任何一次宿主重拉（含定期自动刷新）都毫秒级返回：
       // 内存/分片 KV 快照与网络并行赛跑，谁先有数据用谁；快照后台静默刷新。
       const diagT0 = Date.now();
+      try { await recordDiagStart('home'); } catch (_) {}
       try {
         if (homeSnapshot && (homeSnapshot.feedTracks.length || homeSnapshot.playlists.length)) {
           const tracks = homeSnapshot.feedTracks;
@@ -3752,6 +3787,7 @@
 
     async getLibraryPage(args) {
       const diagT0 = Date.now();
+      try { await recordDiagStart('lib'); } catch (_) {}
       const sceneId =
         args && args.filterChipId && args.filterChipId !== 'default'
           ? String(args.filterChipId)
