@@ -221,9 +221,13 @@
       quality: 'flac',
       pluginExtra: {
         id,
-        songmid: id,
+        // JO-MID-FIX: 播放解析唯一有效标识是媒体 mid（CDN 文件名 M800<mid>.mp3，
+        // aes 加密 ID 直链 403、解析服务按 aes 查不到）。songmid 必须放真媒体 mid，
+        // aes 加密 ID 只留在 id/songId（目录身份与 getLyrics 链路不变）。
+        songmid: rawMid || id,
         songId: id,
         trackId: id,
+        strMediaMid: rawMid || undefined,
         rawSongMid: rawMid || undefined,
         albumId: item.albumid ? String(item.albumid) : undefined,
         country: country || getRegionInfo().id

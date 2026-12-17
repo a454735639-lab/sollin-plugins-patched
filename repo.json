@@ -1,7 +1,7 @@
 {
   "name": "Extension Registry",
   "description": "Extension package index.",
-  "updatedAt": "2026-12-17T02:15:51.000Z",
+  "updatedAt": "2026-12-17T02:39:06.000Z",
   "plugins": [
     {
       "id": "sollin.plugin.lx_loader",
@@ -83,11 +83,11 @@
     {
       "id": "sollin.plugin.platform_jo",
       "name": "JOOX 音乐 (JO)",
-      "version": "3.0.5",
+      "version": "3.0.6",
       "category": "音乐平台 SDK",
       "description": "JOOX 曲库扩展，支持多地区切换、榜单、歌单、搜索与歌词",
       "author": "Community",
-      "sha256": "28e761e8336e6fca35ba58b4c11d22fb95b6e8a424319214c534a975023ebc8c",
+      "sha256": "de55c7ce3146fb039dd6edad5a037702885f78675a92958229ef37926ec2051f",
       "minApiVersion": 1,
       "slpUrl": "platform-jo.slp"
     },

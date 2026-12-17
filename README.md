@@ -552,3 +552,13 @@ https://raw.githubusercontent.com/<你的用户名>/<仓库名>/main/repo.json
 - **固化**：新增幂等脚本 `jo_num_fix_patch.py`（3 处替换，运行顺序在 sd_playlist_fallback_patch 之后，只改 platform-jo 与 SD 脚本无交集）。
 - **版本**：仅 `platform-jo` 由 `3.0.4` 升至 `3.0.5`，重打 `.slp` 并刷新 sha256。
 - **校验**：新增 `test_jo_num_fix.cjs` 18 项 PASS（num=50 全覆盖、next_index 翻页合并、业务错误抛错转安全提示、失败/空结果不固化、force 绕过 UI 页缓存、播放队列与成功路径回归）；全量套件（sd_cache / sd_feed_perf 7 / sd_detail_guard 9 / sd_list_guard 7 / sd_playlist_fallback 8 / lx_cache 16 / verify_v3_ui）全 PASS；slp 与源码逐字一致、repo.json sha256 已刷新。
+
+### 5.53 JOOX 播放解析失败真凶：脚本需要媒体 mid，插件传的却是加密 ID（2026-12-17）
+- **背景**：用户反馈 JOOX「播放解析有些不成功」（部分入口可以、部分不行）。用户音源为墨澜聚合音源 v2.4.0。沙箱截获其 joox 链路：把 `musicInfo.songmid` 原样传给自家服务端 `joox_express.php?quality=&mid=`，服务端调 JOOX 官方流分发接口按 mid 换带 vkey 的直链。
+- **实测坐实**：JOOX 播放唯一有效标识是**媒体 mid**（如 `ZC74986CAAD3D4`，CDN 文件名 `M800<mid>.mp3`）：传 mid 返回带 `filename/vkey/urls` 的 items，可拼出可播直链；传 **aes 加密 ID（open 接口/榜单的 aes_songid）则 items 为空**，且 aes 文件名直链 403（vkey 绑定文件名）、官方 xml 虽在 `hdVkey` 中对 aes 也签发 key 但提取后仍 403。open 接口（搜索/歌单/专辑）曲目行内**没有** mid 字段，公开端点无 aes→mid 转换（`web_get_songinfo` 等已 404、`web_search` 返回 code -2 需登录态）。
+- **插件侧缺陷**：`mapToplistTrack` 把 aes_songid 同时填进 `id` 与 `songmid`，真正的媒体 mid 只存 `rawSongMid`（`lx-source-loader` 的 `buildMusicInfo` 不转发该字段）→ 音源脚本拿到的 JOOX 曲目标识全是加密 ID → 解析必失败。
+- **修复 JO-MID-FIX**：榜单曲目 `pluginExtra.songmid` 改为真媒体 mid（rawMid），`strMediaMid` 同步；aes 加密 ID 只留在 `id`/`songId`（目录身份、去重、`getLyrics` 链路不变——歌词请求优先读 id/songId，实测仍带 aes 形态 musicid）。open 接口曲目行内无 mid，维持现状。
+- **边界如实说明**：本修复恢复**榜单曲目**的可播性；搜索/歌单/专辑曲目受上游限制（JOOX open 接口不提供 mid、墨澜服务端不支持 aes），仍会解析失败——需要墨澜服务端支持 aes ID 或提取 hdVkey 后按 aes 直链下发（需作者侧改动），或改用其他支持 joox open ID 的音源。
+- **固化**：新增幂等脚本 `jo_mid_fix_patch.py`（1 处替换），运行顺序在 jo_num_fix_patch 之后。
+- **版本**：仅 `platform-jo` 由 `3.0.5` 升至 `3.0.6`，重打 `.slp` 并刷新 sha256。
+- **校验**：新增 `test_jo_mid_fix.cjs` 10 项 PASS（榜单 songmid=媒体 mid、strMediaMid 同步、id/songId 保持 aes、track.id 主体不变、歌词 musicid 仍为 aes、open 曲目行为不回归）；全量套件（jo_num_fix 18 / sd 四套 / lx_cache 16 / verify_v3_ui）全 PASS；slp 与源码逐字一致、repo.json sha256 已刷新。
