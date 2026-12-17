@@ -515,3 +515,10 @@ https://raw.githubusercontent.com/<你的用户名>/<仓库名>/main/repo.json
 - **固化**：新增幂等脚本 `sd_feed_perf_patch.py`，从 3.0.3 基线重建与当前源码逐字一致；`v3_ui_patch.py` 已无缓存注入。
 - **版本**：仅 `platform-sd` 由 `3.0.5` 升至 `3.0.6`（高于远端，确保订阅端更新），重打 `.slp` 并刷新 sha256。
 - **校验**：`test_sd_cache.cjs` 重写为「无展示层缓存」安全边界验证（6 项 PASS）；`test_sd_feed_perf.cjs` 7 项 PASS（缓存命中/副作用保留/空结果自愈/首页并行）；`test_lx_cache.cjs` 16 项、`verify_v3_ui.cjs` 10 包 PASS；本地 CI 等价校验 PASS（25 包 / 25 条目，BAD 0）。
+
+### 5.48 汽水专辑/歌手/榜单详情加载失败可自愈（2026-12-17）
+- **问题**：用户反馈「好多专辑内容加载不出来、个别能」。根因是详情链路 `pcApiRequest`（PC 接口）从不检查 `status_code`：`qishuiHttp`（client_token 链路）有完整错误码校验，唯独专辑/歌手/榜单详情这条没有。接口只要返回业务错误（`status_code:1000005 / ERR_RESOURCE_NOT_FOUND`、风控/限流、结构变体），就被当成正常数据 → `tracks=[]` → 渲染成「暂无歌曲」，无提示、无重试、无法自愈，表现为「部分能、部分不能」。实测真实专辑 ID 均可正常返回，确认参数本身无误。
+- **修复 SD-DETAIL-GUARD**（不影响成功路径、不缓存任何详情结果）：① 新增 `pcErrorOf()`/`pcDetailRequest()`，检测 `status_code`/`status_info` 非零码并短重试一次；② 三个详情函数（album/artist/chart）改用 `pcDetailRequest`，响应既无 `album_info`/`artist_info` 也无 tracks 数组时抛错（不再静默成空，真空专辑仍正常显示「暂无歌曲」）；③ 新增 `buildDetailErrorPage()`，`openAlbum`/`openArtist`/`openChartDetail` 捕获错误后返回明确失败页 + 原动作「重试」按钮，重试重新请求、可自愈；④ `mapPcTrack` 对带 `base_info` 但解析失败的曲目回退到 PC 字段解析，不再被 `filter(Boolean)` 丢弃。
+- **固化**：新增幂等脚本 `sd_detail_guard_patch.py`（8 处替换，从 3.0.6 基线重建与当前源码逐字一致），运行顺序 v3_ui_patch → sd_feed_perf_patch → sd_detail_guard_patch。
+- **版本**：仅 `platform-sd` 由 `3.0.6` 升至 `3.0.7`，重打 `.slp` 并刷新 sha256。
+- **校验**：新增 `test_sd_detail_guard.cjs` 9 项 PASS（成功路径不受影响、错误码触发重试、失败页带重试、首次失败重试自愈、真空专辑不误判、变体曲目不丢弃）；`test_sd_cache.cjs`、`test_sd_feed_perf.cjs` 7 项、`test_lx_cache.cjs` 16 项、`verify_v3_ui.cjs` 10 包 PASS；本地 CI 等价校验 PASS（25 包 / 25 条目，BAD 0）。

@@ -737,11 +737,54 @@
     try { return JSON.parse(resp.bodyText || '{}'); } catch (_) { return {}; }
   }
 
+  // SD-DETAIL-GUARD: 专辑/歌手/榜单详情走 PC 接口，用 status_code/status_info 报告
+  // 业务错误（资源状态/风控/限流）。pcApiRequest 原先不检查，错误响应被当成正常
+  // 数据 → tracks 为空 → 页面显示「暂无歌曲」，无提示、无重试，也无法自愈。
+  // 这里仅在详情链路检测错误码并做一次短重试，成功响应（无非零码）完全不受影响。
+  function pcErrorOf(data) {
+    if (!data || typeof data !== 'object') return null;
+    const info = data.status_info || {};
+    const raw =
+      data.status_code !== undefined ? data.status_code
+        : info.status_code !== undefined ? info.status_code
+          : data.err_no !== undefined ? data.err_no
+            : data.error_code !== undefined ? data.error_code : 0;
+    const sc = Number(raw || 0);
+    if (!Number.isFinite(sc) || sc === 0) return null;
+    return {
+      code: sc,
+      message: String(info.status_msg || data.status_msg || data.message || ('错误码 ' + sc))
+    };
+  }
+
+  async function pcDetailRequest(method, url, bodyObj, pcCookie, customUa) {
+    let lastErr = null;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        const data = await pcApiRequest(method, url, bodyObj, pcCookie, customUa);
+        const err = pcErrorOf(data);
+        if (!err) return data;
+        const e = new Error('汽水接口错误（' + err.code + (err.message ? '：' + err.message : '') + '）');
+        e.code = err.code;
+        throw e;
+      } catch (e) {
+        lastErr = e;
+        if (attempt === 0) await new Promise((r) => setTimeout(r, 350));
+      }
+    }
+    throw lastErr;
+  }
+
   function mapPcTrack(raw) {
     if (!raw || typeof raw !== 'object') return null;
     const t = raw.track || (raw.entity && raw.entity.track) || raw;
-    if (t.base_info || t.track_entity) return mapTrack(t);
-    const id = String(t.id || t.track_id || '').trim();
+    // SD-DETAIL-GUARD: 带 base_info 的曲目先走 feed 解析器；解析不出（字段缺失/
+    // 结构变体）时不再直接丢弃，回退到 PC 字段解析，避免整张专辑被 filter 掉。
+    if (t.base_info || t.track_entity) {
+      const mapped = mapTrack(t);
+      if (mapped) return mapped;
+    }
+    const id = String(t.id || t.track_id || (t.base_info && t.base_info.id) || '').trim();
     if (!id) return null;
     const artists = Array.isArray(t.artists)
       ? t.artists.map(a => a && a.name).filter(Boolean).join('、')
@@ -939,7 +982,7 @@
     if (cachedSdExtras[key] && cachedSdExtras[key].expiresAt > Date.now()) {
       return cachedSdExtras[key].data;
     }
-    const data = await pcApiRequest('GET', PC_API + '/luna/pc/charts/' + encodeURIComponent(idStr) + '?' + PC_CHART_QUERY, null, null, PC_UA);
+    const data = await pcDetailRequest('GET', PC_API + '/luna/pc/charts/' + encodeURIComponent(idStr) + '?' + PC_CHART_QUERY, null, null, PC_UA);
     const chart = (data && data.chart) || {};
     const ranks = Array.isArray(chart.track_ranks) ? chart.track_ranks : [];
     const tracks = ranks.map(r => mapPcTrack(r && r.track)).filter(Boolean);
@@ -955,7 +998,13 @@
 
   async function fetchPcAlbumDetail(albumId, fallbackMeta) {
     const idStr = String(albumId || '').trim();
-    const data = await pcApiRequest('GET', PC_API + '/luna/pc/albums/' + encodeURIComponent(idStr) + '?aid=386088', null, null, PC_UA);
+    const data = await pcDetailRequest('GET', PC_API + '/luna/pc/albums/' + encodeURIComponent(idStr) + '?aid=386088', null, null, PC_UA);
+    // SD-DETAIL-GUARD: 响应既无 album_info 也无 tracks 数组，说明不是有效专辑数据
+    // （接口异常/结构变体），视为失败走重试页；有 album_info 但 tracks 为空是真空专辑。
+    if (!data || (!data.album_info && !Array.isArray(data.tracks))) {
+      const e = new Error('专辑数据未返回');
+      throw e;
+    }
     const info = (data && data.album_info) || {};
     const tracks = (Array.isArray(data && data.tracks) ? data.tracks : []).map(mapPcTrack).filter(Boolean);
     const artists = Array.isArray(info.artists) ? info.artists.map(a => a && a.name).filter(Boolean).join('、') : ((fallbackMeta && fallbackMeta.artist) || '');
@@ -970,7 +1019,11 @@
 
   async function fetchPcArtistDetail(artistId, fallbackMeta) {
     const idStr = String(artistId || '').trim();
-    const data = await pcApiRequest('GET', PC_API + '/luna/pc/artists/' + encodeURIComponent(idStr) + '?aid=386088', null, null, PC_UA);
+    const data = await pcDetailRequest('GET', PC_API + '/luna/pc/artists/' + encodeURIComponent(idStr) + '?aid=386088', null, null, PC_UA);
+    if (!data || (!data.artist_info && !Array.isArray(data.hot_tracks))) {
+      const e = new Error('歌手数据未返回');
+      throw e;
+    }
     const info = (data && data.artist_info) || {};
     const tracks = (Array.isArray(data && data.hot_tracks) ? data.hot_tracks : []).map(mapPcTrack).filter(Boolean);
     return {
@@ -1847,6 +1900,29 @@
           ]
         : [],
       blocks
+    };
+  }
+
+  // SD-DETAIL-GUARD: 详情加载失败时给出明确提示与重试，而不是静默的「暂无歌曲」。
+  // 重试直接用原 actionId + 原 payload 重新进入，不缓存失败结果，可自愈。
+  function buildDetailErrorPage(id, title, err, retryActionId, retryPayload) {
+    const reason = err && err.message ? String(err.message) : '加载失败，请稍后重试';
+    return {
+      id,
+      title,
+      subtitle: '加载失败',
+      headerActions: [
+        { id: 'openRecommend', label: '返回', iconName: 'back', payload: {} },
+        { id: retryActionId, label: '重试', iconName: 'refresh', payload: retryPayload || {} }
+      ],
+      blocks: [
+        {
+          id: id + '_error',
+          type: 'empty_state',
+          title: '内容加载失败',
+          subtitle: reason + '。可点击右上角「重试」。'
+        }
+      ]
     };
   }
 
@@ -2752,7 +2828,18 @@
         };
       }
       if (actionId === 'openChartDetail') {
-        const detail = await fetchChartTracks(payload.chartId);
+        let detail;
+        try {
+          detail = await fetchChartTracks(payload.chartId);
+        } catch (e) {
+          return {
+            page: buildDetailErrorPage(
+              'sd_chart_err_' + String(payload.chartId || ''),
+              String(payload.title || '汽水官方榜'),
+              e, 'openChartDetail', payload
+            )
+          };
+        }
         const page = buildTrackPage(
           'sd_chart_' + detail.id,
           detail.title,
@@ -2772,7 +2859,18 @@
       if (actionId === 'openAlbum') {
         const albumId = String(payload.albumId || payload.id || '');
         if (!albumId) return {};
-        const detail = await fetchPcAlbumDetail(albumId, payload);
+        let detail;
+        try {
+          detail = await fetchPcAlbumDetail(albumId, payload);
+        } catch (e) {
+          return {
+            page: buildDetailErrorPage(
+              'sd_album_err_' + albumId,
+              String(payload.name || '汽水专辑'),
+              e, 'openAlbum', payload
+            )
+          };
+        }
         cachedSdExtras['alb_' + albumId] = detail.tracks;
         return {
           page: buildTrackPage(
@@ -2789,7 +2887,18 @@
       if (actionId === 'openArtist') {
         const artistId = String(payload.artistId || payload.id || '');
         if (!artistId) return {};
-        const detail = await fetchPcArtistDetail(artistId, payload);
+        let detail;
+        try {
+          detail = await fetchPcArtistDetail(artistId, payload);
+        } catch (e) {
+          return {
+            page: buildDetailErrorPage(
+              'sd_artist_err_' + artistId,
+              String(payload.name || '汽水歌手'),
+              e, 'openArtist', payload
+            )
+          };
+        }
         cachedSdExtras['art_' + artistId] = detail.tracks;
         return {
           page: buildTrackPage(
