@@ -529,3 +529,11 @@ https://raw.githubusercontent.com/<你的用户名>/<仓库名>/main/repo.json
 - **固化**：新增幂等脚本 `sd_list_guard_patch.py`（4 处替换，从 3.0.7 基线重建与当前源码逐字一致），运行顺序 v3_ui_patch → sd_feed_perf_patch → sd_detail_guard_patch → sd_list_guard_patch。
 - **版本**：仅 `platform-sd` 由 `3.0.7` 升至 `3.0.8`，重打 `.slp` 并刷新 sha256。
 - **校验**：新增 `test_sd_list_guard.cjs` 7 项 PASS（空结果不缓存/自愈、有结果正常缓存、force 绕过、异常失败页+重试）；`test_sd_cache`、`test_sd_feed_perf` 7 项、`test_sd_detail_guard` 9 项、`test_lx_cache` 16 项、`verify_v3_ui` 均 PASS；端到端真实接口验证歌单正常加载；本地 CI 等价校验 PASS（25 包 / 25 条目，BAD 0）。
+
+### 5.50 汽水热门歌单/封面「打不开」真凶：跨体系歌单 ID 查不到，加 App 接口回退（2026-12-17）
+- **关键线索**：用户反馈「我的歌单一直能全部加载出来，其他封面不行」。据此对比两条链路：我的歌单 ID 来自 open 体系 `/me/playlist/`，与详情接口 `/playlist/detail/` 同体系，所以一直正常；首页热门歌单封面来自 `beta-luna.douyin.com /luna/discover/mix`（App 体系），点开后却用 open 体系 `/playlist/detail/` 查询——跨体系查不到。
+- **实测坐实**：用真实接口完整复现插件链路，8 个热门歌单 ID 中 7 个在 open 接口报 `err_no 28001035`（ID 不存在）、仅 1 个恰好可用——与「好多打不开、个别能」完全吻合。此前 3.0.7/3.0.8 修的空缓存守卫与失败页只是兜底，未触及这一根因。
+- **修复 SD-PLAYLIST-FALLBACK**：`fetchPlaylistDetail` 将 open 请求包入 try/catch，报错或返回空时回退到同体系的 `beta-luna /luna/playlist/detail`（免签名、UA 即可，实测可查回 7/8 失败歌单，分页完整）；新增 `mapAppTrack` 解析 App 响应（曲目在 `entity.track_wrapper.track`，字段 name/duration/album.url_cover/artists），按 open 曲目同构输出；双源皆空且 open 有报错时原样抛出走失败页。open 体系歌单（我的歌单/搜索/收藏）完全不受影响、不触发回退。
+- **固化**：新增幂等脚本 `sd_playlist_fallback_patch.py`（2 处替换，从 3.0.8 基线 c1594d5 重建与当前源码逐字一致），运行顺序 v3_ui_patch → sd_feed_perf_patch → sd_detail_guard_patch → sd_list_guard_patch → 本脚本。
+- **版本**：仅 `platform-sd` 由 `3.0.8` 升至 `3.0.9`，重打 `.slp` 并刷新 sha256。
+- **校验**：新增 `test_sd_playlist_fallback.cjs` 8 项 PASS（28001035 触发回退并拿到曲目、App 分页合并、open 体系不触发回退、双源皆空给重试页、播放队列经回退可用）；全量套件（list_guard 7 / cache / feed_perf 7 / detail_guard 9 / lx_cache 16 / verify_v3_ui）全 PASS；包内源码一致；本地 CI 等价校验 PASS（25 包 / 25 条目，BAD 0）。

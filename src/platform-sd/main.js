@@ -1120,6 +1120,86 @@
     return null;
   }
 
+  // SD-PLAYLIST-FALLBACK: 首页热门歌单来自 beta-luna /luna/discover/mix（App 体系），
+  // 其中多数歌单 ID 不存在于 open 体系，open /playlist/detail/ 直接报 err_no 28001035
+  // （实测 8 个热门歌单 7 个失败、1 个恰好可用，对应「好多打不开、个别能」）。
+  // 回退到同体系的 /luna/playlist/detail（免签名、UA 即可）即可查回曲目。
+  function mapAppTrack(raw) {
+    if (!raw || typeof raw !== 'object') return null;
+    if (raw.type && raw.type !== 'track') return null;
+    const entity = raw.entity || {};
+    const t = (entity.track_wrapper && entity.track_wrapper.track) || entity.track || null;
+    const id = String((t && t.id) || raw.id || '').trim();
+    if (!/^\d{1,30}$/.test(id)) return null;
+    const artists = Array.isArray(t && t.artists)
+      ? t.artists
+          .map((a) => String((a && a.name) || '').trim())
+          .filter(Boolean)
+          .join(' / ')
+      : '';
+    const album = (t && t.album) || {};
+    return {
+      id: SOURCE_ID + ':' + id,
+      sourceId: SOURCE_ID,
+      title: String((t && t.name) || '未知歌曲'),
+      artist: artists || '未知歌手',
+      album: String(album.name || ''),
+      durationMs: Number((t && t.duration) || 0) || 0,
+      coverUrl: qishuiImage(album.url_cover),
+      quality: 'flac',
+      pluginExtra: {
+        id,
+        songId: id,
+        songmid: id,
+        trackId: id,
+        track_id: id,
+        albumId: album.id ? String(album.id) : undefined
+      }
+    };
+  }
+
+  async function fetchAppPlaylistDetail(playlistId, ownerHint) {
+    const id = String(playlistId || '').trim();
+    let cursor = '0';
+    const seen = new Set();
+    const tracks = [];
+    const trackIds = new Set();
+    let meta = null;
+    for (let page = 0; page < 10; page++) {
+      if (seen.has(cursor)) break;
+      seen.add(cursor);
+      const data = await pcApiRequest(
+        'POST',
+        APP_API + '/luna/playlist/detail',
+        { playlist_id: id, owner_id: String(ownerHint || ''), count: 50, cursor },
+        null,
+        'Luna/19.1.0 Android'
+      );
+      if (!data || typeof data !== 'object') break;
+      if (!meta && data.playlist) {
+        const pl = data.playlist;
+        meta = {
+          name: String(pl.title || '汽水歌单'),
+          author: String((pl.owner && pl.owner.nickname) || '汽水音乐'),
+          coverUrl: qishuiImage(pl.url_cover),
+          description: String(pl.desc || '')
+        };
+      }
+      const rows = Array.isArray(data.media_resources) ? data.media_resources : [];
+      for (let i = 0; i < rows.length; i++) {
+        const t = mapAppTrack(rows[i]);
+        if (t && !trackIds.has(t.pluginExtra.id)) {
+          trackIds.add(t.pluginExtra.id);
+          tracks.push(t);
+        }
+      }
+      const next = String(data.next_cursor || '');
+      if (!data.has_more || !next || !rows.length) break;
+      cursor = next;
+    }
+    return { meta, tracks };
+  }
+
   async function fetchPlaylistDetail(playlistId, ownerHint, metaHint, force) {
     const id = String(playlistId || '').trim();
     const cached = cache.playlists[id];
@@ -1127,37 +1207,56 @@
       return cached.data;
     }
     const owner = String(ownerHint || playlistOwners[id] || '');
-    let cursor = '0';
-    const seen = new Set();
     const tracks = [];
     let playlistMeta = null;
-    for (let page = 0; page < 15; page++) {
-      if (seen.has(cursor)) break;
-      seen.add(cursor);
-      // Match V2 QishuiService: /playlist/detail/ uses client_token +
-      // common_params.user_id (NOT bd-ticket-guard).
-      const data = await platformPost(
-        '/playlist/detail/',
-        {
-          playlist_id: id,
-          owner_id: owner,
-          count: 100,
-          cursor,
-          type: null
-        },
-        false
-      );
-      if (!playlistMeta && data.playlist) {
-        playlistMeta = mapPlaylist(data.playlist);
+    let openFailed = null;
+    let cursor = '0';
+    const seen = new Set();
+    try {
+      for (let page = 0; page < 15; page++) {
+        if (seen.has(cursor)) break;
+        seen.add(cursor);
+        // Match V2 QishuiService: /playlist/detail/ uses client_token +
+        // common_params.user_id (NOT bd-ticket-guard).
+        const data = await platformPost(
+          '/playlist/detail/',
+          {
+            playlist_id: id,
+            owner_id: owner,
+            count: 100,
+            cursor,
+            type: null
+          },
+          false
+        );
+        if (!playlistMeta && data.playlist) {
+          playlistMeta = mapPlaylist(data.playlist);
+        }
+        const rows = Array.isArray(data.media_entities) ? data.media_entities : [];
+        for (let i = 0; i < rows.length; i++) {
+          const t = mapTrack(rows[i]);
+          if (t) tracks.push(t);
+        }
+        const next = String(data.next_cursor || '');
+        if (!data.has_more || !next || !rows.length) break;
+        cursor = next;
       }
-      const rows = Array.isArray(data.media_entities) ? data.media_entities : [];
-      for (let i = 0; i < rows.length; i++) {
-        const t = mapTrack(rows[i]);
-        if (t) tracks.push(t);
-      }
-      const next = String(data.next_cursor || '');
-      if (!data.has_more || !next || !rows.length) break;
-      cursor = next;
+    } catch (err) {
+      openFailed = err;
+    }
+    // SD-PLAYLIST-FALLBACK: open 接口报错（如 28001035，ID 不在 open 体系）或返回空时，
+    // 回退到 App 体系 /luna/playlist/detail 查同一歌单，救回 discover/mix 来源的热门歌单。
+    if (!tracks.length) {
+      try {
+        const fb = await fetchAppPlaylistDetail(id, owner);
+        if (fb.tracks.length) {
+          for (const t of fb.tracks) tracks.push(t);
+          if (!playlistMeta && fb.meta) playlistMeta = fb.meta;
+        }
+      } catch (_) {}
+    }
+    if (!tracks.length && openFailed) {
+      throw openFailed;
     }
     const out = {
       id,
