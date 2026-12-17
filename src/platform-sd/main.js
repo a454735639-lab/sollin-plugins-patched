@@ -2339,11 +2339,9 @@
     }
 
     if (playlists && playlists.length) {
-      // SD-UI-COMPACT: keepShelf 保持单行横滑货架——条目全保留（18），高度只有 1 行。
       blocks.push({
         id: 'sd_hot_playlists',
         type: 'horizontal_shelf',
-        keepShelf: true,
         title: '热门歌单广场',
         items: playlists.slice(0, 18).map((pl) => ({
           id: 'pl_' + pl.id,
@@ -2967,7 +2965,6 @@
           sections.push({
             id: 'sd.playlists',
             type: 'horizontal_shelf',
-            keepShelf: true,
             title: '汽水音乐 · 热门歌单',
             items: playlists.slice(0, 10).map((pl) => ({
               id: 'pl_' + pl.id,
@@ -3506,8 +3503,6 @@
   }
   function normalizeBlock(b) {
     if (!b || typeof b !== 'object') return b;
-    // SD-UI-COMPACT: keepShelf 标记的块保持横滑货架（单行），不转 3 列大网格。
-    if (b.keepShelf) return b;
     var t = String(b.type || '');
     if (t === 'dial_grid') {
       b.columns = 3;
