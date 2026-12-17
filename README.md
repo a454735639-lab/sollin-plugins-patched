@@ -581,3 +581,13 @@ https://raw.githubusercontent.com/<你的用户名>/<仓库名>/main/repo.json
 - **固化**：新增幂等脚本 `vip_badge_fix2.py`（8 文件 11 处替换 + pickImageCompact 注入），运行顺序在 vip_badge_patch.py 之后。
 - **版本**：wy/tx/kw/mg `3.0.4→3.0.5`，sd `3.0.10→3.0.11`，jo `3.0.7→3.0.8`，重打 `.slp` 并刷新 sha256。
 - **校验**：`test_vip_badge.cjs` 扩至 32 项 PASS（双 chip 落位逐平台断言、旧 `VIP · ` 前缀清除、sdVipOf 唯一、发现页 300px 紧凑图、payload 元数据保留）；全量套件（jo_num_fix 18 / jo_mid_fix 10 / sd 五套 31 / lx_cache 16 / verify_v3_ui）全 PASS；真网络复核 jo 发现页 /300 封面与专辑页双徽标；六个 slp 与源码逐字一致、repo.json sha256 已刷新。
+
+### 5.56 JOOX 专辑/歌单入口下线 + VIP 徽标皇冠配色 + 音质 chip 官方档位名（2026-12-17）
+- **用户反馈**：①JOOX 专辑/歌单基本都播不了，要求隐藏或去掉；②询问徽标处显示的音质是否为支持的最高音质；③希望 VIP 徽标带色彩、渲染接近官方 App，且 VIP 与音质能共存显示。
+- **JOOX 专辑/歌单入口下线（JO-DISCOVER-REMOVED）**：专辑/歌单内曲目多为 aes 加密 ID，CDN 不存储 aes 形态文件（5.53/5.55 已两轮实测无解），按用户要求撤下全部入口——删除发现页（`DISCOVER_CHIPS`/`fetchDiscover`/`discoverChips`/`buildDiscoverPage`/`openDiscover`）、资料库根页「专辑 / 歌单速览」chips 栏；`search` 对 `album`/`playlist`/`songlist` 类型直接返回空（不再请求接口），杜绝宿主搜索 tab 出现死入口。`openAlbum`/`openPlaylist`/`playAlbumTrack`/`playPlaylistTrack` 处理器保留（兼容历史收藏/缓存链接），歌曲/歌手搜索不受影响，榜单照常。
+- **VIP 徽标皇冠配色（BADGE-CROWN）**：宿主徽标 schema 仅支持文本 chip（README 前文已确认，`presentation.badges` 无 color/background 字段，配色只能走 `layout` 手绘节点、对列表项不适用），改用金色皇冠 emoji 前缀 `{ text: '👑 VIP' }` 为徽标引入色彩，视觉接近官方金色 VIP 标（wy 5/tx 4/kw 3/mg 4/sd 2/jo 1，共 19 处）。
+- **音质 chip 官方档位名**：从 `FLAC`/`320K` 大写形态改为官方命名——`flac24bit→Hi-Res`、`flac→SQ(无损)`、`320k→HQ(高品质)`、`128k→标准`（wy 10/tx 8/kw 6/mg 8/kg 8 处映射替换；jo 2 处三元改 `SQ/HQ`）。**音质语义（问题②答复）**：该 chip 显示的是平台接口元数据标注的「该曲目最高音质档位」——wy 按 `privilege.maxBrLevel/maxbr`（hires→flac24bit→flac→320k→128k）、tx 按 `file.size_hires/size_flac/size_320mp3`、mg 按 `audioFormats`、kw 按 `format/bitrate`、jo 按 `has_hifi` 逐曲判定，均为最高档；sd（汽水）与 JOOX 榜单行的列表接口不提供逐曲音质字段，按平台常态标 `SQ`/最高档，仅供速览参考。注意：VIP 曲目的最高档通常需要会员才能实际播放，chip 表示「这首歌支持的最高音质」，不代表当前账号可直接播放该档。
+- **VIP 与音质共存（问题③答复）**：上一版（5.55）起 VIP 曲目已是双 chip 共存 `[VIP][音质]`，本版保持并升级为 `[👑 VIP][Hi-Res/SQ/HQ]`；若宿主端仍只见其一，多为插件未刷新或宿主把多余徽标折叠，插件侧无法进一步控制。
+- **固化**：新增幂等脚本 `badge_crown_jo_cleanup.py`（crown 19 处 + 档位名映射 34 处 + jo 三元 2 处；JOOX 发现页移除为手工编辑，脚本做兜底断言），运行顺序在 vip_badge_fix2.py 之后。
+- **版本**：wy/tx/kw/mg `3.0.5→3.0.6`，sd `3.0.11→3.0.12`，kg `3.0.4→3.0.5`，jo `3.0.8→3.0.9`，重打 `.slp` 并刷新 sha256。
+- **校验**：`test_vip_badge.cjs` 扩至 50 项 PASS（皇冠 chip 落位逐平台断言、官方档位名计数、旧 `FLAC`/`toUpperCase`/纯文本 VIP 清除、jo 搜索 album/playlist 返回空、openDiscover 下线、资料库根页无速览 chips、专辑页 `[👑 VIP][HQ]` 双 chip）；全量套件（jo_num_fix 18 / jo_mid_fix 10 / sd 五套 31 / lx_cache 16 / verify_v3_ui）全 PASS；七个平台 `node --check` 通过。

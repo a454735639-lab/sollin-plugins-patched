@@ -1528,7 +1528,7 @@
               actionId: 'playPlaylistTrack',
               payload: { playlistId: info.id, page, index: i },
               presentation: {
-                badges: (t.pluginExtra && t.pluginExtra.vip ? [{ text: 'VIP' }, { text: t.quality === 'flac24bit' ? 'Hi-Res' : t.quality.toUpperCase() }] : [{ text: t.quality === 'flac24bit' ? 'Hi-Res' : t.quality.toUpperCase() }])
+                badges: (t.pluginExtra && t.pluginExtra.vip ? [{ text: '👑 VIP' }, { text: { flac24bit: 'Hi-Res', flac: 'SQ', '320k': 'HQ', '128k': '标准' }[t.quality] || String(t.quality || '').toUpperCase() }] : [{ text: { flac24bit: 'Hi-Res', flac: 'SQ', '320k': 'HQ', '128k': '标准' }[t.quality] || String(t.quality || '').toUpperCase() }])
               }
             }))
           }
@@ -1607,7 +1607,7 @@
               payload: { bangId: active.id, page, index: i },
               presentation: {
                 rank: startOffset + i + 1,
-                badges: (t.pluginExtra && t.pluginExtra.vip ? [{ text: 'VIP' }, { text: t.quality === 'flac24bit' ? 'Hi-Res' : t.quality.toUpperCase() }] : [{ text: t.quality === 'flac24bit' ? 'Hi-Res' : t.quality.toUpperCase() }])
+                badges: (t.pluginExtra && t.pluginExtra.vip ? [{ text: '👑 VIP' }, { text: { flac24bit: 'Hi-Res', flac: 'SQ', '320k': 'HQ', '128k': '标准' }[t.quality] || String(t.quality || '').toUpperCase() }] : [{ text: { flac24bit: 'Hi-Res', flac: 'SQ', '320k': 'HQ', '128k': '标准' }[t.quality] || String(t.quality || '').toUpperCase() }])
               }
             }))
           }
@@ -1696,7 +1696,7 @@
                 actionId: playActionId,
                 payload: Object.assign({}, playPayloadBase || {}, { index: i }),
                 presentation: {
-                  badges: (t.pluginExtra && t.pluginExtra.vip ? [{ text: 'VIP' }, { text: t.quality === 'flac24bit' ? 'Hi-Res' : t.quality.toUpperCase() }] : [{ text: t.quality === 'flac24bit' ? 'Hi-Res' : t.quality.toUpperCase() }])
+                  badges: (t.pluginExtra && t.pluginExtra.vip ? [{ text: '👑 VIP' }, { text: { flac24bit: 'Hi-Res', flac: 'SQ', '320k': 'HQ', '128k': '标准' }[t.quality] || String(t.quality || '').toUpperCase() }] : [{ text: { flac24bit: 'Hi-Res', flac: 'SQ', '320k': 'HQ', '128k': '标准' }[t.quality] || String(t.quality || '').toUpperCase() }])
                 }
               }))
             }

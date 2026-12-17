@@ -1,7 +1,7 @@
 {
   "id": "sollin.plugin.platform_kg",
   "name": "酷狗音乐 (KG)",
-  "version": "3.0.4",
+  "version": "3.0.5",
   "apiVersion": 1,
   "description": "酷狗曲库扩展，支持扫码/短信/Cookie登录、自动续期、私人FM（支持发现/小众/30s高潮/电台模式、AI偏好引擎与实时场景电台）、官方播放上报与登录失效检测、VIP、最近播放、听歌排行、云盘与榜单",
   "author": "Community",

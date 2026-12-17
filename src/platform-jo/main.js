@@ -589,7 +589,7 @@
           payload: Object.assign({ index: idx }, basePayload || {}),
           presentation: {
             rank: idx + 1,
-            badges: (t.pluginExtra && t.pluginExtra.vip ? [{ text: 'VIP' }, { text: t.quality === 'flac' ? 'FLAC' : 'JOOX' }] : [{ text: t.quality === 'flac' ? 'FLAC' : 'JOOX' }])
+            badges: (t.pluginExtra && t.pluginExtra.vip ? [{ text: '👑 VIP' }, { text: t.quality === 'flac' ? 'SQ' : 'HQ' }] : [{ text: t.quality === 'flac' ? 'SQ' : 'HQ' }])
           }
         }))
       });
@@ -628,90 +628,6 @@
     };
   }
 
-  // JO-DISCOVER: 专辑/歌单速览——openjoox/v2/search_type type=1(专辑)/3(歌单)，实测可用。
-  // 宿主侧无页面开关，专辑/歌单入口由插件在资料库根页与发现页自行提供。
-  const DISCOVER_CHIPS = [
-    { kind: 'album', key: 'Cantonpop', label: '粤语热碟' },
-    { kind: 'album', key: 'Mandopop', label: '华语新碟' },
-    { kind: 'album', key: 'K-Pop', label: 'K-Pop' },
-    { kind: 'playlist', key: 'Cantonpop', label: '粤语精选' },
-    { kind: 'playlist', key: 'Mandopop', label: '华语歌单' },
-    { kind: 'playlist', key: 'Pop', label: '流行热榜' }
-  ];
-  const DISCOVER_PAGE_SIZE = 18;
-
-  async function fetchDiscover(kind, key, country) {
-    const region = getRegionInfo(country);
-    const url =
-      OPENJOOX_ORIGIN +
-      '/openjoox/v2/search_type?' +
-      buildQuery({
-        country: region.id,
-        lang: region.lang,
-        key: String(key || ''),
-        type: kind === 'album' ? '1' : '3'
-      });
-    const data = await requestJson(url);
-    if (kind === 'album') {
-      const rows = Array.isArray(data && data.albums) ? data.albums : [];
-      return rows.slice(0, DISCOVER_PAGE_SIZE).map((a) => mapOpenAlbum(a, region.id)).filter((a) => a && a.id);
-    }
-    const rows = extractPlaylistRows(data);
-    return rows.slice(0, DISCOVER_PAGE_SIZE).map((p) => mapOpenPlaylist(p, region.id)).filter(Boolean);
-  }
-
-  function discoverChips(selected) {
-    return DISCOVER_CHIPS.map((c) => ({
-      id: 'discover_' + c.kind + '_' + c.key,
-      label: (c.kind === 'album' ? '专辑 · ' : '歌单 · ') + c.label,
-      selected: Boolean(selected && c.kind === selected.kind && c.key === selected.key),
-      actionId: 'openDiscover',
-      payload: { kind: c.kind, key: c.key, label: c.label }
-    }));
-  }
-
-  function buildDiscoverPage(region, theme, kind, payload, items) {
-    const label = String((payload && payload.label) || (payload && payload.key) || '');
-    const blocks = [
-      {
-        id: 'jo_discover_chips',
-        type: 'chips_bar',
-        title: '专辑 / 歌单速览',
-        chips: discoverChips({ kind: kind, key: payload && payload.key })
-      }
-    ];
-    if (items.length) {
-      blocks.push({
-        id: 'jo_discover_grid',
-        type: 'grouped_cards',
-        title: kind === 'album' ? '共 ' + items.length + ' 张专辑' : '共 ' + items.length + ' 个歌单',
-        columns: 3,
-        items: items.map((it) => ({
-          id: (kind === 'album' ? 'alb_' : 'pl_') + it.id,
-          title: it.name,
-          subtitle: kind === 'album' ? it.artist : it.author,
-          coverUrl: it.coverUrlCompact || it.coverUrl,
-          actionId: it.actionId,
-          payload: it.actionPayload,
-          presentation: { badges: [{ text: kind === 'album' ? '专辑' : '歌单' }] }
-        }))
-      });
-    } else {
-      blocks.push({
-        id: 'jo_discover_empty',
-        type: 'empty_state',
-        title: '暂无内容',
-        subtitle: '该分类暂时没有可展示的' + (kind === 'album' ? '专辑' : '歌单')
-      });
-    }
-    return {
-      id: 'jo_discover_' + kind + '_' + String((payload && payload.key) || ''),
-      title: (kind === 'album' ? 'JOOX 专辑 · ' : 'JOOX 歌单 · ') + label,
-      subtitle: region.label + ' (' + region.id.toUpperCase() + ')',
-      blocks
-    };
-  }
-
   function buildLibraryRootPage(region, theme, charts, playlists) {
     const regionChips = REGIONS.map((r) => ({
       id: 'region:' + r.id,
@@ -729,14 +645,6 @@
         chips: regionChips
       }
     ];
-
-    // JO-DISCOVER: 资料库根页提供专辑/歌单速览入口
-    blocks.push({
-      id: 'jo_discover_chips',
-      type: 'chips_bar',
-      title: '专辑 / 歌单速览',
-      chips: discoverChips(null)
-    });
 
     if (charts && charts.length) {
       blocks.push({
@@ -783,18 +691,20 @@
     async search(args) {
       const q = String((args && args.query) || '').trim();
       const searchType = String((args && args.type) || 'song').toLowerCase();
-      if (!q || searchType === 'mv' || searchType === 'video') {
+      // JO-DISCOVER-REMOVED: 专辑/歌单内曲目多为 aes 加密 ID，播放解析无解——
+      // 专辑/歌单入口全部下线，搜索也不再返回这两类，避免用户点进去播不了。
+      if (
+        !q ||
+        searchType === 'mv' ||
+        searchType === 'video' ||
+        searchType === 'album' ||
+        searchType === 'playlist' ||
+        searchType === 'songlist'
+      ) {
         return { tracks: [], artists: [], albums: [], playlists: [], mvs: [], total: 0, hasMore: false };
       }
       const region = getRegionInfo();
-      const apiType =
-        searchType === 'album'
-          ? '1'
-          : searchType === 'artist' || searchType === 'singer'
-            ? '2'
-            : searchType === 'playlist' || searchType === 'songlist'
-              ? '3'
-              : '0';
+      const apiType = searchType === 'artist' || searchType === 'singer' ? '2' : '0';
       const url =
         OPENJOOX_ORIGIN +
         '/openjoox/v2/search_type?' +
@@ -807,17 +717,9 @@
       const data = await requestJson(url);
       const hasMore = Boolean(data && data.has_more);
 
-      if (apiType === '1') {
-        const rows = Array.isArray(data && data.albums) ? data.albums : [];
-        return { albums: rows.map((a) => mapOpenAlbum(a, region.id)), hasMore };
-      }
       if (apiType === '2') {
         const rows = Array.isArray(data && data.artists) ? data.artists : [];
         return { artists: rows.map((a) => mapOpenArtist(a, region.id)), hasMore };
-      }
-      if (apiType === '3') {
-        const rows = extractPlaylistRows(data);
-        return { playlists: rows.map((p) => mapOpenPlaylist(p, region.id)).filter(Boolean), hasMore };
       }
 
       const rawTracks = Array.isArray(data && data.tracks) ? data.tracks : [];
@@ -930,13 +832,6 @@
       if (actionId === 'openBoards') {
         const theme = getSelectedTheme();
         return { page: await loadLibraryRootPage(region, theme), replacePage: true };
-      }
-
-      if (actionId === 'openDiscover') {
-        const kind = payload.kind === 'album' ? 'album' : 'playlist';
-        const theme = getSelectedTheme();
-        const items = await fetchDiscover(kind, payload.key, region.id);
-        return { page: buildDiscoverPage(region, theme, kind, payload, items) };
       }
 
       if (actionId === 'openBoard') {

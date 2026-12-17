@@ -2094,7 +2094,7 @@
           actionId: 'playDailyTrack',
           payload: { index: i },
           presentation: {
-            badges: [{ text: t.quality === 'flac24bit' ? 'Hi-Res' : t.quality.toUpperCase() }]
+            badges: [{ text: { flac24bit: 'Hi-Res', flac: 'SQ', '320k': 'HQ', '128k': '标准' }[t.quality] || String(t.quality || '').toUpperCase() }]
           }
         }))
       });
@@ -2186,7 +2186,7 @@
                 actionId: 'playDailyTrack',
                 payload: { index: i },
                 presentation: {
-                  badges: [{ text: t.quality === 'flac24bit' ? 'Hi-Res' : t.quality.toUpperCase() }]
+                  badges: [{ text: { flac24bit: 'Hi-Res', flac: 'SQ', '320k': 'HQ', '128k': '标准' }[t.quality] || String(t.quality || '').toUpperCase() }]
                 }
               }))
             }
@@ -2227,7 +2227,7 @@
                 actionId: 'playNewSongTrack',
                 payload: { index: i },
                 presentation: {
-                  badges: [{ text: t.quality === 'flac24bit' ? 'Hi-Res' : t.quality.toUpperCase() }]
+                  badges: [{ text: { flac24bit: 'Hi-Res', flac: 'SQ', '320k': 'HQ', '128k': '标准' }[t.quality] || String(t.quality || '').toUpperCase() }]
                 }
               }))
             }
@@ -2567,7 +2567,7 @@
           payload: { index: i },
           presentation: {
             rank: i + 1,
-            badges: [{ text: t.quality === 'flac24bit' ? 'Hi-Res' : String(t.quality || '320K').toUpperCase() }]
+            badges: [{ text: { flac24bit: 'Hi-Res', flac: 'SQ', '320k': 'HQ', '128k': '标准' }[t.quality] || String(t.quality || '320K').toUpperCase() }]
           }
         }))
       });
@@ -2654,7 +2654,7 @@
                 actionId: 'playUserPlaylistTrack',
                 payload: { globalCollectionId: info.id, page: detail.page || 1, index: i },
                 presentation: {
-                  badges: [{ text: t.quality === 'flac24bit' ? 'Hi-Res' : t.quality.toUpperCase() }]
+                  badges: [{ text: { flac24bit: 'Hi-Res', flac: 'SQ', '320k': 'HQ', '128k': '标准' }[t.quality] || String(t.quality || '').toUpperCase() }]
                 }
               }))
             }
@@ -2920,7 +2920,7 @@
               actionId: 'playPlaylistTrack',
               payload: { playlistId: info.id, page, index: i },
               presentation: {
-                badges: [{ text: t.quality === 'flac24bit' ? 'Hi-Res' : t.quality.toUpperCase() }]
+                badges: [{ text: { flac24bit: 'Hi-Res', flac: 'SQ', '320k': 'HQ', '128k': '标准' }[t.quality] || String(t.quality || '').toUpperCase() }]
               }
             }))
           }
@@ -2994,7 +2994,7 @@
               payload: { rankId: active.id, page, index: i },
               presentation: {
                 rank: startOffset + i + 1,
-                badges: [{ text: t.quality === 'flac24bit' ? 'Hi-Res' : t.quality.toUpperCase() }]
+                badges: [{ text: { flac24bit: 'Hi-Res', flac: 'SQ', '320k': 'HQ', '128k': '标准' }[t.quality] || String(t.quality || '').toUpperCase() }]
               }
             }))
           }
@@ -3565,7 +3565,7 @@
                 actionId: playActionId,
                 payload: Object.assign({}, playPayloadBase, { index: i }),
                 presentation: {
-                  badges: [{ text: t.quality === 'flac24bit' ? 'Hi-Res' : t.quality.toUpperCase() }]
+                  badges: [{ text: { flac24bit: 'Hi-Res', flac: 'SQ', '320k': 'HQ', '128k': '标准' }[t.quality] || String(t.quality || '').toUpperCase() }]
                 }
               }))
             }
