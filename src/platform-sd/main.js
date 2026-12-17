@@ -41,9 +41,9 @@
   // 只缓存 map 后的 tracks 数据，不缓存展示层；getHomeSections/invokeAction
   // 的副作用（lastFeedTracks、feedStates 推进）全部照常执行，播放队列不受影响。
   const FEED_RESP_TTL = 5 * 60 * 1000;
-  // SD-SWR: KV 层新鲜期 15min；过期后 60min 内仍先秒回旧数据、后台静默刷新。
+  // SD-SWR: KV 层新鲜期 15min；过期后不再设兜底上限——任何 age 的缓存都先秒回、
+  // 后台静默刷新（单飞）。只有「史上第一次成功加载前」才走前台网络。
   const FEED_KV_FRESH = 15 * 60 * 1000;
-  const FEED_KV_STALE_MAX = 60 * 60 * 1000;
   const feedRespCache = Object.create(null);
   const feedInFlight = Object.create(null);
   const qrSessions = Object.create(null);
@@ -256,7 +256,7 @@
       headers,
       body: bodyStr,
       followRedirects: false,
-      timeoutMs: 25000
+      timeoutMs: 15000
     });
     if (resp.statusCode < 200 || resp.statusCode >= 300) {
       const e = new Error('汽水请求失败（HTTP ' + resp.statusCode + '）');
@@ -1008,17 +1008,14 @@
         feedStates[key] = { count: state.count + 1, selectedAt: state.selectedAt };
         return { tracks: shared.tracks.slice(), hasMore: shared.hasMore };
       }
-      // SD-KV/SWR: 新鲜期直接复用；过期但仍在兜底窗口内 → 秒回旧数据 + 后台刷新。
+      // SD-KV/SWR: 有缓存就秒回（新鲜直接用；过期秒回旧数据 + 后台刷新）。
       // 老版本写入的缓存没有 ts 字段，视为刚写入（格式兼容，直接可用）。
       const kvEntry = await kvGetJsonRaw('feed_first|' + cacheKey);
       if (kvEntry && Array.isArray(kvEntry.data.tracks) && kvEntry.data.tracks.length) {
-        const age = kvEntry.ts ? Date.now() - kvEntry.ts : 0;
-        if (!kvEntry.stale || age < FEED_KV_STALE_MAX) {
-          if (kvEntry.stale) refreshFeedFirst(cacheKey, sceneId, count, prefMode);
-          activeFeedKey = key;
-          feedStates[key] = { count: state.count + 1, selectedAt: state.selectedAt };
-          return { tracks: kvEntry.data.tracks.slice(), hasMore: Boolean(kvEntry.data.hasMore) };
-        }
+        if (kvEntry.stale) refreshFeedFirst(cacheKey, sceneId, count, prefMode);
+        activeFeedKey = key;
+        feedStates[key] = { count: state.count + 1, selectedAt: state.selectedAt };
+        return { tracks: kvEntry.data.tracks.slice(), hasMore: Boolean(kvEntry.data.hasMore) };
       }
     }
     const task = feedSongsNetwork(cacheKey, sceneId, count, prefMode, state, first);
@@ -2342,12 +2339,13 @@
     }
 
     if (playlists && playlists.length) {
-      // SD-UI-COMPACT: v3 层会把歌单货架转成 3 列网格，18 项=6 行过长；9 项=3 行。
+      // SD-UI-COMPACT: keepShelf 保持单行横滑货架——条目全保留（18），高度只有 1 行。
       blocks.push({
         id: 'sd_hot_playlists',
         type: 'horizontal_shelf',
+        keepShelf: true,
         title: '热门歌单广场',
-        items: playlists.slice(0, 9).map((pl) => ({
+        items: playlists.slice(0, 18).map((pl) => ({
           id: 'pl_' + pl.id,
           title: pl.name,
           subtitle: pl.author || '汽水音乐',
@@ -2969,6 +2967,7 @@
           sections.push({
             id: 'sd.playlists',
             type: 'horizontal_shelf',
+            keepShelf: true,
             title: '汽水音乐 · 热门歌单',
             items: playlists.slice(0, 10).map((pl) => ({
               id: 'pl_' + pl.id,
@@ -3507,6 +3506,8 @@
   }
   function normalizeBlock(b) {
     if (!b || typeof b !== 'object') return b;
+    // SD-UI-COMPACT: keepShelf 标记的块保持横滑货架（单行），不转 3 列大网格。
+    if (b.keepShelf) return b;
     var t = String(b.type || '');
     if (t === 'dial_grid') {
       b.columns = 3;
@@ -3682,4 +3683,34 @@
     });
   };
   try { p.__sollinHomeDeadline = true; } catch (e) { /* frozen export */ }
+
+  /* 库页同理：冷启动首包可能长时间挂起，超时就渲染「重试」页而不是永远白屏。
+     已拿到的数据（token/feed 缓存）此时多半已落 KV，重试通常秒开。 */
+  if (p && typeof p.getLibraryPage === 'function' && !p.__sollinLibDeadline) {
+    var lib = p.getLibraryPage;
+    p.getLibraryPage = function () {
+      var args = arguments;
+      return deadline(
+        Promise.resolve().then(function () { return lib.apply(p, args); }),
+        20000, 'lib'
+      ).catch(function (e) {
+        if (e && String(e && e.message || '').indexOf('请求超时') !== -1) {
+          return {
+            id: 'sd_lib_timeout',
+            title: '汽水音乐',
+            subtitle: '加载超时',
+            headerActions: [{ id: 'openRecommend', label: '重试', iconName: 'refresh', payload: {} }],
+            blocks: [{
+              id: 'sd_lib_timeout_empty',
+              type: 'empty_state',
+              title: '加载超时',
+              subtitle: '网络较慢或请求长时间未返回。点击右上角「重试」即可——已完成的请求已缓存，重试通常秒开。'
+            }]
+          };
+        }
+        throw e;
+      });
+    };
+    try { p.__sollinLibDeadline = true; } catch (e) { /* frozen export */ }
+  }
 })();

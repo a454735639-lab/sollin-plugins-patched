@@ -667,3 +667,14 @@ https://raw.githubusercontent.com/<你的用户名>/<仓库名>/main/repo.json
   - 复测：库页根除推荐列表外全部 ≤3 行（推荐 media_list 为内容本体不属占屏问题）；官方排行榜单行。
 - **版本**：`platform-sd` 1.4.1→**1.4.2**、`platform-am` 1.4.0→**1.4.1**（bump_pkgs.py 四处落位一致）。
 - **校验**：全量门禁 10 套全 PASS；`verify_quality_chip.cjs` 真网络 4/4 PASS（sd/am 改动未影响音质 chip 与映射链）。
+
+### 5.63 广场恢复全量条目（单行货架）+ 汽水「首次进入白屏」根治（2026-12-17）
+- **用户反馈**：①热门歌单广场比之前少了一些；②汽水首次进入加载不出来，点一下刷新按钮就出来了。
+- **广场（SD-UI-COMPACT/keepShelf）**：v3 美化层的 `normalizeBlock` 增加逃生口——块带 `keepShelf: true` 时保持横滑货架，不转 3 列大网格。热门歌单广场恢复 `slice(0,18)` 全量条目，但保持**单行横滑**（1 行装下 18 项，条目与高度兼得）；首页「汽水音乐 · 热门歌单」货架同样处理。
+- **首次进入白屏根因**：P1 deadline 注释早已记录——宿主可能忽略 `timeoutMs` 让 `host.net.request` 的 Promise **永远挂起**。首页 `getHomeSections` 有 10s 整体 deadline 兜底，但 `getLibraryPage` 没有：冷启动首个请求一旦挂起（最长可达 25s+2s），库页就无限白屏；此时点击刷新重新发请求（此时 token/部分数据可能已落 KV）往往秒出——与用户现象完全吻合。
+- **修复（SD-LIB-DEADLINE + SWR 收口）**：
+  - `qishuiHttp` 超时 25s→15s（net deadline 包装实际生效上限 17s）；
+  - 新增库页整体 deadline（20s）：超时渲染「加载超时 + 右上角重试」页，不再永久卡死；已完成的请求此时多半已落 KV，重试通常秒开；
+  - SWR 去掉 60min 兜底上限：**任何 age 的过期缓存都先秒回 + 后台单飞刷新**——只有「史上第一次成功加载前」才走前台网络，之后每次进入都即时呈现（热门歌单货架原本就无上限）。
+- **版本**：`platform-sd` 1.4.2→**1.4.3**。
+- **校验**：`test_sd_swr.cjs` 扩至 **21 项全 PASS**（新增：长过期缓存秒回+后台刷新落 KV、keepShelf 货架断言、网络+存储全挂起最坏情形下 20s 渲染重试页）；全量门禁 10 套全 PASS。
