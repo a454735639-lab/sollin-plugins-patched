@@ -337,7 +337,38 @@
   // 过期或出错再走网络；翻页/续播不受影响。
   // SD-KV-CHUNK: 宿主 storage 对单个值大小/写入时长可能有限制（快照、模式列表这类
   // 20KB+ 的 JSON 会写失败或超时，且错误被静默吞掉 → 重建实例后永远读不到缓存）。
-  // 大值自动拆成 ≤1.6KB 的分片键（sd_kv_<key>#0..N-1），主键只存清单；读取时并行拼回。
+  // SD-VER-STAMP: 界面可见版本标识，用于真机确认升级是否真正安装成功。
+  const SD_VERSION = '1.4.11';
+  // SD-DIAG: 页面拉取面包屑 —— 记录宿主每次调用首页/曲库页的时间、耗时与数据来源（快照/网络），
+  // 并显示在曲库页副标题与首页推荐标题尾部。用于真机判断「卡骨架屏期间宿主到底有没有调用插件」。
+  const DIAG_MAX = 6;
+  let diagLog = [];
+  try {
+    raceTimeout(kvGetJsonRaw('diag_log'), 800, null).then(function (e) {
+      if (e && e.data && Array.isArray(e.data)) diagLog = e.data.slice(-DIAG_MAX);
+    }).catch(function () {});
+  } catch (_) {}
+  function diagFmtTime(ts) {
+    const d = new Date(ts);
+    const p = function (n) { return n < 10 ? '0' + n : '' + n; };
+    return p(d.getHours()) + ':' + p(d.getMinutes()) + ':' + p(d.getSeconds());
+  }
+  function recordDiag(fn, t0, src) {
+    try {
+      diagLog.push({ t: diagFmtTime(Date.now()), fn: fn, ms: Math.max(0, Date.now() - t0), src: src || '' });
+      if (diagLog.length > DIAG_MAX) diagLog = diagLog.slice(-DIAG_MAX);
+      kvSetJson('diag_log', diagLog, 24 * 60 * 60 * 1000);
+    } catch (_) {}
+    return diagLog;
+  }
+  function diagSummary(n) {
+    const items = n ? diagLog.slice(-n) : diagLog;
+    if (!items.length) return '';
+    return items.map(function (e) {
+      return e.t + (e.fn === 'home' ? '首' : '库') + (e.src || '') + e.ms + 'ms';
+    }).join(' ');
+  }
+  // 大值自动拆成 ≤1.6KB 的分片键（sd_kv_<key>.c0..N-1），主键只存清单；读取时并行拼回。
   // 小值（device_id/token/pref_mode 等）仍单键直写，旧缓存格式完全兼容。
   const KV_CHUNK_SIZE = 1600;
   const KV_GET_TIMEOUT = 1500;
@@ -359,7 +390,7 @@
         for (let i = 0; i < n; i++) {
           (function (idx) {
             reads.push(Promise.resolve().then(function () {
-              return host.storage.kvGet(fullKey + '#' + idx);
+              return host.storage.kvGet(fullKey + '.c' + idx);
             }));
           })(i);
         }
@@ -391,7 +422,7 @@
         (function (idx) {
           const part = text.slice(idx * KV_CHUNK_SIZE, (idx + 1) * KV_CHUNK_SIZE);
           writes.push(Promise.resolve().then(function () {
-            return host.storage.kvSet(fullKey + '#' + idx, part);
+            return host.storage.kvSet(fullKey + '.c' + idx, part);
           }));
         })(i);
       }
@@ -2630,7 +2661,8 @@
     return {
       id: 'sd_library_' + (selectedScene || 'default'),
       title: '汽水音乐',
-      subtitle: session && session.user ? session.user.nickname : '音乐漫游与歌单',
+      subtitle: (session && session.user ? session.user.nickname : '音乐漫游与歌单') + ' · v' + SD_VERSION +
+        (diagSummary(3) ? ' · 拉取: ' + diagSummary(3) : ''),
       headerActions: [
         {
           id: 'playFeedTrack',
@@ -2832,7 +2864,7 @@
       sections.push({
         id: 'sd.feed',
         type: 'horizontal_shelf',
-        title: '汽水音乐 · 漫游推荐',
+        title: '汽水音乐 · 漫游推荐' + (diagSummary(2) ? '（' + diagSummary(2) + '）' : ''),
         items: tracks.slice(0, 10).map((t, idx) => ({
           id: t.id,
           title: t.title,
@@ -3668,12 +3700,14 @@
     async getHomeSections() {
       // SD-AUTO-REFRESH / SD-SNAP / SD-SNAP-RACE: 首页/发现页任何一次宿主重拉（含定期自动刷新）都毫秒级返回：
       // 内存/分片 KV 快照与网络并行赛跑，谁先有数据用谁；快照后台静默刷新。
+      const diagT0 = Date.now();
       try {
         if (homeSnapshot && (homeSnapshot.feedTracks.length || homeSnapshot.playlists.length)) {
           const tracks = homeSnapshot.feedTracks;
           lastFeedTracks = tracks;
           lastSceneId = '';
           refreshHomeSnapshotInBackground();
+          recordDiag('home', diagT0, '快照');
           return buildHomeSectionsList(tracks, homeSnapshot.playlists);
         }
         const snapReadP = raceTimeout(
@@ -3700,6 +3734,7 @@
           lastFeedTracks = snap.feedTracks;
           lastSceneId = '';
           refreshHomeSnapshotInBackground();
+          recordDiag('home', diagT0, '快照');
           return buildHomeSectionsList(snap.feedTracks, snap.playlists);
         }
         const net = (picked && picked.value) || { tracks: [], playlists: [] };
@@ -3707,13 +3742,16 @@
           lastFeedTracks = net.tracks;
           lastSceneId = '';
         }
+        recordDiag('home', diagT0, net.tracks && net.tracks.length ? '网络' : '空');
         return buildHomeSectionsList(net.tracks || [], net.playlists || []);
       } catch (_) {
+        recordDiag('home', diagT0, '异常');
         return [];
       }
     },
 
     async getLibraryPage(args) {
+      const diagT0 = Date.now();
       const sceneId =
         args && args.filterChipId && args.filterChipId !== 'default'
           ? String(args.filterChipId)
@@ -3741,6 +3779,7 @@
         lastSceneId = sceneId;
         refreshLibSnapshotInBackground(sceneId, activePrefMode, snapKey);
         const matchedSnap = (snap.modes || []).find((m) => String(m.id) === String(sceneId));
+        recordDiag('lib', diagT0, '快照');
         return buildRootPage(
           snap.user ? { user: snap.user } : null,
           snap.modes,
@@ -3771,6 +3810,7 @@
         lastSceneId = sceneId;
         refreshLibSnapshotInBackground(sceneId, activePrefMode, snapKey);
         const matchedSnap = (snap.modes || []).find((m) => String(m.id) === String(sceneId));
+        recordDiag('lib', diagT0, '快照');
         return buildRootPage(
           snap.user ? { user: snap.user } : null,
           snap.modes,
@@ -3788,6 +3828,7 @@
       lastFeedTracks = data.feedRes.tracks;
       lastSceneId = sceneId;
       const matched = (data.modes || []).find((m) => String(m.id) === String(sceneId));
+      recordDiag('lib', diagT0, data.feedRes.tracks.length ? '网络' : '空');
       const page = buildRootPage(
         data.session,
         data.modes || [],
@@ -4543,6 +4584,20 @@
      host render its empty state instead of hanging forever. */
   var p = (typeof globalThis !== 'undefined' && globalThis.sollinPlugin) ||
           (typeof sollinPlugin !== 'undefined' && sollinPlugin);
+  /* SD-DIAG(外层): 超时路径在插件闭包之外，直接读写 KV 面包屑，供真机定位骨架屏期间是否有调用。 */
+  function diagAppendTimeout(fn) {
+    try {
+      Promise.resolve().then(function () { return h.storage.kvGet('sd_kv_diag_log'); }).then(function (v) {
+        var arr = [];
+        try { var e = JSON.parse(v); if (e && e.data && Array.isArray(e.data)) arr = e.data; } catch (_) {}
+        var d = new Date();
+        function pd(n) { return n < 10 ? '0' + n : '' + n; }
+        arr.push({ t: pd(d.getHours()) + ':' + pd(d.getMinutes()) + ':' + pd(d.getSeconds()), fn: fn, ms: 0, src: '超时' });
+        if (arr.length > 6) arr = arr.slice(-6);
+        return h.storage.kvSet('sd_kv_diag_log', JSON.stringify({ data: arr, expires: Date.now() + 86400000, ts: Date.now() }));
+      }).catch(function () {});
+    } catch (_) {}
+  }
   if (!p || typeof p.getHomeSections !== 'function' || p.__sollinHomeDeadline) return;
   var home = p.getHomeSections;
   p.getHomeSections = function () {
@@ -4551,7 +4606,10 @@
       Promise.resolve().then(function () { return home.apply(p, args); }),
       10000, 'home'
     ).catch(function (e) {
-      if (e && String(e && e.message || '').indexOf('请求超时') !== -1) return [];
+      if (e && String(e && e.message || '').indexOf('请求超时') !== -1) {
+        diagAppendTimeout('home');
+        return [];
+      }
       throw e;
     });
   };
@@ -4568,6 +4626,7 @@
         20000, 'lib'
       ).catch(function (e) {
         if (e && String(e && e.message || '').indexOf('请求超时') !== -1) {
+          diagAppendTimeout('lib');
           return {
             id: 'sd_lib_timeout',
             title: '汽水音乐',
