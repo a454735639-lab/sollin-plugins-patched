@@ -545,14 +545,6 @@
     return icon === 'svip' || String(ci.playable_condition || '').indexOf('svip') >= 0;
   }
 
-  // SD-VIP-BADGE: commerce_info.icon_info.type === 'svip'（或 playable_condition 含 svip）
-  // 表示该曲需要汽水 SVIP 会员；列表条目并入 VIP 徽标。
-  function sdVipOf(track) {
-    const ci = (track && track.commerce_info) || {};
-    const icon = (ci.icon_info && ci.icon_info.type) || '';
-    return icon === 'svip' || String(ci.playable_condition || '').indexOf('svip') >= 0;
-  }
-
   function mapTrack(raw) {
     const track = unwrapTrack(raw);
     const base = (track && track.base_info) || {};
@@ -1967,7 +1959,7 @@
       payload: Object.assign({ index: idx }, basePayload || {}),
       presentation: {
         rank: idx + 1,
-        badges: [{ text: (t.pluginExtra && t.pluginExtra.vip ? 'VIP · ' : '') + '汽水' }]
+        badges: (t.pluginExtra && t.pluginExtra.vip ? [{ text: 'VIP' }, { text: '汽水' }] : [{ text: '汽水' }])
       }
     }));
   }
@@ -2829,7 +2821,7 @@
               coverUrl: t.coverUrl,
               actionId: 'playFeedTrack',
               payload: { sceneId: '', index: idx },
-              presentation: { badges: [{ text: '汽水' }] }
+              presentation: { badges: (t.pluginExtra && t.pluginExtra.vip ? [{ text: 'VIP' }, { text: '汽水' }] : [{ text: '汽水' }]) }
             }))
           });
         }

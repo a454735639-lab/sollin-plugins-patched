@@ -1,7 +1,7 @@
 {
   "name": "Extension Registry",
   "description": "Extension package index.",
-  "updatedAt": "2026-12-17T03:12:56.000Z",
+  "updatedAt": "2026-12-17T03:47:30.000Z",
   "plugins": [
     {
       "id": "sollin.plugin.lx_loader",
@@ -17,33 +17,33 @@
     {
       "id": "sollin.plugin.platform_wy",
       "name": "网易云音乐 (WY)",
-      "version": "3.0.4",
+      "version": "3.0.5",
       "category": "音乐平台 SDK",
       "description": "网易云曲库扩展，支持账号登录、个性推荐、歌单、榜单与歌词（社区修复版：API 全链路 HTTPS）",
       "author": "Community",
-      "sha256": "8c1d64d1345096535871eacd9941dcfa78c69928b6671d18d690ac58689532d5",
+      "sha256": "ad41f05c4cf51b19cd39ea83da8ca86d3b163b778522ea8f87ac5fbf6eacef58",
       "minApiVersion": 1,
       "slpUrl": "platform-wy.slp"
     },
     {
       "id": "sollin.plugin.platform_tx",
       "name": "QQ 音乐 (TX)",
-      "version": "3.0.4",
+      "version": "3.0.5",
       "category": "音乐平台 SDK",
       "description": "QQ 曲库扩展，支持账号登录、个性推荐、歌单、榜单与歌词（社区修复版：API 全链路 HTTPS）",
       "author": "Community",
-      "sha256": "a3f488b635991e4a73969d601e169adb4e0ca52a0d4e552b8e2f5f9bc196ff0d",
+      "sha256": "c2a8ee96f7a2707da2141e4043dac9f468e62e7b8b591297bbc920a04088f5a1",
       "minApiVersion": 1,
       "slpUrl": "platform-tx.slp"
     },
     {
       "id": "sollin.plugin.platform_kw",
       "name": "酷我音乐 (KW)",
-      "version": "3.0.4",
+      "version": "3.0.5",
       "category": "音乐平台 SDK",
       "description": "酷我曲库扩展，提供歌单广场、榜单、搜索与歌词（社区修复版：API 全链路 HTTPS）",
       "author": "Community",
-      "sha256": "89ba886fb549d8c48d8425bca090da7c4d7ec6ccb1aa38b1218343dacda565fb",
+      "sha256": "fac4253d0b7b7af28ef629e6e6f53e8005d15bb9f4fb78ac5453090f1e9aaf0d",
       "minApiVersion": 1,
       "slpUrl": "platform-kw.slp"
     },
@@ -61,33 +61,33 @@
     {
       "id": "sollin.plugin.platform_mg",
       "name": "咪咕音乐 (MG)",
-      "version": "3.0.4",
+      "version": "3.0.5",
       "category": "音乐平台 SDK",
       "description": "咪咕曲库扩展，提供歌单广场、榜单、搜索与歌词（社区修复版：API 全链路 HTTPS）",
       "author": "Community",
-      "sha256": "8237fcdcf6f56320e459da7e9f90b5eeec58658573ca90d23a93ccd1d547775a",
+      "sha256": "960fca31b9a4a1f6dd9867196675ad6a232c9f39908a0a7061d4349630d52528",
       "minApiVersion": 1,
       "slpUrl": "platform-mg.slp"
     },
     {
       "id": "sollin.plugin.platform_sd",
       "name": "汽水音乐 (SD)",
-      "version": "3.0.10",
+      "version": "3.0.11",
       "category": "音乐平台 SDK",
       "description": "汽水曲库扩展，支持扫码登录、推荐漫游、歌单、搜索与歌词",
       "author": "Community",
-      "sha256": "893af2ed84f1f93e541f32e1439f589a2b9d0723c398174f14070f14f960cee7",
+      "sha256": "1372e0f605344be4cbfaa352abd5fec61a49e8e420993a5bc2566af74f782a45",
       "minApiVersion": 1,
       "slpUrl": "platform-sd.slp"
     },
     {
       "id": "sollin.plugin.platform_jo",
       "name": "JOOX 音乐 (JO)",
-      "version": "3.0.7",
+      "version": "3.0.8",
       "category": "音乐平台 SDK",
       "description": "JOOX 曲库扩展，支持多地区切换、榜单、歌单、搜索与歌词",
       "author": "Community",
-      "sha256": "90b015f22bb0bfb4307c1769f4bda1da8a7f8bc4e6b47db5ad1d967bd0f0121d",
+      "sha256": "3d23629340cc543a046c502c8e3beec01c908907e7ce0e437bd426c515c811ed",
       "minApiVersion": 1,
       "slpUrl": "platform-jo.slp"
     },

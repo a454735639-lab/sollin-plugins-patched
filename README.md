@@ -571,3 +571,13 @@ https://raw.githubusercontent.com/<你的用户名>/<仓库名>/main/repo.json
 - **固化**：新增幂等脚本 `vip_badge_patch.py`（按文件标记跳过，含 JOOX 发现页 5 处替换 + 统一徽标替换 wy/tx/kw/mg 16 处）。运行顺序在既有脚本之后。
 - **版本**：wy/tx/kw/mg `3.0.3→3.0.4`，sd `3.0.9→3.0.10`，jo `3.0.6→3.0.7`，重打 `.slp` 并刷新 sha256。
 - **校验**：新增 `test_vip_badge.cjs` 17 项 PASS（五平台 vip 字段抽取含 kw 字符串/对象双形态、mg 空 restrictType、jo 发现页专辑/歌单卡片与徽标前缀、资料库根页 chips）；全量套件（jo_num_fix 18 / jo_mid_fix 10 / sd 五套 31 / lx_cache 16 / verify_v3_ui）全 PASS；真网络 harness（live_probe_vip.cjs）验证 jo 搜索 pluginExtra 已带 vip 字段；六个 slp 与源码逐字一致、repo.json sha256 已刷新。
+
+### 5.55 VIP 徽标升级双 chip + JOOX 发现页封面提速 + 排查记录（2026-12-17）
+- **用户反馈**：①VIP 徽标只有 wy/kw 显示（tx/mg/sd/jo 未体现），且希望徽标渲染更接近官方；②JOOX 专辑入口显示出来了但没封面；③专辑内大量歌曲播放解析失败；④询问酷狗是否没做 VIP 标注。
+- **排查结论（真网络逐平台 harness 实测）**：tx/mg/sd/jo 的 `pluginExtra.vip` 其实全部计算正确（mg 全 true/JOOX 专辑页双徽标已生效）——wy/kw 已更新而其余入口未刷新是主因；另发现两处真实缺陷：sd `sdVipOf` 重复定义两次（后者覆盖前者，结果相同但冗余）、sd 首页「漫游推荐」货架徽标未读 vip（首页所有曲目恒显示无 VIP 前缀）。kg 经三轮实测（song_search_v2 全字段 diff 106 个、songinfo privilege、concept 签名接口）：公开接口无可靠 VIP 判据——VIP 歌与免费听歌的 PayType 均可为 3，维持不标。
+- **修复 VIP-BADGE-FIX2**：①徽标从 `VIP · Hi-Res` 单 chip 拆分为 `[VIP][Hi-Res]` 双 chip（wy 5/tx 4/kw 3/mg 4/sd 2/jo 1 处），更接近官方渲染；②sd `sdVipOf` 去重；③sd 首页漫游推荐货架补 VIP 判定。
+- **JOOX 发现页封面（同一提交）**：实测发现页卡片 coverUrl 数据完整且 CDN URL 可访问（200 image/jpeg），「没封面」疑为 3 列网格批量加载 1000px 大图（每张 145KB×18）过慢；新增 `pickImageCompact`（取宽最接近 300 的变体），发现页专辑/歌单卡片改用 300px 紧凑图（实测已切到 /300 变体），`mapOpenAlbum`/`mapOpenPlaylist` 输出 `coverUrlCompact`。
+- **JOOX 专辑曲目播放（再次排查，结论不变）**：补测 molan 下发的 hdVkey——发现其含 `vkey` + `&hdnts=`（Akamai 令牌）两段且 hdnts 需 URL 编码、URL 需追加 `&uin=0&guid=0`；按 mid 形态的成功模板精确重组后，aes 文件名在 ak-hk 服务器仍 404（文件不存在）、hk 服务器 401——CDN 根本不存储 aes 形态文件，官方 App 需先经登录态接口换 mid。插件侧确认无解（README 5.53 结论维持）。
+- **固化**：新增幂等脚本 `vip_badge_fix2.py`（8 文件 11 处替换 + pickImageCompact 注入），运行顺序在 vip_badge_patch.py 之后。
+- **版本**：wy/tx/kw/mg `3.0.4→3.0.5`，sd `3.0.10→3.0.11`，jo `3.0.7→3.0.8`，重打 `.slp` 并刷新 sha256。
+- **校验**：`test_vip_badge.cjs` 扩至 32 项 PASS（双 chip 落位逐平台断言、旧 `VIP · ` 前缀清除、sdVipOf 唯一、发现页 300px 紧凑图、payload 元数据保留）；全量套件（jo_num_fix 18 / jo_mid_fix 10 / sd 五套 31 / lx_cache 16 / verify_v3_ui）全 PASS；真网络复核 jo 发现页 /300 封面与专辑页双徽标；六个 slp 与源码逐字一致、repo.json sha256 已刷新。

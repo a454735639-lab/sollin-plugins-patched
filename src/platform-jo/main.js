@@ -159,6 +159,22 @@
     return null;
   }
 
+  // VIP-BADGE-FIX2: 3 列网格封面用 300px 紧凑图，避免 1000px 大图批量加载拖慢
+  function pickImageCompact(images, fallback) {
+    if (Array.isArray(images) && images.length) {
+      let best = null;
+      for (let i = 0; i < images.length; i++) {
+        const cur = images[i];
+        if (!cur || !cur.url) continue;
+        if (!best || Math.abs(Number(cur.width || 0) - 300) < Math.abs(Number(best.width || 0) - 300)) {
+          best = cur;
+        }
+      }
+      if (best && best.url) return String(best.url);
+    }
+    return pickImage(images, fallback);
+  }
+
   function mapOpenTrack(item, country) {
     if (!item || typeof item !== 'object') return null;
     const id = String(item.id || item.songid || item.song_id || item.songmid || item.aes_songid || '').trim();
@@ -253,6 +269,7 @@
       name,
       artist,
       coverUrl,
+      coverUrlCompact: pickImageCompact(item && item.images),
       publishTime: (item && (item.release_date || item.publish_date)) || null,
       actionId: 'openAlbum',
       actionPayload: { albumId: id, country: country || getRegionInfo().id, name, artist, coverUrl }
@@ -305,6 +322,7 @@
       name,
       author,
       coverUrl,
+      coverUrlCompact: pickImageCompact(item.images || item.image_list),
       trackCount: count > 0 ? count : null,
       description: description || null,
       actionId: 'openPlaylist',
@@ -571,7 +589,7 @@
           payload: Object.assign({ index: idx }, basePayload || {}),
           presentation: {
             rank: idx + 1,
-            badges: [{ text: (t.pluginExtra && t.pluginExtra.vip ? 'VIP · ' : '') + (t.quality === 'flac' ? 'FLAC' : 'JOOX') }]
+            badges: (t.pluginExtra && t.pluginExtra.vip ? [{ text: 'VIP' }, { text: t.quality === 'flac' ? 'FLAC' : 'JOOX' }] : [{ text: t.quality === 'flac' ? 'FLAC' : 'JOOX' }])
           }
         }))
       });
@@ -672,7 +690,7 @@
           id: (kind === 'album' ? 'alb_' : 'pl_') + it.id,
           title: it.name,
           subtitle: kind === 'album' ? it.artist : it.author,
-          coverUrl: it.coverUrl,
+          coverUrl: it.coverUrlCompact || it.coverUrl,
           actionId: it.actionId,
           payload: it.actionPayload,
           presentation: { badges: [{ text: kind === 'album' ? '专辑' : '歌单' }] }

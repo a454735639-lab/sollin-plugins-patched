@@ -1528,7 +1528,7 @@
               actionId: 'playPlaylistTrack',
               payload: { playlistId: info.id, page, index: i },
               presentation: {
-                badges: [{ text: (t.pluginExtra && t.pluginExtra.vip ? 'VIP · ' : '') + (t.quality === 'flac24bit' ? 'Hi-Res' : t.quality.toUpperCase()) }]
+                badges: (t.pluginExtra && t.pluginExtra.vip ? [{ text: 'VIP' }, { text: t.quality === 'flac24bit' ? 'Hi-Res' : t.quality.toUpperCase() }] : [{ text: t.quality === 'flac24bit' ? 'Hi-Res' : t.quality.toUpperCase() }])
               }
             }))
           }
@@ -1607,7 +1607,7 @@
               payload: { bangId: active.id, page, index: i },
               presentation: {
                 rank: startOffset + i + 1,
-                badges: [{ text: (t.pluginExtra && t.pluginExtra.vip ? 'VIP · ' : '') + (t.quality === 'flac24bit' ? 'Hi-Res' : t.quality.toUpperCase()) }]
+                badges: (t.pluginExtra && t.pluginExtra.vip ? [{ text: 'VIP' }, { text: t.quality === 'flac24bit' ? 'Hi-Res' : t.quality.toUpperCase() }] : [{ text: t.quality === 'flac24bit' ? 'Hi-Res' : t.quality.toUpperCase() }])
               }
             }))
           }
@@ -1696,7 +1696,7 @@
                 actionId: playActionId,
                 payload: Object.assign({}, playPayloadBase || {}, { index: i }),
                 presentation: {
-                  badges: [{ text: (t.pluginExtra && t.pluginExtra.vip ? 'VIP · ' : '') + (t.quality === 'flac24bit' ? 'Hi-Res' : t.quality.toUpperCase()) }]
+                  badges: (t.pluginExtra && t.pluginExtra.vip ? [{ text: 'VIP' }, { text: t.quality === 'flac24bit' ? 'Hi-Res' : t.quality.toUpperCase() }] : [{ text: t.quality === 'flac24bit' ? 'Hi-Res' : t.quality.toUpperCase() }])
                 }
               }))
             }
