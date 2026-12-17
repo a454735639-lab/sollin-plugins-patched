@@ -501,3 +501,9 @@ https://raw.githubusercontent.com/<你的用户名>/<仓库名>/main/repo.json
 - **修复**：缓存层新增 `hasContent()`，仅当结果含非 `empty_state`/`error_state` 的 block 时才写缓存，空结果一律不缓存、下次进入会重新请求（自愈）；带播放副作用的详情动作（`openAlbum`/`openArtist`/`openPlaylist`/`openLiked`/`openRecent`）即使命中缓存也重放一次底层调用以填充播放数据，重放拿到空结果则用缓存页兜底，纯展示详情（榜单等）保持原样命中缓存。
 - **版本**：仅 `platform-sd` 由 `3.0.4` 升至 `3.0.5`，重打 `.slp` 并刷新 sha256；固化脚本 `v3_ui_patch.py` 的 `CACHE_TMPL` 同步更新，避免后续重建回退。
 - **校验**：`node --check` 通过；`test_sd_cache.cjs` 扩到 10 项 PASS（首页/库页/详情正常缓存与失效、强制绕过、空专辑页不缓存、详情命中重放副作用、纯展示动作仍缓存）；`test_lx_cache.cjs` 12 项 PASS、`verify_v3_ui.cjs` 10 包 PASS；本地 CI 等价校验 PASS（25 包 / 25 条目，BAD 0）。
+
+### 5.46 LX 缓存键对齐平台音质偏好（2026-12-17）
+- **问题**：`LX-RESOLVE-CACHE` 的缓存键 `makeKey()` 读取 `lx_platform_quality_<平台>`，但加载器实际把各平台优先音质存于 `lx_platform_quality_prefs_v1`（JSON 对象，如 `{"sd":"flac"}`）。该单平台键从不被写入，`platPref` 恒为空，用户给某平台单独设的音质没进缓存键——虽然改设置时会清空缓存兜住，但匹配不精确。
+- **修复**：缓存层新增 `platformQuality(src)`，正确解析 `lx_platform_quality_prefs_v1` 取对应平台音质（保留旧键读取作为兼容兜底），`makeKey()` 改用其返回值参与 key。缓存层为独立 IIFE、取不到顶层常量，故在层内直接读存储键。固化脚本 `lx_cache_patch.py` 的 PATCH 片段同步更新（与源码逐字一致）。
+- **版本**：仅 `lx-source-loader` 由 `3.0.2` 升至 `3.0.3`，重打 `.slp` 并刷新 sha256。
+- **校验**：`test_lx_cache.cjs` 扩到 16 项 PASS（新增平台音质进 key、同音质命中、改音质重解析、跨平台隔离 4 项）；`test_sd_cache.cjs` 10 项、`verify_v3_ui.cjs` 10 包 PASS；本地 CI 等价校验 PASS（25 包 / 25 条目，BAD 0）。

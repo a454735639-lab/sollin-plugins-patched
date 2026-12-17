@@ -3273,14 +3273,27 @@
     if (Array.isArray(args.excludeAttempts) && args.excludeAttempts.length) return true;   // 换源：必须重新解析
     return false;
   }
+  // 平台音质偏好实际存于 lx_platform_quality_prefs_v1（JSON: {"sd":"flac",...}）。
+  // 旧缓存键读 'lx_platform_quality_'+src 这个从不写入的键，platPref 恒为空，
+  // 用户给单平台设的优先音质没进 key，换音质设置后可能命中旧音质缓存。
+  function platformQuality(src) {
+    if (!src) return '';
+    src = String(src).toLowerCase();
+    try {
+      var raw = (h && h.storage && h.storage.kvGet('lx_platform_quality_prefs_v1')) || '';
+      var prefs = raw ? JSON.parse(raw) : null;
+      if (prefs && typeof prefs === 'object' && prefs[src]) return String(prefs[src]);
+    } catch (_) {}
+    try { return String((h && h.storage && h.storage.kvGet('lx_platform_quality_' + src)) || ''); } catch (_) {}
+    return '';
+  }
   function makeKey(args) {
     var t = args && args.track;
     var src = String((t && t.sourceId) || args.sourceId || '').toLowerCase();
     var q = String((args && args.quality) || '');
     var pref = '';
     try { pref = String((h && h.storage && h.storage.kvGet('preferredQuality')) || ''); } catch (_) {}
-    var platPref = '';
-    try { platPref = String((h && h.storage && h.storage.kvGet('lx_platform_quality_' + src)) || ''); } catch (_) {}
+    var platPref = platformQuality(src);
     return hashKey(src + '|' + trackId(t) + '|' + q + '|' + pref + '|' + platPref);
   }
   function get(key) {
