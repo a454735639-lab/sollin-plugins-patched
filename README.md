@@ -698,3 +698,20 @@ https://raw.githubusercontent.com/<你的用户名>/<仓库名>/main/repo.json
 - **修复（SD-PARTIAL-RENDER）**：getLibraryPage 四路（会话/模式/推荐/歌单）各自 6~7s 独立限时（raceTimeout，注意 timer 必须真正接入 Promise.race），任一路挂起即先渲染其余板块；推荐位失败时显示「漫游推荐暂未加载（后台仍在加载，稍后刷新秒出）」提示块，不再静默消失；挂起任务后台继续跑完并落 KV，点刷新即得。20s deadline 保留为最后兜底。
 - **版本**：`platform-sd` 1.4.5→**1.4.6**。
 - **校验**：test_sd_swr 扩至 **24 项全 PASS**（新增：网络挂起 7s 局部渲染+提示块、全挂起 7s 渲染空态页）；vip_badge/sd_cache/sd_feed_perf/sd_list_guard/sd_playlist_fallback/sd_detail_guard 门禁全 PASS。
+
+### 5.67 白色骨架屏/个别模式与口味切换加载不出的根治：设备号稳定 + 挂起单飞自愈 + 硬超时 + 偏好持久化（2026-12-17）
+- **用户反馈**：①1.4.6 后部分模式仍加载不出，切换口味偏好也加载不出，只提示网络加载慢，等一会刷新也不出来；②停留在汽水界面时界面整个变骨架屏的问题仍反复出现。
+- **根因定位（真机环境差异，非模式/口味参数问题）**：
+  1. **设备号每次重建实例漂移**：异步宿主 `host.storage.kvGet` 返回 Promise，`getDeviceId()` 同步 `String(Promise)` 永远读不到已存设备号 → 每次进界面/重建实例都生成新随机设备号先发请求（`deviceIdSeed` 还没落定就被 `platformPost` 取走）→ `client_token` KV 的 deviceId 永远对不上 → 每次进界面多一次 token 请求，且服务端把每次进入当新设备（更慢，更易触发风控/挂起）；`sd_kv_device_id` 在首次时序下也可能没落盘。
+  2. **挂起单飞占位永久卡死后续请求**：宿主忽略 `timeoutMs` 时请求 Promise 长挂；`feedInFlight[cacheKey]` / `clientTokenInFlight` 永远不释放 → 首次挂起后，用户点刷新反复 await 同一个死 Promise（只有 6.5s 超时→空态提示），"等多久刷新都不出来"；`clientTokenInFlight` 卡住时所有走平台 API 的请求（feed/模式/搜索）全部失败，而走 PC 接口的热门歌单广场照常——与现象完全吻合。
+  3. **非核心请求拖长骨架屏**：`getLibraryPage` 四路并行但 modes/热门歌单与 feed 同超时（6s）；`beta-luna.douyin.com` 的 discover/mix 在真机网络偶发连不上时拖满 6s。`selectFeedMode` 的 `Promise.all` 更是**完全没有分路超时**。
+  4. **口味偏好仅存实例内存**：`activePrefMode` 重建实例即丢，缓存键含 prefMode → 每次进界面缓存键对不上强制冷网络。
+- **修复（SD-DEVICE-STABLE / SD-HARD-TIMEOUT / SD-HANG-RECOVERY / SD-PREF-PERSIST）**：
+  - 新增 `ensureDeviceId()`：网络路径先等 `deviceIdSeed`（≤0.9s 兜底）再取设备号，种子完成后才落盘（不覆盖旧号）；`platformPost`/`platformCommand`/`getClientToken` 统一走它；首次无旧号时由 `ensureDeviceId` 兜底持久化 → 设备号跨实例稳定、token KV 复用。
+  - 新增 `raceReject()` 硬超时：`qishuiHttp` 10s、`pcApiRequest` 10s、storage `kvGet`/`secretGetWithRev`/`secretSet` 1.5s——宿主忽略 timeoutMs 时 Promise 也会 reject，释放等待链。
+  - `feedInFlight`：记录占位时间（`feedInFlightAt`），命中已有单飞时若占位 >2.5s 直接判死重发，否则最多等 3.5s；另加 8s 兜底自动清理。`clientTokenInFlight` 同理（>3s 判死重发，等待上限 3s，8s 兜底清理）。
+  - `loadLibraryData()` 统一库页/切模式加载：session 2.5s、模式 2.5s、热门歌单 2.5s、feed 6.5s（非核心超时先空着返回，底层任务继续并落 KV，下次刷新即得）；`getLibraryPage`/`selectFeedMode` 共用。
+  - `activePrefMode` 持久化到 KV（`pref_mode`，30 天）：实例首次 `getLibraryPage` 从 KV 恢复（≤300ms 兜底），`selectPrefMode` 写入并显式传 `prefMode`。
+  - 空态提示改为「网络较慢或请求超时…点右上角刷新可立即重试」。
+- **版本**：`platform-sd` 1.4.6→**1.4.7**。
+- **校验**：新增 `test_sd_recovery.cjs` **16 项全 PASS**（stub 网络离线可重复：异步 storage 跨实例设备号一致/token KV 复用/feed KV 命中；口味偏好持久化与缓存命中；feed 挂起 6.5s 出页 + 刷新立即重发 2ms 拿到推荐；token 挂起 6.5s 出页 + 刷新重建 token 恢复）。全量门禁（含新加入的 recovery）11 套全 PASS；`probe_sd_modes.cjs` 真网络 17 模式扫描通过；`verify_quality_chip.cjs` 4/4 PASS。

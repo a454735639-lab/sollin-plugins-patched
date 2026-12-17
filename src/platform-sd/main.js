@@ -46,6 +46,7 @@
   const FEED_KV_FRESH = 15 * 60 * 1000;
   const feedRespCache = Object.create(null);
   const feedInFlight = Object.create(null);
+  const feedInFlightAt = Object.create(null);
   const qrSessions = Object.create(null);
   const playlistOwners = Object.create(null);
   const cache = {
@@ -73,7 +74,20 @@
   // SD-DEVICE-ID: 宿主 kvGet 可能返回 Promise（异步），原实现 String(Promise) 永远
   // 匹配不上 19 位数字 → 每次调用都随机生成新设备号：client token 去重失效（每次进
   // 界面重复请求令牌）、设备号跨请求不稳定。改为实例内 memo + 持久化种子。
+  // SD-DEVICE-STABLE: 异步宿主下必须在发网络请求前等种子落定（ensureDeviceId），
+  // 否则「实例重建 → 同步读失败 → 新随机号」每次进界面都换设备号：token KV 永远
+  // 不命中（多一次令牌请求）、服务端把每次进入当新设备，慢且易触发风控/挂起。
   let deviceIdMemo = null;
+  let deviceIdPersisted = false;
+  function persistDeviceId(id) {
+    if (!id) return;
+    deviceIdPersisted = true;
+    try {
+      const r = host.storage.kvSet(KV_DEVICE_ID, id);
+      if (r && typeof r.catch === 'function') r.catch(() => {});
+    } catch (_) {}
+    kvSetJson('device_id', id, 365 * 24 * 60 * 60 * 1000);
+  }
   function getDeviceId() {
     if (deviceIdMemo) return deviceIdMemo;
     let saved = '';
@@ -82,24 +96,35 @@
     } catch (_) {}
     if (/^\d{19}$/.test(saved)) {
       deviceIdMemo = saved;
+      deviceIdPersisted = true;
       return saved;
     }
-    const created = createDeviceId();
-    deviceIdMemo = created;
-    try {
-      const r = host.storage.kvSet(KV_DEVICE_ID, created);
-      if (r && typeof r.catch === 'function') r.catch(() => {});
-    } catch (_) {}
-    kvSetJson('device_id', created, 365 * 24 * 60 * 60 * 1000);
-    return created;
+    deviceIdMemo = createDeviceId();
+    // 种子未落定前不落盘：异步宿主此时可能读不到 KV，落盘会覆盖已有旧设备号。
+    return deviceIdMemo;
   }
-  // 异步种子：宿主 kvGet 为异步时跨实例恢复同一设备号；getClientToken 会先等种子落定
+  // 异步种子：跨实例恢复同一设备号；首次（无旧号）才把临时生成的号持久化。
   const deviceIdSeed = Promise.resolve()
     .then(() => kvGetJson('device_id'))
     .then((v) => {
-      if (v && typeof v === 'string' && /^\d{19}$/.test(v) && !deviceIdMemo) deviceIdMemo = v;
+      if (typeof v === 'string' && /^\d{19}$/.test(v)) {
+        deviceIdMemo = v;
+        deviceIdPersisted = true;
+      }
     })
-    .catch(() => {});
+    .catch(() => {})
+    .then(() => {
+      if (!deviceIdPersisted && deviceIdMemo) persistDeviceId(deviceIdMemo);
+    });
+  async function ensureDeviceId() {
+    if (!deviceIdPersisted) {
+      try { await raceTimeout(deviceIdSeed, 900, null); } catch (_) {}
+    }
+    const id = getDeviceId();
+    // 种子完成时若还没有临时号（首次启动的时序），在此兜底落盘，保证下次重建实例可恢复。
+    if (!deviceIdPersisted && id) persistDeviceId(id);
+    return id;
+  }
 
   function getRenewBeforeHours() {
     const raw = Number(host.storage.kvGet('renewBeforeHours'));
@@ -250,14 +275,18 @@
         bodyStr = JSON.stringify(options.body);
       }
     }
-    const resp = await host.net.request({
-      url,
-      method,
-      headers,
-      body: bodyStr,
-      followRedirects: false,
-      timeoutMs: 15000
-    });
+    const resp = await raceReject(
+      Promise.resolve().then(() => host.net.request({
+        url,
+        method,
+        headers,
+        body: bodyStr,
+        followRedirects: false,
+        timeoutMs: 10000
+      })),
+      10000,
+      '汽水请求超时'
+    );
     if (resp.statusCode < 200 || resp.statusCode >= 300) {
       const e = new Error('汽水请求失败（HTTP ' + resp.statusCode + '）');
       e.httpStatus = resp.statusCode;
@@ -303,7 +332,11 @@
   // 调用方可先秒回旧数据、再后台刷新（stale-while-revalidate）。
   async function kvGetJsonRaw(key) {
     try {
-      const v = await host.storage.kvGet('sd_kv_' + key);
+      const v = await raceReject(
+        Promise.resolve().then(() => host.storage.kvGet('sd_kv_' + key)),
+        1500,
+        'storage kvGet timeout'
+      );
       if (!v || typeof v !== 'string') return null;
       const o = JSON.parse(v);
       if (!o || typeof o !== 'object' || o.data === undefined) return null;
@@ -332,9 +365,29 @@
     return Promise.race([input, t]);
   }
 
+  // SD-HARD-TIMEOUT: 宿主可能忽略 net/storage 的 timeoutMs 让 Promise 永久挂起。
+  // 所有宿主异步调用统一加硬超时（超时即 reject），保证单飞占位/等待链能被释放。
+  function raceReject(promise, ms, message) {
+    let timer;
+    const timeout = new Promise((_, reject) => {
+      timer = setTimeout(() => reject(new Error(message || '请求超时')), Math.max(1, Number(ms) || 1000));
+    });
+    return Promise.race([
+      Promise.resolve(promise).then(
+        (v) => { clearTimeout(timer); return v; },
+        (e) => { clearTimeout(timer); throw e; }
+      ),
+      timeout
+    ]);
+  }
+
   async function loadSessionWithRev() {
     try {
-      const entry = await host.storage.secretGetWithRev(SECRET_SESSION);
+      const entry = await raceReject(
+        Promise.resolve().then(() => host.storage.secretGetWithRev(SECRET_SESSION)),
+        1500,
+        'storage secret timeout'
+      );
       if (!entry || !entry.value) {
         return { session: null, revision: entry ? entry.revision : '' };
       }
@@ -350,24 +403,36 @@
 
   async function saveSession(session) {
     if (!session) {
-      await host.storage.secretDelete(SECRET_SESSION);
+      await raceReject(Promise.resolve().then(() => host.storage.secretDelete(SECRET_SESSION)), 1500, 'storage secretDelete timeout');
       return;
     }
-    await host.storage.secretSet(SECRET_SESSION, JSON.stringify(session));
+    await raceReject(Promise.resolve().then(() => host.storage.secretSet(SECRET_SESSION, JSON.stringify(session))), 1500, 'storage secretSet timeout');
   }
 
   async function getClientToken(force, deviceId) {
     if (deviceIdSeed && typeof deviceIdSeed.then === 'function') {
-      try { await deviceIdSeed; } catch (_) {} // 等设备号种子落定，避免跨实例设备号漂移
+      try { await raceTimeout(deviceIdSeed, 900, null); } catch (_) {} // 等设备号种子落定，避免跨实例设备号漂移
     }
     const targetDev = deviceId || getDeviceId();
     if (!force && clientTokenCache && clientTokenCache.deviceId === targetDev) {
       return clientTokenCache.token;
     }
     if (clientTokenInFlight && clientTokenInFlight.deviceId === targetDev) {
-      return clientTokenInFlight.promise;
+      // SD-HANG-RECOVERY: 旧令牌请求可能正被持久化层挂起。等待超过 3s 视为死请求，
+      // 直接摘掉占位重发，不让后续所有请求被它拖死（旧实现会等原始 promise 永远 pending）。
+      if (Date.now() - (clientTokenInFlight.at || 0) > 3000) {
+        clientTokenInFlight = null;
+      } else {
+        const shared = await raceTimeout(
+          Promise.resolve(clientTokenInFlight.promise).catch(() => null),
+          3000,
+          null
+        );
+        if (typeof shared === 'string' && shared) return shared;
+        if (clientTokenInFlight && clientTokenInFlight.deviceId === targetDev) clientTokenInFlight = null;
+      }
     }
-    const entry = { deviceId: targetDev, promise: null };
+    const entry = { deviceId: targetDev, promise: null, at: Date.now() };
     clientTokenInFlight = entry; // 先占位再 await：并发首调只发一次令牌请求
     const task = (async () => {
       if (!force) {
@@ -395,6 +460,10 @@
       if (clientTokenInFlight === entry) clientTokenInFlight = null;
     });
     entry.promise = task;
+    // 兜底清理：即便 finally 因底层挂起迟迟不到，也别让占位长期挡住重试。
+    setTimeout(() => {
+      if (clientTokenInFlight === entry) clientTokenInFlight = null;
+    }, 8000);
     return task;
   }
 
@@ -420,7 +489,7 @@
       throw err;
     }
     const useGuard = Boolean(requireAccount || explicitCred);
-    const devId = (session && session.deviceId) || getDeviceId();
+    const devId = (session && session.deviceId) || (await ensureDeviceId());
 
     async function send(headers) {
       const url = buildApiUrl('open.douyin.com', PREFIX + path, {}, devId);
@@ -469,7 +538,7 @@
       err.authRequired = true;
       throw err;
     }
-    const devId = session.deviceId || getDeviceId();
+    const devId = session.deviceId || (await ensureDeviceId());
     const url = buildApiUrl('open.douyin.com', PREFIX + path, {}, devId);
     const payload = Object.assign({}, body || {}, {
       common_params: session.userId ? { user_id: session.userId } : {}
@@ -816,6 +885,10 @@
     { id: '7415959718721494311', title: '音乐人歌曲榜' }
   ];
   let activePrefMode = null;
+  // SD-PREF-PERSIST: 口味偏好跨实例持久化。此前只存实例内存：重建实例后偏好丢失，
+  // 缓存键（含 prefMode）与上次成功缓存对不上 → 每次进界面都强制走网络冷加载。
+  let activePrefModeSynced = false;
+  const PREF_MODE_KV = 'pref_mode';
   const cachedSdExtras = Object.create(null);
 
   async function pcApiRequest(method, url, bodyObj, pcCookie, customUa) {
@@ -831,14 +904,18 @@
       }
     }
     if (pcCookie) headers.Cookie = pcCookie;
-    const resp = await host.net.request({
-      url,
-      method: method || 'GET',
-      timeoutMs: 18000,
-      followRedirects: false,
-      headers,
-      body: bodyStr
-    });
+    const resp = await raceReject(
+      Promise.resolve().then(() => host.net.request({
+        url,
+        method: method || 'GET',
+        timeoutMs: 10000,
+        followRedirects: false,
+        headers,
+        body: bodyStr
+      })),
+      10000,
+      '汽水 PC 接口请求超时'
+    );
     if (resp.body && typeof resp.body === 'object') return resp.body;
     try { return JSON.parse(resp.bodyText || '{}'); } catch (_) { return {}; }
   }
@@ -991,8 +1068,16 @@
     if (feedInFlight[cacheKey]) return;
     const entry = feedSongsNetwork(cacheKey, sceneId, count, prefMode, { count: 0, selectedAt: Date.now() }, true);
     feedInFlight[cacheKey] = entry;
-    const dropFlight = function () { if (feedInFlight[cacheKey] === entry) delete feedInFlight[cacheKey]; };
+    feedInFlightAt[cacheKey] = Date.now();
+    const dropFlight = function () {
+      if (feedInFlight[cacheKey] === entry) {
+        delete feedInFlight[cacheKey];
+        delete feedInFlightAt[cacheKey];
+      }
+    };
     entry.then(dropFlight, dropFlight);
+    // SD-HANG-RECOVERY: 单飞占位加 8s 兜底清理，挂起请求不能永久挡住后续刷新。
+    setTimeout(dropFlight, 8000);
   }
 
   async function fetchFeedSongs(sceneId, first, count, prefModeOverride) {
@@ -1015,10 +1100,27 @@
         return { tracks: hit.tracks.slice(), hasMore: hit.hasMore };
       }
       if (feedInFlight[cacheKey]) {
-        const shared = await feedInFlight[cacheKey];
-        activeFeedKey = key;
-        feedStates[key] = { count: state.count + 1, selectedAt: state.selectedAt };
-        return { tracks: shared.tracks.slice(), hasMore: shared.hasMore };
+        // SD-HANG-RECOVERY: 首次请求可能被挂起占着单飞。占位超过 2.5s 直接判死并重发，
+        // 否则用户刷新也只会继续 await 那个永不返回的 Promise（"刷新也不出来"根因）。
+        if (Date.now() - (feedInFlightAt[cacheKey] || 0) > 2500) {
+          delete feedInFlight[cacheKey];
+          delete feedInFlightAt[cacheKey];
+        } else {
+          const shared = await raceTimeout(
+            Promise.resolve(feedInFlight[cacheKey]).catch(() => null),
+            3500,
+            null
+          );
+          if (shared) {
+            activeFeedKey = key;
+            feedStates[key] = { count: state.count + 1, selectedAt: state.selectedAt };
+            return { tracks: shared.tracks.slice(), hasMore: shared.hasMore };
+          }
+          if (feedInFlight[cacheKey]) {
+            delete feedInFlight[cacheKey];
+            delete feedInFlightAt[cacheKey];
+          }
+        }
       }
       // SD-KV/SWR: 有缓存就秒回（新鲜直接用；过期秒回旧数据 + 后台刷新）。
       // 老版本写入的缓存没有 ts 字段，视为刚写入（格式兼容，直接可用）。
@@ -1033,8 +1135,15 @@
     const task = feedSongsNetwork(cacheKey, sceneId, count, prefMode, state, first);
     if (first) {
       feedInFlight[cacheKey] = task;
-      var dropFlight = function () { if (feedInFlight[cacheKey] === task) delete feedInFlight[cacheKey]; };
+      feedInFlightAt[cacheKey] = Date.now();
+      var dropFlight = function () {
+        if (feedInFlight[cacheKey] === task) {
+          delete feedInFlight[cacheKey];
+          delete feedInFlightAt[cacheKey];
+        }
+      };
       task.then(dropFlight, dropFlight);   // 不用 finally：避免 task reject 时产生未捕获的 rejected promise
+      setTimeout(dropFlight, 8000);        // SD-HANG-RECOVERY: 挂起兜底释放单飞占位
     }
     const result = await task;
     activeFeedKey = key;
@@ -1097,6 +1206,23 @@
       return kvEntry.data;
     }
     return fetchHotPlaylistsNetwork();
+  }
+
+  // SD-PARTIAL-RENDER: 库页四路数据并行加载，各自独立限时。非核心两路（模式/歌单）
+  // 2.5s 内拿不到就先空着返回（底层任务继续并写 KV，下次刷新即得），只让 feed 最多等 6.5s；
+  // 全部路线都有硬超时兜底，任何一路挂起都不会拖死整页。
+  async function loadLibraryData(sceneId, prefMode) {
+    const [{ session }, modes, feedRes, playlists] = await Promise.all([
+      raceTimeout(loadSessionWithRev(), 2500, { session: null, revision: '' }),
+      raceTimeout(fetchFeedModes().catch(() => []), 2500, []),
+      raceTimeout(
+        fetchFeedSongs(sceneId, true, 15, prefMode).catch(() => ({ tracks: [], hasMore: false })),
+        6500,
+        { tracks: [], hasMore: false }
+      ),
+      raceTimeout(fetchHotPlaylists().catch(() => []), 2500, [])
+    ]);
+    return { session, modes, feedRes, playlists };
   }
 
   async function fetchOfficialCharts() {
@@ -2354,7 +2480,7 @@
         id: 'sd_feed_empty',
         type: 'empty_state',
         title: '漫游推荐暂未加载',
-        subtitle: (selectedScene ? '「' + activeLabel + '」模式' : '漫游') + '暂时没有返回内容（网络较慢或请求挂起）。后台仍在加载，稍后点右上角刷新即可秒出。'
+        subtitle: (selectedScene ? '「' + activeLabel + '」模式' : '漫游') + '暂时没有返回内容（网络较慢或请求超时）。后台仍在继续加载，点右上角刷新可立即重试。'
       });
     }
 
@@ -3006,23 +3132,27 @@
         args && args.filterChipId && args.filterChipId !== 'default'
           ? String(args.filterChipId)
           : '';
-      // SD-PARTIAL-RENDER: 会话/模式/推荐/歌单四路各自限时，任何一路挂起不拖死整页。
-      const [{ session }, modes, feedRes, playlists] = await Promise.all([
-        raceTimeout(loadSessionWithRev(), 6000, { session: null, revision: '' }),
-        raceTimeout(fetchFeedModes().catch(() => []), 6000, []),
-        raceTimeout(fetchFeedSongs(sceneId, true, 15).catch(() => ({ tracks: [], hasMore: false })), 7000, { tracks: [], hasMore: false }),
-        raceTimeout(fetchHotPlaylists().catch(() => []), 6000, [])
-      ]);
-      lastFeedTracks = feedRes.tracks;
+      // SD-PREF-PERSIST: 显式参数优先；否则实例首次调用时从 KV 恢复上次口味偏好，
+      // 保证缓存键（含 prefMode）与上次成功缓存一致 → 重进界面也能命中秒开。
+      if (args && Object.prototype.hasOwnProperty.call(args, 'prefMode')) {
+        activePrefMode = String(args.prefMode || '').trim() || null;
+        activePrefModeSynced = true;
+      } else if (!activePrefModeSynced) {
+        const saved = await raceTimeout(kvGetJson(PREF_MODE_KV), 300, null);
+        activePrefMode = saved === null || saved === undefined ? null : (String(saved || '').trim() || null);
+        activePrefModeSynced = true;
+      }
+      const data = await loadLibraryData(sceneId, activePrefMode);
+      lastFeedTracks = data.feedRes.tracks;
       lastSceneId = sceneId;
-      const matched = modes.find((m) => String(m.id) === String(sceneId));
+      const matched = data.modes.find((m) => String(m.id) === String(sceneId));
       return buildRootPage(
-        session,
-        modes,
+        data.session,
+        data.modes,
         sceneId,
         matched ? matched.name : '默认漫游',
-        feedRes.tracks,
-        playlists
+        data.feedRes.tracks,
+        data.playlists
       );
     },
 
@@ -3065,8 +3195,13 @@
       }
       if (actionId === 'selectPrefMode') {
         activePrefMode = String(payload.prefMode || '').trim() || null;
+        activePrefModeSynced = true;
+        kvSetJson(PREF_MODE_KV, activePrefMode || '', 30 * 24 * 60 * 60 * 1000);
         return {
-          page: await globalThis.sollinPlugin.getLibraryPage({ filterChipId: lastSceneId || 'default' }),
+          page: await globalThis.sollinPlugin.getLibraryPage({
+            filterChipId: lastSceneId || 'default',
+            prefMode: activePrefMode || ''
+          }),
           replacePage: true,
           toast: activePrefMode === 'familiar' ? '已切换至熟悉口味' : (activePrefMode === 'fresh' ? '已切换至发现新鲜' : '已恢复均衡推荐')
         };
@@ -3254,19 +3389,15 @@
       if (actionId === 'selectFeedMode') {
         const sceneId = String(payload.sceneId || '');
         const sceneName = String(payload.sceneName || (sceneId ? '漫游模式' : '默认漫游'));
-        const [{ session }, modes, feedRes, playlists] = await Promise.all([
-          loadSessionWithRev(),
-          fetchFeedModes().catch(() => []),
-          fetchFeedSongs(sceneId, true, 15).catch(() => ({ tracks: [], hasMore: false })),
-          fetchHotPlaylists().catch(() => [])
-        ]);
-        lastFeedTracks = feedRes.tracks;
+        // 复用库页同一套分路限时加载：切换模式也有硬超时兜底，不会整页卡死。
+        const data = await loadLibraryData(sceneId, activePrefMode);
+        lastFeedTracks = data.feedRes.tracks;
         lastSceneId = sceneId;
         return {
-          page: buildRootPage(session, modes, sceneId, sceneName, feedRes.tracks, playlists),
+          page: buildRootPage(data.session, data.modes, sceneId, sceneName, data.feedRes.tracks, data.playlists),
           replacePage: true,
-          toast: feedRes.tracks.length
-            ? '已切换至「' + sceneName + '」（' + feedRes.tracks.length + ' 首推荐）'
+          toast: data.feedRes.tracks.length
+            ? '已切换至「' + sceneName + '」（' + data.feedRes.tracks.length + ' 首推荐）'
             : '已切换至「' + sceneName + '」'
         };
       }
