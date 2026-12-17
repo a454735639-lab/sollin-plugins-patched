@@ -356,7 +356,7 @@
           tagId: Math.floor(Number(s.tagid)),
           iconUrl: normalizeCover(s.icon_url || s.home_icon_url, 240)
         }));
-      cachedKgScenes = { items, expiresAt: Date.now() + 10 * 60 * 1000 };
+      if (items.length) cachedKgScenes = { items, expiresAt: Date.now() + 10 * 60 * 1000 };
       return items;
     } catch (_) {
       return (cachedKgScenes && cachedKgScenes.items) || [];

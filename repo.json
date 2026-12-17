@@ -1,7 +1,7 @@
 {
   "name": "Extension Registry",
   "description": "Extension package index.",
-  "updatedAt": "2026-12-17T01:41:31.000Z",
+  "updatedAt": "2026-12-17T01:54:00.000Z",
   "plugins": [
     {
       "id": "sollin.plugin.lx_loader",
@@ -50,11 +50,11 @@
     {
       "id": "sollin.plugin.platform_kg",
       "name": "酷狗音乐 (KG)",
-      "version": "3.0.3",
+      "version": "3.0.4",
       "category": "音乐平台 SDK",
       "description": "酷狗曲库扩展，支持账号登录、推荐、歌单、榜单与歌词",
       "author": "Community",
-      "sha256": "bbfb87fe95a7c7f845446e8eb6afa042065d123b2c1948adc326659b1c3483b2",
+      "sha256": "20efd2ed25f597c05fd51c1ea3c8327dc067507e79509ae58701c7d3f825de1e",
       "minApiVersion": 1,
       "slpUrl": "platform-kg.slp"
     },
@@ -83,22 +83,22 @@
     {
       "id": "sollin.plugin.platform_jo",
       "name": "JOOX 音乐 (JO)",
-      "version": "3.0.3",
+      "version": "3.0.4",
       "category": "音乐平台 SDK",
       "description": "JOOX 曲库扩展，支持多地区切换、榜单、歌单、搜索与歌词",
       "author": "Community",
-      "sha256": "6bae5d964fd70e822e3d4e7fcd1f00789deb397a52d0584fff22a6cab146d2fc",
+      "sha256": "9e6b5bf41c83db98afba90695457e0702bf6ff3722241eb1f864ced6a09857a1",
       "minApiVersion": 1,
       "slpUrl": "platform-jo.slp"
     },
     {
       "id": "sollin.plugin.platform_am",
       "name": "Apple Music (AM)",
-      "version": "3.0.3",
+      "version": "3.0.4",
       "category": "音乐平台 SDK",
       "description": "Apple 曲库扩展，支持多地区切换、榜单、歌单、搜索与歌词（社区修复版：移除默认第三方音源）",
       "author": "Community",
-      "sha256": "e09b724241098a0b0626d9448795fcfae743497b5702fcd94412d25b6c93c60a",
+      "sha256": "09ec81bf30d2eccf8ab680ca2cb316e6edd6413eca0e5acd9e20ef50d23b3a1b",
       "minApiVersion": 1,
       "slpUrl": "platform-am.slp"
     },

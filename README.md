@@ -537,3 +537,9 @@ https://raw.githubusercontent.com/<你的用户名>/<仓库名>/main/repo.json
 - **固化**：新增幂等脚本 `sd_playlist_fallback_patch.py`（2 处替换，从 3.0.8 基线 c1594d5 重建与当前源码逐字一致），运行顺序 v3_ui_patch → sd_feed_perf_patch → sd_detail_guard_patch → sd_list_guard_patch → 本脚本。
 - **版本**：仅 `platform-sd` 由 `3.0.8` 升至 `3.0.9`，重打 `.slp` 并刷新 sha256。
 - **校验**：新增 `test_sd_playlist_fallback.cjs` 8 项 PASS（28001035 触发回退并拿到曲目、App 分页合并、open 体系不触发回退、双源皆空给重试页、播放队列经回退可用）；全量套件（list_guard 7 / cache / feed_perf 7 / detail_guard 9 / lx_cache 16 / verify_v3_ui）全 PASS；包内源码一致；本地 CI 等价校验 PASS（25 包 / 25 条目，BAD 0）。
+
+### 5.51 全平台缓存健壮性排查：其他平台无跨体系 ID 问题，am/jo/kg 补空结果缓存守卫（2026-12-17）
+- **排查背景**：汽水 3.0.9 修复「热门歌单跨体系 ID 查不到」后，用户询问其他平台是否有同类问题。逐平台核对列表与详情数据源：wy（interface.music.163.com 一族）、tx（c.y.qq.com/u.y.qq.com 同族）、kg/kw/mg（各自官方 API 一族）、am（列表与详情均为 amp-api.music.apple.com）、bili（api.bilibili.com 一族）、jo（api.joox.com 与 cache.api.joox.com 同曲库）——**均无汽水那种跨体系 ID 问题**；wy/tx/kw/mg/bili 无页面级列表缓存，也不存在空结果缓存隐患。
+- **防御性加固**：am 7 处、jo 2 处、kg 1 处无条件缓存写入补上「有内容才缓存」守卫（`items.length`/`tracks.length`），空结果不落缓存、下次进入自动重新请求，与其他平台的守卫写法对齐。这些平台请求失败本就抛错、坏数据不会进缓存，本次加固仅覆盖「成功但空」的罕见情形，不影响任何现有行为。
+- **版本**：`platform-am`/`platform-jo`/`platform-kg` 各由 `3.0.3` 升至 `3.0.4`，重打 `.slp` 并刷新 sha256。
+- **校验**：三包 `node --check` 通过、包内 main.js 与源码一致；全量测试套件（sd_playlist_fallback 8 / sd_list_guard 7 / sd_feed_perf 7 / sd_detail_guard 9 / lx_cache 16 / verify_v3_ui）全 PASS；本地 CI 等价校验 PASS（25 包 / 25 条目，BAD 0）。

@@ -774,7 +774,7 @@
         items.push(pl);
       }
     }
-    cache.playlists[sf] = { items, expiresAt: Date.now() + 10 * 60 * 1000 };
+    if (items.length) cache.playlists[sf] = { items, expiresAt: Date.now() + 10 * 60 * 1000 };
     return items;
   }
 
@@ -803,7 +803,7 @@
       seen[pl.id] = true;
       items.push(pl);
     }
-    cache.themePlaylists[key] = { items, expiresAt: Date.now() + 10 * 60 * 1000 };
+    if (items.length) cache.themePlaylists[key] = { items, expiresAt: Date.now() + 10 * 60 * 1000 };
     return items;
   }
 
@@ -825,7 +825,7 @@
       if (!id || id === '34' || !name) continue;
       items.push({ id, name });
     }
-    cache.genres[sf] = { items, expiresAt: Date.now() + 30 * 60 * 1000 };
+    if (items.length) cache.genres[sf] = { items, expiresAt: Date.now() + 30 * 60 * 1000 };
     return items;
   }
 
@@ -899,7 +899,7 @@
         throw err;
       }
     }
-    cache.playlistDetails[key] = { data, expiresAt: Date.now() + 10 * 60 * 1000 };
+    if (data.tracks && data.tracks.length) cache.playlistDetails[key] = { data, expiresAt: Date.now() + 10 * 60 * 1000 };
     return data;
   }
 
@@ -932,7 +932,7 @@
         tracks
       });
     }
-    cache.charts[sf] = { items, expiresAt: Date.now() + 10 * 60 * 1000 };
+    if (items.length) cache.charts[sf] = { items, expiresAt: Date.now() + 10 * 60 * 1000 };
     return items;
   }
 
@@ -988,7 +988,7 @@
       coverUrl: artworkUrl(attrs.artwork, 600) || (metaHint && metaHint.coverUrl) || null,
       tracks
     };
-    cache.albums[key] = { data, expiresAt: Date.now() + 10 * 60 * 1000 };
+    if (tracks.length) cache.albums[key] = { data, expiresAt: Date.now() + 10 * 60 * 1000 };
     return data;
   }
 
@@ -1012,7 +1012,7 @@
       coverUrl: artworkUrl(attrs.artwork, 600) || (metaHint && metaHint.coverUrl) || null,
       tracks
     };
-    cache.artists[key] = { data, expiresAt: Date.now() + 10 * 60 * 1000 };
+    if (tracks.length) cache.artists[key] = { data, expiresAt: Date.now() + 10 * 60 * 1000 };
     return data;
   }
 

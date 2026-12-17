@@ -453,7 +453,7 @@
       coverUrl: pickImage(data && data.images, metaHint && metaHint.coverUrl),
       tracks
     };
-    cache.albums[key] = { data: out, expiresAt: Date.now() + 10 * 60 * 1000 };
+    if (tracks.length) cache.albums[key] = { data: out, expiresAt: Date.now() + 10 * 60 * 1000 };
     return out;
   }
 
@@ -479,7 +479,7 @@
       coverUrl: (metaHint && metaHint.coverUrl) || (tracks[0] ? tracks[0].coverUrl : null),
       tracks
     };
-    cache.artists[key] = { data: out, expiresAt: Date.now() + 10 * 60 * 1000 };
+    if (tracks.length) cache.artists[key] = { data: out, expiresAt: Date.now() + 10 * 60 * 1000 };
     return out;
   }
 
