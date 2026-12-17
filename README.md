@@ -543,3 +543,12 @@ https://raw.githubusercontent.com/<你的用户名>/<仓库名>/main/repo.json
 - **防御性加固**：am 7 处、jo 2 处、kg 1 处无条件缓存写入补上「有内容才缓存」守卫（`items.length`/`tracks.length`），空结果不落缓存、下次进入自动重新请求，与其他平台的守卫写法对齐。这些平台请求失败本就抛错、坏数据不会进缓存，本次加固仅覆盖「成功但空」的罕见情形，不影响任何现有行为。
 - **版本**：`platform-am`/`platform-jo`/`platform-kg` 各由 `3.0.3` 升至 `3.0.4`，重打 `.slp` 并刷新 sha256。
 - **校验**：三包 `node --check` 通过、包内 main.js 与源码一致；全量测试套件（sd_playlist_fallback 8 / sd_list_guard 7 / sd_feed_perf 7 / sd_detail_guard 9 / lx_cache 16 / verify_v3_ui）全 PASS；本地 CI 等价校验 PASS（25 包 / 25 条目，BAD 0）。
+
+### 5.52 JOOX 专辑/歌单「永远加载不出来」真凶：接口 num 上限 50，num=100 必报错（2026-12-17）
+- **背景**：用户确认 JOOX 专辑页面因「一直加载不出来」被手动隐藏。端到端实测（真实接口 + 搜索所得真实专辑/歌单 ID）坐实根因：JOOX open 接口（cache.api.joox.com）的 `/openjoox/v1/album/<id>/tracks` 与 `/openjoox/v1/playlist/<id>/tracks` 的 **num 参数上限为 50**，插件传 `num=100` 时服务器返回 **HTTP 200 + `{"error":"Invalid num.","error_code":-400,"status":400}`**（实测专辑 8/8、歌单 4/4 全部复现）——不是偶发，是必挂。
+- **放大机制**：`requestJson` 只检查 HTTP 状态码，业务错误 JSON 被当正常数据 → `extractTrackRows` 解析不到曲目 → `tracks=[]` → 按空结果缓存固化 → 专辑/歌单页面永远空白、无提示无自愈。与汽水 5.48/5.49 的「200 包裹业务错误 → 空结果固化」是同一类病。
+- **修复 JO-NUM-FIX**：① `requestJson` 识别 `{error, error_code<0}` 业务错误并显式抛错（检查放在 `resp.body` 对象分支之前——宿主可能直接给对象，此前检查点在该分支之后会漏掉），错误不再被静默吞掉、上层走 V10 安全提示且失败结果无 `page` 不进任何缓存；② `fetchPlaylistDetail`/`fetchAlbumDetail` 改 `num=50`，并按响应 `tracks.next_index` + `index` 参数翻页（上限 6 页、按曲目 ID 去重），长歌单不再截断在 50 首（实测 88 首歌单两页合并成功、`index` 为真实翻页参数）。
+- **分层澄清**：V16 UI 动作页缓存（5 分钟 TTL、内存级、`payload.force`/retry 动作可绕过）会复用真空专辑页属正确行为——数据真空才可能产生 0 曲目页，且错误结果无 `page` 永不进缓存；数据层不固化空结果由 `playAlbumTrack`（无 page、必走网络）保证。
+- **固化**：新增幂等脚本 `jo_num_fix_patch.py`（3 处替换，运行顺序在 sd_playlist_fallback_patch 之后，只改 platform-jo 与 SD 脚本无交集）。
+- **版本**：仅 `platform-jo` 由 `3.0.4` 升至 `3.0.5`，重打 `.slp` 并刷新 sha256。
+- **校验**：新增 `test_jo_num_fix.cjs` 18 项 PASS（num=50 全覆盖、next_index 翻页合并、业务错误抛错转安全提示、失败/空结果不固化、force 绕过 UI 页缓存、播放队列与成功路径回归）；全量套件（sd_cache / sd_feed_perf 7 / sd_detail_guard 9 / sd_list_guard 7 / sd_playlist_fallback 8 / lx_cache 16 / verify_v3_ui）全 PASS；slp 与源码逐字一致、repo.json sha256 已刷新。

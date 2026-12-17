@@ -130,9 +130,15 @@
     if (resp.statusCode >= 400) {
       throw new Error('JOOX 接口请求失败 (HTTP ' + resp.statusCode + ')');
     }
-    if (resp.body && typeof resp.body === 'object') return resp.body;
-    const parsed = parseJsonpOrJson(resp.bodyText);
+    // JO-NUM-FIX: open 接口对业务错误（如 Invalid num. / country or lang is error.）
+    // 返回 HTTP 200 + {error, error_code<0, status>=400}，此前会被当成「空结果」
+    // 静默处理并固化空白页面；这里显式抛错，让上层走失败页/重试路径自愈。
+    // 注意：body 可能已是对象（宿主直接给 JSON），检查必须放在对象分支之前。
+    const parsed = resp.body && typeof resp.body === 'object' ? resp.body : parseJsonpOrJson(resp.bodyText);
     if (!parsed) throw new Error('JOOX 返回数据格式异常');
+    if (parsed && typeof parsed === 'object' && parsed.error && parsed.error_code) {
+      throw new Error('JOOX 接口错误: ' + parsed.error);
+    }
     return parsed;
   }
 
@@ -403,15 +409,33 @@
     if (cache.playlistDetails[key] && cache.playlistDetails[key].expiresAt > Date.now()) {
       return cache.playlistDetails[key].data;
     }
-    const url =
-      OPENJOOX_ORIGIN +
-      '/openjoox/v1/playlist/' +
-      encodeURIComponent(id) +
-      '/tracks?' +
-      buildQuery({ country: region.id, lang: region.lang, num: 100 });
-    const data = await requestJson(url);
-    const rows = extractTrackRows(data);
-    const tracks = rows.map((t) => mapOpenTrack(t, region.id)).filter(Boolean);
+    // JO-NUM-FIX: open 接口 num 上限 50（num=100 报 Invalid num.，HTTP 200 包裹，
+    // 此前被当作空结果缓存固化，对应「专辑/歌单页面加载不出来」）。改用 num=50，
+    // 并按响应 tracks.next_index + index 参数翻页（上限 6 页），长歌单不再截断。
+    const tracks = [];
+    const seenIds = new Set();
+    let index = null;
+    let data = null;
+    for (let page = 0; page < 6; page++) {
+      data = await requestJson(
+        OPENJOOX_ORIGIN +
+          '/openjoox/v1/playlist/' +
+          encodeURIComponent(id) +
+          '/tracks?' +
+          buildQuery({ country: region.id, lang: region.lang, num: 50, index: index === null ? undefined : index })
+      );
+      const rows = extractTrackRows(data);
+      for (let i = 0; i < rows.length; i++) {
+        const t = mapOpenTrack(rows[i], region.id);
+        if (t && !seenIds.has(t.id)) {
+          seenIds.add(t.id);
+          tracks.push(t);
+        }
+      }
+      const next = data && data.tracks && typeof data.tracks === 'object' ? data.tracks.next_index : null;
+      if (!rows.length || next == null || next === index) break;
+      index = next;
+    }
     const out = {
       id,
       name: String((data && data.name) || (metaHint && metaHint.name) || 'JOOX 歌单'),
@@ -431,15 +455,32 @@
     if (cache.albums[key] && cache.albums[key].expiresAt > Date.now()) {
       return cache.albums[key].data;
     }
-    const url =
-      OPENJOOX_ORIGIN +
-      '/openjoox/v1/album/' +
-      encodeURIComponent(id) +
-      '/tracks?' +
-      buildQuery({ country: region.id, lang: region.lang, num: 100 });
-    const data = await requestJson(url);
-    const rows = extractTrackRows(data);
-    const tracks = rows.map((t) => mapOpenTrack(t, region.id)).filter(Boolean);
+    // JO-NUM-FIX: 专辑接口同歌单接口——num=50 起步并按 next_index 翻页（上限 6 页），
+    // 业务错误由 requestJson 抛错，不再固化空白页。
+    const tracks = [];
+    const seenIds = new Set();
+    let index = null;
+    let data = null;
+    for (let page = 0; page < 6; page++) {
+      data = await requestJson(
+        OPENJOOX_ORIGIN +
+          '/openjoox/v1/album/' +
+          encodeURIComponent(id) +
+          '/tracks?' +
+          buildQuery({ country: region.id, lang: region.lang, num: 50, index: index === null ? undefined : index })
+      );
+      const rows = extractTrackRows(data);
+      for (let i = 0; i < rows.length; i++) {
+        const t = mapOpenTrack(rows[i], region.id);
+        if (t && !seenIds.has(t.id)) {
+          seenIds.add(t.id);
+          tracks.push(t);
+        }
+      }
+      const next = data && data.tracks && typeof data.tracks === 'object' ? data.tracks.next_index : null;
+      if (!rows.length || next == null || next === index) break;
+      index = next;
+    }
     const artist = Array.isArray(data && data.artist_list)
       ? data.artist_list
           .map((a) => String((a && a.name) || '').trim())
