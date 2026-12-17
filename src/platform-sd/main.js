@@ -37,6 +37,12 @@
   let feedRequests = 0;
   let activeFeedKey = null;
   const feedStates = Object.create(null);
+  // SD-FEED-PERF: feed 网络响应会话内短缓存 + 并发单飞。
+  // 只缓存 map 后的 tracks 数据，不缓存展示层；getHomeSections/invokeAction
+  // 的副作用（lastFeedTracks、feedStates 推进）全部照常执行，播放队列不受影响。
+  const FEED_RESP_TTL = 60 * 1000;
+  const feedRespCache = Object.create(null);
+  const feedInFlight = Object.create(null);
   const qrSessions = Object.create(null);
   const playlistOwners = Object.create(null);
   const cache = {
@@ -792,36 +798,72 @@
       first || !prev || activeFeedKey !== key
         ? { count: 0, selectedAt: Date.now() }
         : prev;
-    const data = await platformPost(
-      '/feed/song-tab/',
-      {
-        played_media: getSodaPlayedMediaList(30),
-        is_first_request: state.count === 0,
-        with_client_cache: state.count !== 0,
-        is_did_first_request: false,
-        count: Math.max(1, Math.min(50, Number(count) || 20)),
-        feed_preference: {
-          scene_mode_id: sceneId ? Number(sceneId) : null,
-          scene_mode_select_time: sceneId ? state.selectedAt : null,
-          preference_mode: prefMode || null,
-          total_request_count: ++feedRequests,
-          preference_mode_request_count: state.count + 1,
-          current_mode_request_count: state.count + 1
-        }
-      },
-      false
-    );
-    const rows = Array.isArray(data.items) ? data.items : [];
-    const tracks = [];
-    for (let i = 0; i < rows.length; i++) {
-      const r = rows[i];
-      if (r && r.type && r.type !== 'track') continue;
-      const mapped = mapTrack(r);
-      if (mapped) tracks.push(mapped);
+    // SD-FEED-PERF: 首页/库页首屏的同一 scene+preference 请求在 TTL 内复用响应。
+    // 首屏(first=true)才缓存；翻页/续播(first=false)始终走网络，保证推荐流推进。
+    const cacheKey =
+      (first ? 'first' : 'more') + '|' + key + '|' + String(prefMode || '') + '|' + String(count || 0);
+    if (first) {
+      const hit = feedRespCache[cacheKey];
+      if (hit && hit.expires > Date.now()) {
+        activeFeedKey = key;
+        feedStates[key] = { count: state.count + 1, selectedAt: state.selectedAt };
+        return { tracks: hit.tracks.slice(), hasMore: hit.hasMore };
+      }
+      if (feedInFlight[cacheKey]) {
+        const shared = await feedInFlight[cacheKey];
+        activeFeedKey = key;
+        feedStates[key] = { count: state.count + 1, selectedAt: state.selectedAt };
+        return { tracks: shared.tracks.slice(), hasMore: shared.hasMore };
+      }
     }
+    const task = (async () => {
+      const data = await platformPost(
+        '/feed/song-tab/',
+        {
+          played_media: getSodaPlayedMediaList(30),
+          is_first_request: state.count === 0,
+          with_client_cache: state.count !== 0,
+          is_did_first_request: false,
+          count: Math.max(1, Math.min(50, Number(count) || 20)),
+          feed_preference: {
+            scene_mode_id: sceneId ? Number(sceneId) : null,
+            scene_mode_select_time: sceneId ? state.selectedAt : null,
+            preference_mode: prefMode || null,
+            total_request_count: ++feedRequests,
+            preference_mode_request_count: state.count + 1,
+            current_mode_request_count: state.count + 1
+          }
+        },
+        false
+      );
+      const rows = Array.isArray(data.items) ? data.items : [];
+      const tracks = [];
+      for (let i = 0; i < rows.length; i++) {
+        const r = rows[i];
+        if (r && r.type && r.type !== 'track') continue;
+        const mapped = mapTrack(r);
+        if (mapped) tracks.push(mapped);
+      }
+      const result = { tracks, hasMore: Boolean(data.has_more) };
+      // 只缓存非空成功结果；空结果不缓存，接口抖动后下次进入可自愈重试。
+      if (first && tracks.length) {
+        feedRespCache[cacheKey] = {
+          tracks: tracks.slice(),
+          hasMore: result.hasMore,
+          expires: Date.now() + FEED_RESP_TTL
+        };
+      }
+      return result;
+    })();
+    if (first) {
+      feedInFlight[cacheKey] = task;
+      var dropFlight = function () { if (feedInFlight[cacheKey] === task) delete feedInFlight[cacheKey]; };
+      task.then(dropFlight, dropFlight);   // 不用 finally：避免 task reject 时产生未捕获的 rejected promise
+    }
+    const result = await task;
     activeFeedKey = key;
     feedStates[key] = { count: state.count + 1, selectedAt: state.selectedAt };
-    return { tracks, hasMore: Boolean(data.has_more) };
+    return result;
   }
 
   async function fetchHotPlaylists() {
@@ -2565,9 +2607,15 @@
     },
 
     async getHomeSections() {
+      // SD-FEED-PERF: feed 与热门歌单互不依赖，改为并行拉取（原为串行两段 await）。
+      // 保留 try/catch 语义：任一路失败不影响另一路，页面按原顺序拼装。
+      const [feedRes, listsRes] = await Promise.all([
+        fetchFeedSongs('', true, 12).then((v) => ({ ok: true, v })).catch(() => ({ ok: false })),
+        fetchHotPlaylists().then((v) => ({ ok: true, v })).catch(() => ({ ok: false }))
+      ]);
       const sections = [];
-      try {
-        const feed = await fetchFeedSongs('', true, 12);
+      if (feedRes.ok) {
+        const feed = feedRes.v;
         lastFeedTracks = feed.tracks;
         lastSceneId = '';
         if (feed.tracks.length) {
@@ -2586,9 +2634,9 @@
             }))
           });
         }
-      } catch (_) {}
-      try {
-        const playlists = await fetchHotPlaylists();
+      }
+      if (listsRes.ok) {
+        const playlists = listsRes.v;
         if (playlists.length) {
           sections.push({
             id: 'sd.playlists',
@@ -2605,7 +2653,7 @@
             }))
           });
         }
-      } catch (_) {}
+      }
       return sections;
     },
 
@@ -3183,132 +3231,6 @@
     p.__v3PolishAct = true;
   }
   p.__v3UiPolish = true;
-})();
-
-;/* SD-CACHE: 汽水音乐展示层短缓存（纯内存、有界、可失效）.
-   首页 sections 90s、库页 3min、详情页 5min；登录/刷新/切换漫游模式等动作清空。
-   仅缓存插件返回的展示数据，不改作者业务代码。 */
-(function () {
-  var p = globalThis.sollinPlugin;
-  if (!p || p.__sdPageCache) return;
-  p.__sdPageCache = true;
-  var store = new Map(), totalBytes = 0, MAX_ENTRIES = 24, MAX_BYTES = 2 * 1024 * 1024;
-  var HOME_TTL = 90 * 1000, LIB_TTL = 3 * 60 * 1000, DETAIL_TTL = 5 * 60 * 1000;
-  // 带播放数据副作用的详情动作：命中缓存也要重放一次 rawAct，保证播放队列/曲目最新。
-  var SIDE_EFFECT_ACTIONS = /^(?:openAlbum|openArtist|openPlaylist|openLiked|openRecent)/i;
-
-  // 只有「确实有内容」的结果才写缓存：偶发空结果/接口失败不得固化，允许下次重试自愈。
-  function hasContent(result) {
-    if (!result) return false;
-    var blocks = Array.isArray(result)
-      ? result
-      : (result.page && Array.isArray(result.page.blocks)) ? result.page.blocks
-      : Array.isArray(result.blocks) ? result.blocks : null;
-    if (!blocks || !blocks.length) return false;
-    for (var i = 0; i < blocks.length; i++) {
-      var b = blocks[i];
-      if (!b || typeof b !== 'object') continue;
-      // empty_state / error_state 不算内容（专辑/歌单接口抖动失败时的空页）
-      if (/empty|error/i.test(String(b.type || ''))) continue;
-      return true;
-    }
-    return false;
-  }
-
-  function stable(v) {
-    if (v === null || typeof v !== 'object') return JSON.stringify(v);
-    if (Array.isArray(v)) return '[' + v.map(stable).join(',') + ']';
-    return '{' + Object.keys(v).sort().map(function (k) { return JSON.stringify(k) + ':' + stable(v[k]); }).join(',') + '}';
-  }
-  function read(key) {
-    var x = store.get(key);
-    if (!x) return null;
-    if (x.expires <= Date.now()) { store.delete(key); totalBytes -= x.bytes; return null; }
-    store.delete(key); store.set(key, x);
-    return x.value;
-  }
-  function write(key, value, life) {
-    if (!life || !value) return;
-    var raw, copy;
-    try { raw = JSON.stringify(value); if (!raw || raw.length > MAX_BYTES) return; copy = JSON.parse(raw); } catch (_) { return; }
-    var bytes = raw.length;
-    if (store.has(key)) { totalBytes -= store.get(key).bytes; store.delete(key); }
-    while (store.size >= MAX_ENTRIES || totalBytes + bytes > MAX_BYTES) {
-      var first = store.keys().next().value;
-      if (first === undefined) break;
-      totalBytes -= store.get(first).bytes; store.delete(first);
-    }
-    store.set(key, { value: copy, bytes: bytes, expires: Date.now() + life });
-    totalBytes += bytes;
-  }
-  function clear() { store.clear(); totalBytes = 0; }
-  function bypass(args) {
-    var a = args || {}, pl = a.payload || {};
-    return a.force === true || pl.force === true || a.refresh === true || a.noCache === true;
-  }
-  function isMutation(action) {
-    var a = String(action || '');
-    return /^(?:toggle|like|unlike|favorite|unfavorite|collect|uncollect|save|delete|remove|add|create|edit|update|login|logout|complete|switch|follow|unfollow|subscribe|unsubscribe|mark|clear|renew|refresh|reload|retry|startQrLogin)/i.test(a) || /feedmode/i.test(a);
-  }
-
-  if (typeof p.getHomeSections === 'function') {
-    var rawHome = p.getHomeSections.bind(p);
-    p.getHomeSections = async function (args) {
-      if (bypass(args)) return await rawHome.apply(p, arguments);
-      var key = 'home:' + stable(args || {});
-      var hit = read(key);
-      if (hit) return hit;
-      var result = await rawHome.apply(p, arguments);
-      if (hasContent(result)) write(key, result, HOME_TTL);
-      return result;
-    };
-  }
-  if (typeof p.getLibraryPage === 'function') {
-    var rawLib = p.getLibraryPage.bind(p);
-    p.getLibraryPage = async function (args) {
-      if (bypass(args)) return await rawLib.apply(p, arguments);
-      var key = 'lib:' + stable(args || {});
-      var hit = read(key);
-      if (hit) return hit;
-      var result = await rawLib.apply(p, arguments);
-      if (hasContent(result)) write(key, result, LIB_TTL);
-      return result;
-    };
-  }
-  if (typeof p.invokeAction === 'function') {
-    var rawAct = p.invokeAction.bind(p);
-    p.invokeAction = async function (args) {
-      var action = String(args && (args.actionId || args.id) || '');
-      var payload = (args && args.payload) || {};
-      var life = 0, key = '';
-      if (isMutation(action) || bypass(args)) {
-        clear();
-        if (/^selectFeedMode$/i.test(action) && !bypass(args)) {
-          life = LIB_TTL;
-          key = 'act:' + action + ':' + stable(payload);
-        }
-      } else if (!/^(?:v3ui|play|next|stop|pause|seek)/i.test(action)) {
-        life = /^(?:openPlaylist|openAlbum|openArtist|selectBoard|openChart|openCharts|openUserPlaylists|openLiked|openRecent)/i.test(action) ? DETAIL_TTL : LIB_TTL;
-        key = 'act:' + action + ':' + stable(payload);
-        var hit = read(key);
-        // 带播放副作用的详情动作：缓存命中也重放一次 rawAct，确保 cachedSdExtras
-        // （专辑/歌手/歌单的播放队列来源）被填充；若重放拿到空结果则用缓存页兜底。
-        if (hit && SIDE_EFFECT_ACTIONS.test(action)) {
-          var fresh = await rawAct.apply(p, arguments);
-          if (fresh && hasContent(fresh)) {
-            if (life) write(key, fresh, life);
-            return fresh;
-          }
-          return hit;
-        }
-        if (hit) return hit;
-      }
-      var result = await rawAct.apply(p, arguments);
-      if (result && (result.accountChanged || result.refreshView || result.refreshLibrary || result.invalidateCache)) clear();
-      if (hasContent(result) && result.page && life) write(key, result, life);
-      return result;
-    };
-  }
 })();
 
 ;/* P1 net deadline: race host.net.request against a JS timer.

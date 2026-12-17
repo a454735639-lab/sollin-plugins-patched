@@ -507,3 +507,11 @@ https://raw.githubusercontent.com/<你的用户名>/<仓库名>/main/repo.json
 - **修复**：缓存层新增 `platformQuality(src)`，正确解析 `lx_platform_quality_prefs_v1` 取对应平台音质（保留旧键读取作为兼容兜底），`makeKey()` 改用其返回值参与 key。缓存层为独立 IIFE、取不到顶层常量，故在层内直接读存储键。固化脚本 `lx_cache_patch.py` 的 PATCH 片段同步更新（与源码逐字一致）。
 - **版本**：仅 `lx-source-loader` 由 `3.0.2` 升至 `3.0.3`，重打 `.slp` 并刷新 sha256。
 - **校验**：`test_lx_cache.cjs` 扩到 16 项 PASS（新增平台音质进 key、同音质命中、改音质重解析、跨平台隔离 4 项）；`test_sd_cache.cjs` 10 项、`verify_v3_ui.cjs` 10 包 PASS；本地 CI 等价校验 PASS（25 包 / 25 条目，BAD 0）。
+
+### 5.47 汽水回退展示层缓存，改用 feed 响应缓存 + 首页并行提速（2026-12-17）
+- **背景**：3.0.4/3.0.5 的 `SD-CACHE` 展示层缓存反复导致专辑空/播放无队列（缓存命中跳过 `openAlbum`/`getHomeSections` 的副作用，播放数据源 `cachedSdExtras`/`lastFeedTracks` 不填充）。按用户决定彻底撤销 SD-CACHE，回退到 3.0.3 干净基线，改用不影响副作用的单独方案提速。
+- **回退**：`platform-sd/main.js` 恢复 3.0.3（39e239f）版本，删除整个 SD-CACHE IIFE；固化脚本 `v3_ui_patch.py` 同步移除 CACHE_TMPL 与注入调用，后续重建不再带回展示层缓存。
+- **新的提速方案 SD-FEED-PERF**（只缓存网络响应、绝不缓存展示层/详情页）：① `getHomeSections` 中 feed 与热门歌单由串行两段 `await` 改为 `Promise.all` 并行；② `fetchFeedSongs` 首屏网络响应加会话内 60s 缓存 + 并发单飞（in-flight），同 scene+preference 首屏请求在 TTL 内复用，翻页/续播仍走网络；只缓存非空结果，空结果不固化可自愈。关键是 `getHomeSections`/`invokeAction` 每次完整执行，`lastFeedTracks` 与 feed 状态推进照常，播放队列不受影响。修复了单飞清理用 `task.finally()` 在请求失败时产生未捕获 rejected promise 的问题（改 `then(cleanup, cleanup)`）。
+- **固化**：新增幂等脚本 `sd_feed_perf_patch.py`，从 3.0.3 基线重建与当前源码逐字一致；`v3_ui_patch.py` 已无缓存注入。
+- **版本**：仅 `platform-sd` 由 `3.0.5` 升至 `3.0.6`（高于远端，确保订阅端更新），重打 `.slp` 并刷新 sha256。
+- **校验**：`test_sd_cache.cjs` 重写为「无展示层缓存」安全边界验证（6 项 PASS）；`test_sd_feed_perf.cjs` 7 项 PASS（缓存命中/副作用保留/空结果自愈/首页并行）；`test_lx_cache.cjs` 16 项、`verify_v3_ui.cjs` 10 包 PASS；本地 CI 等价校验 PASS（25 包 / 25 条目，BAD 0）。

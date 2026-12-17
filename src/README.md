@@ -14,7 +14,7 @@
 | `platform-kw/` | `sollin.plugin.platform_kw` | 3.0.3 | 酷我音乐 (KW) | `platform-kw.slp` | `main.js`, `manifest.json` |
 | `platform-kg/` | `sollin.plugin.platform_kg` | 3.0.3 | 酷狗音乐 (KG) | `platform-kg.slp` | `main.js`, `manifest.json` |
 | `platform-mg/` | `sollin.plugin.platform_mg` | 3.0.3 | 咪咕音乐 (MG) | `platform-mg.slp` | `main.js`, `manifest.json` |
-| `platform-sd/` | `sollin.plugin.platform_sd` | 3.0.5 | 汽水音乐 (SD) | `platform-sd.slp` | `main.js`, `manifest.json` |
+| `platform-sd/` | `sollin.plugin.platform_sd` | 3.0.6 | 汽水音乐 (SD) | `platform-sd.slp` | `main.js`, `manifest.json` |
 | `platform-jo/` | `sollin.plugin.platform_jo` | 3.0.3 | JOOX 音乐 (JO) | `platform-jo.slp` | `main.js`, `manifest.json` |
 | `platform-am/` | `sollin.plugin.platform_am` | 3.0.3 | Apple Music (AM) | `platform-am.slp` | `main.js`, `manifest.json` |
 | `platform-bili/` | `sollin.plugin.platform_bili` | 3.0.1 | 哔哩哔哩音乐 (BILI) | `platform-bili.slp` | `icon.png`, `main.js`, `manifest.json` |
