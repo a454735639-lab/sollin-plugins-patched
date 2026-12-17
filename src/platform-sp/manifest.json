@@ -1,7 +1,7 @@
 {
   "id": "sollin.plugin.platform_sp",
   "name": "Spotify (SP)",
-  "version": "3.0.3",
+  "version": "1.1.0",
   "apiVersion": 1,
   "description": "Spotify 曲库与资料库扩展：支持 OAuth PKCE / Refresh Token 登录与自动续期、个人歌单与收藏专辑、每日推荐、关注歌手新碟、私人漫游 FM、搜索与同步歌词。",
   "author": "Community",

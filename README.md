@@ -599,3 +599,15 @@ https://raw.githubusercontent.com/<你的用户名>/<仓库名>/main/repo.json
 - **固化**：新增幂等脚本 `badge_revert_no_vip.py`；`badge_crown_jo_cleanup.py` 保留作历史记录（其徽标替换已被本脚本抵消）。
 - **版本**：wy/tx/kw/mg `3.0.6→3.0.7`，sd `3.0.12→3.0.13`，kg `3.0.5→3.0.6`，jo `3.0.9→3.0.10`，重打 `.slp` 并刷新 sha256。
 - **校验**：`test_vip_badge.cjs` 改为 39 项 PASS（原单 chip 逐字恢复断言、皇冠/VIP chip/SQ 映射零残留、vip 字段保留、发现页移除状态保持、sdVipOf 唯一）；全量套件（jo_num_fix 18 / jo_mid_fix 10 / sd 五套 31 / lx_cache 16 / verify_v3_ui）全 PASS；七个平台 `node --check` 通过。
+
+### 5.58 对齐作者上游：全部插件版本号与作者同步 + bili/navidrome 合并作者 1.2.0/1.3.0（2026-12-17）
+- **用户要求**：把作者（`https://114514.goood.de5.net/repo.json`，updatedAt 2026-12-16T07:48）的新版合并进来且不影响现有稳定性，版本号与作者完全一致。
+- **基底排查（重要结论）**：逐文件与作者新版 diff 证实——wy/tx/kg/kw/sd（提交 2878caa 已合并作者最新代码）、mg/jo（上游未变）、sp/yt/lx/webdav/creative-*/global-radio（此前的会话已基于作者当前版本打补丁）的作者代码区均已与上游逐字一致，**无需重复合并**；真正落后于上游的只有 am/bili/navidrome 三个平台。
+- **三方合并（base=作者旧版 / ours=补丁版 / theirs=作者新版，git merge-file）**：
+  - **am**：基底实为作者 1.4.0（收藏同步失效检测已在文件内），无需合并；
+  - **bili 1.1.0→1.2.0**：并入 `extractCookieValue`（Cookie 解析）+ `onScrobble` 播放进度心跳上报（progress 跳过、start/end 上报）+69 行，与 bili-merged 的合集/收藏功能零冲突（0 冲突）；
+  - **navidrome 1.1.0→1.3.0**：`onScrobble` 重写为 event/reason/playedMs 事件模型（progress 跳过、pause 不提交、认证失效提醒）+59 行，0 冲突；
+  - bili 包按作者条目列表补齐 `README.md`（src 同步更新）。
+- **版本号全量对齐作者**：wy/tx `1.10.0`、kg `1.11.0`、kw `1.6.0`、mg `1.5.0`、sd/am `1.4.0`、bili/yt `1.2.0`、sp `1.1.0`、navidrome `1.3.0`、jo/webdav `1.0.1`、lx-source-loader `2.2.2`、creative-*/global-radio `1.0.0`；非作者包（bili33333-merged/applepodcast/fanshu/ximalaya）保持 3.0.x。重打全部 `.slp` 并刷新 sha256。
+- **注意**：对宿主而言这是一次「降版本号」更新（3.0.x → 1.x），若宿主按 semver 比较不提示更新，删除插件重装即可；后续作者升级只改第三段或小版本，同步逻辑不变。
+- **校验**：新增 `smoke_merge.cjs`（bili/navidrome VM 冒烟 6 项：插件导出、onScrobble 心跳跳过、search 行为与合并前一致、未配置安全返回）全 PASS；全量套件（vip_badge 39 / jo_num_fix 18 / jo_mid_fix 10 / sd 五套 31 / lx_cache 16 / verify_v3_ui）全 PASS；七平台 `node --check` 通过；20 个 slp 与 src 逐字节一致、repo.json sha256 已刷新、与作者版本号 100% 对齐。

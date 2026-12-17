@@ -1,7 +1,7 @@
 {
   "id": "sollin.demo.nature",
   "name": "微观放映室",
-  "version": "3.0.0",
+  "version": "1.0.0",
   "apiVersion": 2,
   "description": "点击封面打开自然短片选集，体验可交互的图文网格、列表和视频面板。",
   "entry": "main.js",

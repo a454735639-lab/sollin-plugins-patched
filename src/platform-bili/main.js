@@ -2420,8 +2420,79 @@ const accountApi = {
   }
 };
 
+function extractCookieValue(cookieStr, key) {
+  const parts = String(cookieStr || '').split(';');
+  for (let i = 0; i < parts.length; i++) {
+    const seg = parts[i].trim();
+    const eq = seg.indexOf('=');
+    if (eq > 0 && seg.slice(0, eq).trim() === key) {
+      return seg.slice(eq + 1).trim();
+    }
+  }
+  return '';
+}
+
 globalThis.sollinPlugin = {
   account: accountApi,
+
+  async onScrobble(args) {
+    if (!args || !args.track) return null;
+    const event = args.event ? String(args.event).toLowerCase() : '';
+    if (event === 'progress') return { ok: true, skipped: true };
+    const userCookie = await getCookie();
+    if (!userCookie || userCookie.indexOf('SESSDATA=') === -1) return null;
+
+    const extra = args.track.pluginExtra || {};
+    const bvid = String(extra.bvid || args.track.id || '').replace(/^bili:/i, '').trim();
+    if (!bvid || !/^BV[0-9A-Za-z]+$/i.test(bvid)) return { ok: true, skipped: true };
+
+    const csrf = extractCookieValue(userCookie, 'bili_jct');
+    const cid = String(extra.cid || '').trim();
+    const aid = String(extra.aid || '').trim();
+    const reason = String(args.reason || '').toLowerCase();
+    const playedSec = Math.max(0, Math.floor(Number(args.playedMs || args.positionMs || 0) / 1000));
+    const isStart = event === 'start' || (!event && args.submission === false);
+    const isFinished = reason === 'finished';
+
+    const form = {
+      bvid: bvid,
+      played_time: isStart ? '0' : (isFinished ? '-1' : String(playedSec)),
+      realtime: isStart ? '0' : String(playedSec),
+      dt: '2',
+      play_type: isStart ? '1' : (isFinished ? '4' : (reason === 'pause' ? '2' : '0'))
+    };
+    if (cid) form.cid = cid;
+    if (aid) form.aid = aid;
+    if (csrf) form.csrf = csrf;
+
+    try {
+      const ck = await cookieHeader();
+      const resp = await host.net.request({
+        url: API + '/x/click-interface/web/heartbeat',
+        method: 'POST',
+        timeoutMs: 10000,
+        headers: {
+          'User-Agent': UA,
+          Referer: REFERER + '/video/' + encodeURIComponent(bvid),
+          Origin: REFERER,
+          Cookie: ck
+        },
+        form: form
+      });
+      const body = resp && resp.body && typeof resp.body === 'object' ? resp.body : {};
+      const code = Number(body.code || 0);
+      if (code === -101 || code === -111 || resp.statusCode === 401) {
+        return {
+          ok: false,
+          cookieExpired: true,
+          message: '哔哩哔哩 Cookie 已失效，播放进度无法同步，请重新登录'
+        };
+      }
+      return { ok: resp.statusCode >= 200 && resp.statusCode < 400 && code === 0 };
+    } catch (_) {
+      return { ok: false };
+    }
+  },
 
   async onActivate() {
     log('info', '哔哩哔哩音乐插件已加载');

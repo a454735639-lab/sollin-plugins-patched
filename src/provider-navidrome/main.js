@@ -724,12 +724,43 @@
       const extra = track.pluginExtra || {};
       const subsonicId = extra.subsonicId || String(track.id || '').replace(/^navidrome:/, '');
       if (!cfg.serverUrl || !cfg.username || !subsonicId) return null;
-      await subsonicGet(cfg, 'scrobble.view', {
-        id: subsonicId,
-        submission: arg && arg.submission === false ? 'false' : 'true',
-        time: String((arg && arg.timestampMs) || Date.now())
-      });
-      return { ok: true };
+      const event = arg && arg.event ? String(arg.event).toLowerCase() : '';
+      if (event === 'progress') return { ok: true, skipped: true };
+
+      const reason = String((arg && arg.reason) || '').toLowerCase();
+      const playedMs = Math.max(0, Number((arg && arg.playedMs) || 0));
+      const durationMs = Math.max(0, Number((arg && arg.durationMs) || track.durationMs || 0));
+
+      let submissionStr;
+      if (event === 'start') {
+        submissionStr = 'false';
+      } else if (event === 'end') {
+        if (reason === 'pause') return { ok: true, skipped: true };
+        const enough = playedMs >= 30000 || (durationMs > 0 && playedMs * 2 >= durationMs) || reason === 'finished';
+        if (!enough) return { ok: true, skipped: true };
+        submissionStr = 'true';
+      } else {
+        submissionStr = arg && arg.submission === false ? 'false' : 'true';
+      }
+
+      try {
+        await subsonicGet(cfg, 'scrobble.view', {
+          id: subsonicId,
+          submission: submissionStr,
+          time: String((arg && arg.timestampMs) || Date.now())
+        });
+        return { ok: true };
+      } catch (e) {
+        const msg = String((e && e.message) || e || '');
+        if (/wrong username|password|token authentication|40\b|41\b|unauthorized|401/i.test(msg)) {
+          return {
+            ok: false,
+            cookieExpired: true,
+            message: 'Navidrome 账号认证失败或凭证已失效，请在插件设置中检查用户名和密码'
+          };
+        }
+        return { ok: false };
+      }
     },
 
     async onToggleFavorite(arg) {
@@ -739,8 +770,20 @@
       const subsonicId = extra.subsonicId || String(track.id || '').replace(/^navidrome:/, '');
       if (!cfg.serverUrl || !cfg.username || !subsonicId) return null;
       const endpoint = (arg && arg.isFavorite) ? 'star.view' : 'unstar.view';
-      await subsonicGet(cfg, endpoint, { id: subsonicId });
-      return { ok: true, endpoint };
+      try {
+        await subsonicGet(cfg, endpoint, { id: subsonicId });
+        return { ok: true, endpoint };
+      } catch (e) {
+        const msg = String((e && e.message) || e || '');
+        if (/wrong username|password|token authentication|40\b|41\b|unauthorized|401/i.test(msg)) {
+          return {
+            ok: false,
+            cookieExpired: true,
+            message: 'Navidrome 账号认证失败或凭证已失效，无法同步收藏，请检查服务器配置'
+          };
+        }
+        return { ok: false, message: 'Navidrome 收藏同步失败：' + msg };
+      }
     },
 
     async invokeAction(arg) {

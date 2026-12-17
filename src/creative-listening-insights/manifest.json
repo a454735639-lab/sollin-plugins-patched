@@ -1,7 +1,7 @@
 {
   "id": "sollin.plugin.listening_insights",
   "name": "听歌洞察 & 元数据刮削官（实验性）",
-  "version": "3.0.0",
+  "version": "1.0.0",
   "apiVersion": 2,
   "description": "本地播放统计与元数据补全扩展",
   "author": "Community",
