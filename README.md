@@ -562,3 +562,12 @@ https://raw.githubusercontent.com/<你的用户名>/<仓库名>/main/repo.json
 - **固化**：新增幂等脚本 `jo_mid_fix_patch.py`（1 处替换），运行顺序在 jo_num_fix_patch 之后。
 - **版本**：仅 `platform-jo` 由 `3.0.5` 升至 `3.0.6`，重打 `.slp` 并刷新 sha256。
 - **校验**：新增 `test_jo_mid_fix.cjs` 10 项 PASS（榜单 songmid=媒体 mid、strMediaMid 同步、id/songId 保持 aes、track.id 主体不变、歌词 musicid 仍为 aes、open 曲目行为不回归）；全量套件（jo_num_fix 18 / sd 四套 / lx_cache 16 / verify_v3_ui）全 PASS；slp 与源码逐字一致、repo.json sha256 已刷新。
+
+### 5.54 各平台 VIP 曲目标注 + JOOX 专辑/歌单发现页（2026-12-17）
+- **背景**：①用户确认宿主 App 无页面开关，JOOX 专辑/歌单入口需由插件自行提供；②用户建议给各平台需要 VIP 的曲目同步标注。
+- **VIP 字段规则（全部真实接口实测）**：wy `item.fee` 1/8=VIP；tx `pay.payplay===1`；kw `payInfo.feeType.vip==='1'`（payInfo 可能为 python-repr 风格字符串，正则兼容）；mg `restrictType===1`（0/''=免费，多样本对照实测）；sd `commerce_info.icon_info.type==='svip'` 或 `playable_condition` 含 svip（实测 `1 == 1` vs `membership_type == 'svip'` 两类分布）；jo open 接口 `vip_flag===1`（榜单行无 vip 字段，不标）。**kg 不标**：song_search_v2 的 PayType/Price/Privilege 为通用值（VIP 歌与免费歌完全相同），无可靠字段；**bili 不标**（内置解析、无 VIP 体系）；**am 不标**（全库依赖订阅）。
+- **展示方式**：并入既有单徽标文本前缀 `VIP · `（如 `VIP · Hi-Res`/`VIP · JOOX`/`VIP · 汽水`），避免宿主对列表条目多徽标的兼容风险；徽标点 wy 5 处 / tx 4 处 / kw 3 处 / mg 4 处 / sd 1 处（mapTracksToSduiItems）/ jo 1 处（buildTrackPage）。
+- **JOOX 发现页（JO-DISCOVER）**：宿主侧无页面开关，资料库根页新增「专辑 / 歌单速览」chips（6 个：专辑·粤语热碟/华语新碟/K-Pop + 歌单·粤语精选/华语歌单/流行热榜）+ `openDiscover` 动作页（openjoox/v2/search_type type=1/3，实测 6 个关键词中 5 个返回 30/15 条、'Pop Hits' 返回 0 已改为 'Pop'）；发现页卡片列 `grouped_cards`（V3-POLISH 转 dial_grid 三列）直接挂 `openAlbum`/`openPlaylist`。
+- **固化**：新增幂等脚本 `vip_badge_patch.py`（按文件标记跳过，含 JOOX 发现页 5 处替换 + 统一徽标替换 wy/tx/kw/mg 16 处）。运行顺序在既有脚本之后。
+- **版本**：wy/tx/kw/mg `3.0.3→3.0.4`，sd `3.0.9→3.0.10`，jo `3.0.6→3.0.7`，重打 `.slp` 并刷新 sha256。
+- **校验**：新增 `test_vip_badge.cjs` 17 项 PASS（五平台 vip 字段抽取含 kw 字符串/对象双形态、mg 空 restrictType、jo 发现页专辑/歌单卡片与徽标前缀、资料库根页 chips）；全量套件（jo_num_fix 18 / jo_mid_fix 10 / sd 五套 31 / lx_cache 16 / verify_v3_ui）全 PASS；真网络 harness（live_probe_vip.cjs）验证 jo 搜索 pluginExtra 已带 vip 字段；六个 slp 与源码逐字一致、repo.json sha256 已刷新。

@@ -708,6 +708,8 @@
       pluginExtra: {
         songmid: String(item.id),
         albumId: al.id != null ? String(al.id) : '',
+        // VIP-BADGE: fee 1=VIP 曲目、8=仅低音质免费（仍需会员听全音质）
+        vip: Number(item.fee) === 1 || Number(item.fee) === 8,
         types,
         _types
       }
@@ -1764,7 +1766,7 @@
             coverUrl: t.coverUrl,
             actionId: 'playNewSongTrack',
             payload: { index: i },
-            presentation: { badges: [{ text: t.quality === 'flac24bit' ? 'Hi-Res' : t.quality.toUpperCase() }] }
+            presentation: { badges: [{ text: (t.pluginExtra && t.pluginExtra.vip ? 'VIP · ' : '') + (t.quality === 'flac24bit' ? 'Hi-Res' : t.quality.toUpperCase()) }] }
           }))
         });
       }
@@ -1863,7 +1865,7 @@
           actionId: 'playDailyTrack',
           payload: { index: i },
           presentation: {
-            badges: [{ text: t.quality === 'flac24bit' ? 'Hi-Res' : t.quality.toUpperCase() }]
+            badges: [{ text: (t.pluginExtra && t.pluginExtra.vip ? 'VIP · ' : '') + (t.quality === 'flac24bit' ? 'Hi-Res' : t.quality.toUpperCase()) }]
           }
         }))
       });
@@ -2126,7 +2128,7 @@
                 actionId: playActionId,
                 payload: Object.assign({}, playPayloadBase, { index: i }),
                 presentation: {
-                  badges: [{ text: t.quality === 'flac24bit' ? 'Hi-Res' : t.quality.toUpperCase() }]
+                  badges: [{ text: (t.pluginExtra && t.pluginExtra.vip ? 'VIP · ' : '') + (t.quality === 'flac24bit' ? 'Hi-Res' : t.quality.toUpperCase()) }]
                 }
               }))
             }
@@ -2483,7 +2485,7 @@
               actionId: 'playPlaylistTrack',
               payload: { playlistId: info.id, page, index: i },
               presentation: {
-                badges: [{ text: t.quality === 'flac24bit' ? 'Hi-Res' : t.quality.toUpperCase() }]
+                badges: [{ text: (t.pluginExtra && t.pluginExtra.vip ? 'VIP · ' : '') + (t.quality === 'flac24bit' ? 'Hi-Res' : t.quality.toUpperCase()) }]
               }
             }))
           }
@@ -2557,7 +2559,7 @@
               payload: { boardId: activeBoard.id, page, index: i },
               presentation: {
                 rank: startOffset + i + 1,
-                badges: [{ text: t.quality === 'flac24bit' ? 'Hi-Res' : t.quality.toUpperCase() }]
+                badges: [{ text: (t.pluginExtra && t.pluginExtra.vip ? 'VIP · ' : '') + (t.quality === 'flac24bit' ? 'Hi-Res' : t.quality.toUpperCase()) }]
               }
             }))
           }

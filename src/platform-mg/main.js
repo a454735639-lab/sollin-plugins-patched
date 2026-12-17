@@ -705,6 +705,8 @@
       quality: topQ,
       pluginExtra: {
         songmid: String(data.songId || cid),
+        // VIP-BADGE: restrictType=1 为 VIP/受限曲目（0 或空为免费，实测对照）
+        vip: Number(data.restrictType) === 1,
         copyrightId: cid,
         contentId: String(data.contentId || ''),
         lrcUrl: data.lrcUrl || data.lyricUrl || null,
@@ -1083,7 +1085,7 @@
           coverUrl: t.coverUrl,
           actionId: 'playCachedCollection',
           payload: { cacheKey: 'discover_songs', index: i },
-          presentation: { badges: [{ text: t.quality === 'flac24bit' ? 'Hi-Res' : t.quality.toUpperCase() }] }
+          presentation: { badges: [{ text: (t.pluginExtra && t.pluginExtra.vip ? 'VIP · ' : '') + (t.quality === 'flac24bit' ? 'Hi-Res' : t.quality.toUpperCase()) }] }
         }))
       });
     } else if (!disc.newAlbums.length) {
@@ -1297,7 +1299,7 @@
               actionId: 'playPlaylistTrack',
               payload: { playlistId: info.id, page, index: i },
               presentation: {
-                badges: [{ text: t.quality === 'flac24bit' ? 'Hi-Res' : t.quality.toUpperCase() }]
+                badges: [{ text: (t.pluginExtra && t.pluginExtra.vip ? 'VIP · ' : '') + (t.quality === 'flac24bit' ? 'Hi-Res' : t.quality.toUpperCase()) }]
               }
             }))
           }
@@ -1406,7 +1408,7 @@
                 payload: { columnId: active.id, index: i },
                 presentation: {
                   rank: i + 1,
-                  badges: [{ text: t.quality === 'flac24bit' ? 'Hi-Res' : t.quality.toUpperCase() }]
+                  badges: [{ text: (t.pluginExtra && t.pluginExtra.vip ? 'VIP · ' : '') + (t.quality === 'flac24bit' ? 'Hi-Res' : t.quality.toUpperCase()) }]
                 }
               }))
             }
@@ -1473,7 +1475,7 @@
                 actionId: 'playCachedCollection',
                 payload: { cacheKey, index: i },
                 presentation: {
-                  badges: [{ text: t.quality === 'flac24bit' ? 'Hi-Res' : t.quality.toUpperCase() }]
+                  badges: [{ text: (t.pluginExtra && t.pluginExtra.vip ? 'VIP · ' : '') + (t.quality === 'flac24bit' ? 'Hi-Res' : t.quality.toUpperCase()) }]
                 }
               }))
             }

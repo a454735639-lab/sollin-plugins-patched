@@ -827,6 +827,13 @@
       pluginExtra: {
         songmid: rid,
         albumId: String(info.ALBUMID || info.albumid || info.albumId || ''),
+        // VIP-BADGE: payInfo.feeType.vip='1' 为 VIP 曲目（payInfo 可能是 python-repr 风格字符串）
+        vip: (function (pi) {
+          if (!pi) return false;
+          if (typeof pi === 'string') return /'vip'\s*:\s*'1'/.test(pi) || /"vip"\s*:\s*"1"/.test(pi);
+          const ft = pi.feeType || pi.fee_type || {};
+          return Number(ft.vip) === 1;
+        })(info.payInfo),
         types: q.types,
         _types: q._types
       }
@@ -1521,7 +1528,7 @@
               actionId: 'playPlaylistTrack',
               payload: { playlistId: info.id, page, index: i },
               presentation: {
-                badges: [{ text: t.quality === 'flac24bit' ? 'Hi-Res' : t.quality.toUpperCase() }]
+                badges: [{ text: (t.pluginExtra && t.pluginExtra.vip ? 'VIP · ' : '') + (t.quality === 'flac24bit' ? 'Hi-Res' : t.quality.toUpperCase()) }]
               }
             }))
           }
@@ -1600,7 +1607,7 @@
               payload: { bangId: active.id, page, index: i },
               presentation: {
                 rank: startOffset + i + 1,
-                badges: [{ text: t.quality === 'flac24bit' ? 'Hi-Res' : t.quality.toUpperCase() }]
+                badges: [{ text: (t.pluginExtra && t.pluginExtra.vip ? 'VIP · ' : '') + (t.quality === 'flac24bit' ? 'Hi-Res' : t.quality.toUpperCase()) }]
               }
             }))
           }
@@ -1689,7 +1696,7 @@
                 actionId: playActionId,
                 payload: Object.assign({}, playPayloadBase || {}, { index: i }),
                 presentation: {
-                  badges: [{ text: t.quality === 'flac24bit' ? 'Hi-Res' : t.quality.toUpperCase() }]
+                  badges: [{ text: (t.pluginExtra && t.pluginExtra.vip ? 'VIP · ' : '') + (t.quality === 'flac24bit' ? 'Hi-Res' : t.quality.toUpperCase()) }]
                 }
               }))
             }

@@ -179,6 +179,8 @@
       quality: item.has_hifi ? 'flac' : '320k',
       pluginExtra: {
         id,
+        // VIP-BADGE: open 接口行 vip_flag=1 为 VIP 曲目（榜单行无该字段，不标）
+        vip: item.vip_flag === 1 || item.vip_flag === '1',
         songmid: String(item.songmid || id),
         songId: id,
         trackId: id,
@@ -569,7 +571,7 @@
           payload: Object.assign({ index: idx }, basePayload || {}),
           presentation: {
             rank: idx + 1,
-            badges: [{ text: t.quality === 'flac' ? 'FLAC' : 'JOOX' }]
+            badges: [{ text: (t.pluginExtra && t.pluginExtra.vip ? 'VIP · ' : '') + (t.quality === 'flac' ? 'FLAC' : 'JOOX') }]
           }
         }))
       });
@@ -608,6 +610,90 @@
     };
   }
 
+  // JO-DISCOVER: 专辑/歌单速览——openjoox/v2/search_type type=1(专辑)/3(歌单)，实测可用。
+  // 宿主侧无页面开关，专辑/歌单入口由插件在资料库根页与发现页自行提供。
+  const DISCOVER_CHIPS = [
+    { kind: 'album', key: 'Cantonpop', label: '粤语热碟' },
+    { kind: 'album', key: 'Mandopop', label: '华语新碟' },
+    { kind: 'album', key: 'K-Pop', label: 'K-Pop' },
+    { kind: 'playlist', key: 'Cantonpop', label: '粤语精选' },
+    { kind: 'playlist', key: 'Mandopop', label: '华语歌单' },
+    { kind: 'playlist', key: 'Pop', label: '流行热榜' }
+  ];
+  const DISCOVER_PAGE_SIZE = 18;
+
+  async function fetchDiscover(kind, key, country) {
+    const region = getRegionInfo(country);
+    const url =
+      OPENJOOX_ORIGIN +
+      '/openjoox/v2/search_type?' +
+      buildQuery({
+        country: region.id,
+        lang: region.lang,
+        key: String(key || ''),
+        type: kind === 'album' ? '1' : '3'
+      });
+    const data = await requestJson(url);
+    if (kind === 'album') {
+      const rows = Array.isArray(data && data.albums) ? data.albums : [];
+      return rows.slice(0, DISCOVER_PAGE_SIZE).map((a) => mapOpenAlbum(a, region.id)).filter((a) => a && a.id);
+    }
+    const rows = extractPlaylistRows(data);
+    return rows.slice(0, DISCOVER_PAGE_SIZE).map((p) => mapOpenPlaylist(p, region.id)).filter(Boolean);
+  }
+
+  function discoverChips(selected) {
+    return DISCOVER_CHIPS.map((c) => ({
+      id: 'discover_' + c.kind + '_' + c.key,
+      label: (c.kind === 'album' ? '专辑 · ' : '歌单 · ') + c.label,
+      selected: Boolean(selected && c.kind === selected.kind && c.key === selected.key),
+      actionId: 'openDiscover',
+      payload: { kind: c.kind, key: c.key, label: c.label }
+    }));
+  }
+
+  function buildDiscoverPage(region, theme, kind, payload, items) {
+    const label = String((payload && payload.label) || (payload && payload.key) || '');
+    const blocks = [
+      {
+        id: 'jo_discover_chips',
+        type: 'chips_bar',
+        title: '专辑 / 歌单速览',
+        chips: discoverChips({ kind: kind, key: payload && payload.key })
+      }
+    ];
+    if (items.length) {
+      blocks.push({
+        id: 'jo_discover_grid',
+        type: 'grouped_cards',
+        title: kind === 'album' ? '共 ' + items.length + ' 张专辑' : '共 ' + items.length + ' 个歌单',
+        columns: 3,
+        items: items.map((it) => ({
+          id: (kind === 'album' ? 'alb_' : 'pl_') + it.id,
+          title: it.name,
+          subtitle: kind === 'album' ? it.artist : it.author,
+          coverUrl: it.coverUrl,
+          actionId: it.actionId,
+          payload: it.actionPayload,
+          presentation: { badges: [{ text: kind === 'album' ? '专辑' : '歌单' }] }
+        }))
+      });
+    } else {
+      blocks.push({
+        id: 'jo_discover_empty',
+        type: 'empty_state',
+        title: '暂无内容',
+        subtitle: '该分类暂时没有可展示的' + (kind === 'album' ? '专辑' : '歌单')
+      });
+    }
+    return {
+      id: 'jo_discover_' + kind + '_' + String((payload && payload.key) || ''),
+      title: (kind === 'album' ? 'JOOX 专辑 · ' : 'JOOX 歌单 · ') + label,
+      subtitle: region.label + ' (' + region.id.toUpperCase() + ')',
+      blocks
+    };
+  }
+
   function buildLibraryRootPage(region, theme, charts, playlists) {
     const regionChips = REGIONS.map((r) => ({
       id: 'region:' + r.id,
@@ -625,6 +711,14 @@
         chips: regionChips
       }
     ];
+
+    // JO-DISCOVER: 资料库根页提供专辑/歌单速览入口
+    blocks.push({
+      id: 'jo_discover_chips',
+      type: 'chips_bar',
+      title: '专辑 / 歌单速览',
+      chips: discoverChips(null)
+    });
 
     if (charts && charts.length) {
       blocks.push({
@@ -818,6 +912,13 @@
       if (actionId === 'openBoards') {
         const theme = getSelectedTheme();
         return { page: await loadLibraryRootPage(region, theme), replacePage: true };
+      }
+
+      if (actionId === 'openDiscover') {
+        const kind = payload.kind === 'album' ? 'album' : 'playlist';
+        const theme = getSelectedTheme();
+        const items = await fetchDiscover(kind, payload.key, region.id);
+        return { page: buildDiscoverPage(region, theme, kind, payload, items) };
       }
 
       if (actionId === 'openBoard') {

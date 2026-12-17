@@ -997,6 +997,8 @@
         songId,
         strMediaMid: String(file.media_mid || song.strMediaMid || songMid),
         albumMid,
+        // VIP-BADGE: pay.payplay=1 表示需要绿钻/付费
+        vip: Boolean(song.pay && Number(song.pay.payplay) === 1),
         types,
         _types
       }
@@ -1896,7 +1898,7 @@
           actionId: 'playDailyTrack',
           payload: { index: i },
           presentation: {
-            badges: [{ text: t.quality === 'flac24bit' ? 'Hi-Res' : t.quality.toUpperCase() }]
+            badges: [{ text: (t.pluginExtra && t.pluginExtra.vip ? 'VIP · ' : '') + (t.quality === 'flac24bit' ? 'Hi-Res' : t.quality.toUpperCase()) }]
           }
         }))
       });
@@ -2149,7 +2151,7 @@
                 actionId: playActionId,
                 payload: Object.assign({}, playPayloadBase, { index: i }),
                 presentation: {
-                  badges: [{ text: t.quality === 'flac24bit' ? 'Hi-Res' : t.quality.toUpperCase() }]
+                  badges: [{ text: (t.pluginExtra && t.pluginExtra.vip ? 'VIP · ' : '') + (t.quality === 'flac24bit' ? 'Hi-Res' : t.quality.toUpperCase()) }]
                 }
               }))
             }
@@ -2420,7 +2422,7 @@
               actionId: 'playPlaylistTrack',
               payload: { playlistId: info.id, index: startOffset + i },
               presentation: {
-                badges: [{ text: t.quality === 'flac24bit' ? 'Hi-Res' : t.quality.toUpperCase() }]
+                badges: [{ text: (t.pluginExtra && t.pluginExtra.vip ? 'VIP · ' : '') + (t.quality === 'flac24bit' ? 'Hi-Res' : t.quality.toUpperCase()) }]
               }
             }))
           }
@@ -2524,7 +2526,7 @@
                 payload: { topId: active.id, index: i },
                 presentation: {
                   rank: i + 1,
-                  badges: [{ text: t.quality === 'flac24bit' ? 'Hi-Res' : t.quality.toUpperCase() }]
+                  badges: [{ text: (t.pluginExtra && t.pluginExtra.vip ? 'VIP · ' : '') + (t.quality === 'flac24bit' ? 'Hi-Res' : t.quality.toUpperCase()) }]
                 }
               }))
             }
