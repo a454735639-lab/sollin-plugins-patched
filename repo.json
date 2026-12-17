@@ -1,7 +1,7 @@
 {
   "name": "Extension Registry",
   "description": "Extension package index.",
-  "updatedAt": "2026-12-17T06:09:17.000Z",
+  "updatedAt": "2026-12-17T07:04:51.000Z",
   "plugins": [
     {
       "id": "sollin.plugin.lx_loader",
@@ -76,7 +76,7 @@
       "category": "音乐平台 SDK",
       "description": "汽水曲库扩展，支持扫码登录、推荐漫游、歌单、搜索与歌词",
       "author": "Community",
-      "sha256": "597885730531bd16c3ad7f48fcd5a2cb1db666748de8ebb5bac7b931a277a56c",
+      "sha256": "8294039c61532b747e2dfda50d40acf4d85911639d87235215f5f92bc407ff3e",
       "minApiVersion": 1,
       "slpUrl": "platform-sd.slp"
     },
@@ -98,7 +98,7 @@
       "category": "音乐平台 SDK",
       "description": "Apple 曲库扩展，支持多地区切换、榜单、歌单、搜索与歌词（社区修复版：移除默认第三方音源）",
       "author": "Community",
-      "sha256": "936443ca26e8cd3518cfbb76ada667c80b6004c30ba6b5d9c891ca5c1baf0b99",
+      "sha256": "dba4851f75f9dbd4c83fe4683ecee8ab4a0264fe6eedae85e1fff0e1e5abff0b",
       "minApiVersion": 1,
       "slpUrl": "platform-am.slp"
     },

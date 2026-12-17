@@ -67,13 +67,36 @@
     return out;
   }
 
+  // SD-DEVICE-ID: 宿主 kvGet 可能返回 Promise（异步），原实现 String(Promise) 永远
+  // 匹配不上 19 位数字 → 每次调用都随机生成新设备号：client token 去重失效（每次进
+  // 界面重复请求令牌）、设备号跨请求不稳定。改为实例内 memo + 持久化种子。
+  let deviceIdMemo = null;
   function getDeviceId() {
-    const saved = String(host.storage.kvGet(KV_DEVICE_ID) || '').trim();
-    if (/^\d{19}$/.test(saved)) return saved;
+    if (deviceIdMemo) return deviceIdMemo;
+    let saved = '';
+    try {
+      saved = String(host.storage.kvGet(KV_DEVICE_ID) || '').trim();
+    } catch (_) {}
+    if (/^\d{19}$/.test(saved)) {
+      deviceIdMemo = saved;
+      return saved;
+    }
     const created = createDeviceId();
-    host.storage.kvSet(KV_DEVICE_ID, created);
+    deviceIdMemo = created;
+    try {
+      const r = host.storage.kvSet(KV_DEVICE_ID, created);
+      if (r && typeof r.catch === 'function') r.catch(() => {});
+    } catch (_) {}
+    kvSetJson('device_id', created, 365 * 24 * 60 * 60 * 1000);
     return created;
   }
+  // 异步种子：宿主 kvGet 为异步时跨实例恢复同一设备号；getClientToken 会先等种子落定
+  const deviceIdSeed = Promise.resolve()
+    .then(() => kvGetJson('device_id'))
+    .then((v) => {
+      if (v && typeof v === 'string' && /^\d{19}$/.test(v) && !deviceIdMemo) deviceIdMemo = v;
+    })
+    .catch(() => {});
 
   function getRenewBeforeHours() {
     const raw = Number(host.storage.kvGet('renewBeforeHours'));
@@ -266,6 +289,34 @@
     return { data, headers: resp.headers || {} };
   }
 
+  // SD-KV-CACHE: 冷启动开销跨实例持久化。宿主每次进界面重建插件实例，内存缓存
+  // （feedRespCache/cache.*）全部失效，每次都走完整网络链（实测 token×2+feed/mode+
+  // song-tab 326KB ≈ 1.2s+）。把首屏数据按 TTL 写入宿主 storage，重进界面先读缓存，
+  // 过期或出错再走网络；翻页/续播不受影响。
+  function kvGetJson(key) {
+    return Promise.resolve()
+      .then(() => host.storage.kvGet('sd_kv_' + key))
+      .then((v) => {
+        if (!v || typeof v !== 'string') return null;
+        try {
+          const o = JSON.parse(v);
+          if (!o || typeof o !== 'object' || o.data === undefined) return null;
+          if (o.expires && o.expires < Date.now()) return null;
+          return o.data;
+        } catch (_) {
+          return null;
+        }
+      })
+      .catch(() => null);
+  }
+  function kvSetJson(key, data, ttlMs) {
+    const payload = JSON.stringify({ data: data, expires: Date.now() + Math.max(5000, Number(ttlMs) || 300000) });
+    try {
+      const r = host.storage.kvSet('sd_kv_' + key, payload);
+      if (r && typeof r.catch === 'function') r.catch(() => {});
+    } catch (_) {}
+  }
+
   async function loadSessionWithRev() {
     try {
       const entry = await host.storage.secretGetWithRev(SECRET_SESSION);
@@ -291,6 +342,9 @@
   }
 
   async function getClientToken(force, deviceId) {
+    if (deviceIdSeed && typeof deviceIdSeed.then === 'function') {
+      try { await deviceIdSeed; } catch (_) {} // 等设备号种子落定，避免跨实例设备号漂移
+    }
     const targetDev = deviceId || getDeviceId();
     if (!force && clientTokenCache && clientTokenCache.deviceId === targetDev) {
       return clientTokenCache.token;
@@ -299,7 +353,15 @@
       return clientTokenInFlight.promise;
     }
     const entry = { deviceId: targetDev, promise: null };
+    clientTokenInFlight = entry; // 先占位再 await：并发首调只发一次令牌请求
     const task = (async () => {
+      if (!force) {
+        const cached = await kvGetJson('client_token');
+        if (cached && cached.deviceId === targetDev && typeof cached.token === 'string' && cached.token) {
+          clientTokenCache = { deviceId: targetDev, token: cached.token };
+          return cached.token;
+        }
+      }
       const url = buildApiUrl(
         'open.qishui.com',
         PREFIX + '/client/token/get/',
@@ -312,12 +374,12 @@
         throw new Error('汽水未返回访客令牌');
       }
       clientTokenCache = { deviceId: targetDev, token };
+      kvSetJson('client_token', { deviceId: targetDev, token: token }, 30 * 60 * 1000);
       return token;
     })().finally(() => {
       if (clientTokenInFlight === entry) clientTokenInFlight = null;
     });
     entry.promise = task;
-    clientTokenInFlight = entry;
     return task;
   }
 
@@ -545,6 +607,18 @@
     return icon === 'svip' || String(ci.playable_condition || '').indexOf('svip') >= 0;
   }
 
+  // SD-QUALITY-CHIP: 依据 commerce_info.quality_map（真网络实测：搜索/首页 feed/PC 接口均带）
+  // 判定该曲支持的最高音质档位，与其他平台一致显示音质 chip；
+  // 无 quality_map 时返回空串，徽标回落为平台名「汽水」。
+  function sdQualityOf(track) {
+    const qm = (track && track.commerce_info && track.commerce_info.quality_map) || {};
+    if (qm.hi_res) return 'Hi-Res';
+    if (qm.lossless) return 'FLAC';
+    if (qm.highest || qm.higher) return '320K';
+    if (qm.medium) return '128K';
+    return '';
+  }
+
   function mapTrack(raw) {
     const track = unwrapTrack(raw);
     const base = (track && track.base_info) || {};
@@ -575,6 +649,7 @@
         trackId: id,
         track_id: id,
         vip: sdVipOf(track),
+        qualityLabel: sdQualityOf(track),
         albumId: album.id ? String(album.id) : undefined
       }
     };
@@ -685,6 +760,12 @@
     if (cache.feedModes && cache.feedModes.expiresAt > Date.now()) {
       return cache.feedModes.items;
     }
+    // SD-KV-CACHE: 场景模式列表跨实例复用（30min）
+    const kvHit = await kvGetJson('feed_modes');
+    if (Array.isArray(kvHit) && kvHit.length) {
+      cache.feedModes = { items: kvHit, expiresAt: Date.now() + 15 * 60 * 1000 };
+      return kvHit;
+    }
     const data = await platformPost('/feed/mode/', {});
     const blocks = Array.isArray(data.feed_mode_block) ? data.feed_mode_block : [];
     const modes = [];
@@ -704,6 +785,7 @@
       }
     }
     cache.feedModes = { items: modes, expiresAt: Date.now() + 15 * 60 * 1000 };
+    if (modes.length) kvSetJson('feed_modes', modes, 30 * 60 * 1000);
     return modes;
   }
 
@@ -817,6 +899,7 @@
         trackId: id,
         track_id: id,
         vip: sdVipOf(t),
+        qualityLabel: sdQualityOf(t),
         albumId: String(albumObj.id || '')
       }
     };
@@ -868,6 +951,13 @@
         feedStates[key] = { count: state.count + 1, selectedAt: state.selectedAt };
         return { tracks: shared.tracks.slice(), hasMore: shared.hasMore };
       }
+      // SD-KV-CACHE: 首屏推荐跨实例复用（5min），重进界面免去 326KB 大包请求
+      const kvHit = await kvGetJson('feed_first|' + cacheKey);
+      if (kvHit && Array.isArray(kvHit.tracks) && kvHit.tracks.length) {
+        activeFeedKey = key;
+        feedStates[key] = { count: state.count + 1, selectedAt: state.selectedAt };
+        return { tracks: kvHit.tracks.slice(), hasMore: Boolean(kvHit.hasMore) };
+      }
     }
     const task = (async () => {
       const data = await platformPost(
@@ -905,6 +995,7 @@
           hasMore: result.hasMore,
           expires: Date.now() + FEED_RESP_TTL
         };
+        kvSetJson('feed_first|' + cacheKey, { tracks: tracks.slice(), hasMore: result.hasMore }, 5 * 60 * 1000);
       }
       return result;
     })();
@@ -922,6 +1013,12 @@
   async function fetchHotPlaylists() {
     if (cache.browsePlaylists && cache.browsePlaylists.expiresAt > Date.now()) {
       return cache.browsePlaylists.items;
+    }
+    // SD-KV-CACHE: 歌单货架跨实例复用（15min）
+    const kvHit = await kvGetJson('hot_playlists');
+    if (Array.isArray(kvHit) && kvHit.length) {
+      cache.browsePlaylists = { items: kvHit, expiresAt: Date.now() + 10 * 60 * 1000 };
+      return kvHit;
     }
     const items = [];
     const seen = Object.create(null);
@@ -950,7 +1047,10 @@
         }
       } catch (_) {}
     }
-    if (items.length) cache.browsePlaylists = { items, expiresAt: Date.now() + 10 * 60 * 1000 };
+    if (items.length) {
+      cache.browsePlaylists = { items, expiresAt: Date.now() + 10 * 60 * 1000 };
+      kvSetJson('hot_playlists', items, 15 * 60 * 1000);
+    }
     return items;
   }
 
@@ -1959,7 +2059,7 @@
       payload: Object.assign({ index: idx }, basePayload || {}),
       presentation: {
         rank: idx + 1,
-        badges: [{ text: '汽水' }]
+        badges: [{ text: (t.pluginExtra && t.pluginExtra.qualityLabel) || '汽水' }]
       }
     }));
   }
@@ -2821,7 +2921,7 @@
               coverUrl: t.coverUrl,
               actionId: 'playFeedTrack',
               payload: { sceneId: '', index: idx },
-              presentation: { badges: [{ text: '汽水' }] }
+              presentation: { badges: [{ text: (t.pluginExtra && t.pluginExtra.qualityLabel) || '汽水' }] }
             }))
           });
         }

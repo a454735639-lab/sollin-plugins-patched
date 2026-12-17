@@ -623,3 +623,19 @@ https://raw.githubusercontent.com/<你的用户名>/<仓库名>/main/repo.json
   6. 成功后刷新 baseline 快照；`--push` 自动 commit+push（凭据/代理内置）；`--check` 只检测不落盘。
 - **验证（全部实测）**：版本漂移模拟（jo 9.9.9→自动回正 1.0.1，sha/slp/README 三处一致）；作者升级模拟（篡改 baseline sha 走完整流水线：合并落位→10 套测试全 PASS→baseline 恢复与上游一致，且 jo homeSections 定制保留、worktree 最终零 diff）；三方合并函数 clean/conflict 用例行为正确（相邻行编辑按 git diff3 判冲突属预期）；幂等复跑零操作。
 - **后续**：配合定时任务每日自动执行；作者真实升级时若出现「冲突待人工/失败待人工」报告项，需人工按 sync_tmp/*.merged.js 手工合并。
+
+### 5.60 汽水/AM 音质 chip 统一（像网易/QQ 显示档位）+ 汽水进界面慢修复（2026-12-17）
+- **用户要求**：①汽水每首歌显示「汽水」而不是音质，要像网易/QQ 统一；②AM 也一起；③汽水每次进界面加载很慢；④界面刷新能否改下拉刷新。
+- **音质 chip（SD-QUALITY-CHIP / AM-QUALITY-CHIP）**：
+  - 修正此前「汽水无逐曲音质字段」的错误结论——真网络探针实测：搜索响应每曲带 `commerce_info.quality_map`（medium/higher/highest/lossless/hi_res/spatial），首页 feed 同样带（15 处），PC discover 接口 300 处，码率证实 highest≈324kbps、lossless≈945kbps；
+  - `sdQualityOf(track)`：hi_res→`Hi-Res`、lossless→`FLAC`、highest/higher→`320K`、medium→`128K`；mapTrack 与 mapPcTrack 两条映射链均写入 `pluginExtra.qualityLabel`，两处徽标改 `(t.pluginExtra.qualityLabel) || '汽水'`（无 quality_map 时回落平台名）；
+  - AM 实测 `attributes.audioTraits`（hi-res-lossless/lossless/atmos/spatial/lossy-stereo）：`amQualityOf(song)` → Hi-Res/FLAC/Atmos/AAC，mapSong 写入 qualityLabel，两处徽标回落「AM」；真网络验证 sd 全 FLAC、am FLAC/Hi-Res 混合；
+  - `quality: 'flac'`（播放解析的请求档位）保持不动，不影响取流。
+- **汽水进界面慢（SD-KV-CACHE + SD-DEVICE-ID）**：
+  - 根因一：内存缓存随插件实例销毁失效，宿主每次进界面重建实例 → 每次冷启动都走完整网络链（计时实测 token+feed/mode+song-tab 326KB ≈ 1.2s+）；
+  - 根因二（作者原版 bug）：`getDeviceId()` 用 `String(host.storage.kvGet(...))` 读设备号，宿主 kvGet 返回 Promise → `String(Promise)` 永远匹配不上 19 位数字 → **每次调用都随机生成新设备号**，client token 并发去重失效（每次双请求）、设备号跨请求漂移；
+  - 修复：`getDeviceId` 加实例内 memo + kv 持久化 + 异步种子（getClientToken 先等种子落定）；`getClientToken` 占位先于 await；token/场景模式/首屏推荐/歌单货架四类数据按 TTL（30min/30min/5min/15min）写入宿主 storage，重进界面先读缓存；
+  - 实测：持久 storage 下重建实例进界面 **3ms 零网络**（修复前 ~1.2s）；全新安装冷启动 token 单次请求；同实例热加载 1ms。翻页/续播不受缓存影响。
+- **下拉刷新**：属宿主交互手势，插件页面 schema 无 pullToRefresh 字段（文档与全插件源码检索确认），插件无法改变刷新方式；宿主已有 `refreshView` 机制。Kv 缓存后进界面即时呈现，刷新体验问题随之消解。
+- **版本**：sd/am 重打 `.slp`（版本号维持与作者对齐 1.4.0），repo.json sha256 已刷新。
+- **校验**：`test_vip_badge.cjs` 扩至 **49 项 PASS**（新增 sd/am 档位映射与落位、kv 缓存四类数据、设备号修复、token 去重占位断言）；新增 `verify_quality_chip.cjs` 真网络动态验证 4 项 PASS；sd 五套 31 项 + jo 28 项 + smoke_merge 6 项全 PASS；计时探针 `probe_sd_timing.cjs` 三场景复测。

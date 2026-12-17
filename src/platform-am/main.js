@@ -670,6 +670,17 @@
     return url;
   }
 
+  // AM-QUALITY-CHIP: attributes.audioTraits（真网络实测：catalog 搜索/榜单曲目均带）
+  // 判定该曲支持的最高音质档位，与其他平台一致显示音质 chip；无 audioTraits 回落「AM」。
+  function amQualityOf(song) {
+    const traits = (song && song.attributes && song.attributes.audioTraits) || [];
+    if (traits.indexOf('hi-res-lossless') >= 0) return 'Hi-Res';
+    if (traits.indexOf('lossless') >= 0) return 'FLAC';
+    if (traits.indexOf('atmos') >= 0 || traits.indexOf('spatial') >= 0) return 'Atmos';
+    if (traits.indexOf('lossy-stereo') >= 0) return 'AAC';
+    return '';
+  }
+
   function mapSong(song, sf) {
     const attrs = (song && song.attributes) || {};
     const id = String((song && song.id) || '');
@@ -690,7 +701,8 @@
         track_id: id,
         storefront: sf || getStorefront(),
         isrc: attrs.isrc || '',
-        albumName: attrs.albumName || ''
+        albumName: attrs.albumName || '',
+        qualityLabel: amQualityOf(song)
       }
     };
   }
@@ -1296,7 +1308,7 @@
                   payload: Object.assign({ index: idx }, extraPayload || {}),
                   presentation: {
                     rank: idx + 1,
-                    badges: [{ text: 'AM' }]
+                    badges: [{ text: (t.pluginExtra && t.pluginExtra.qualityLabel) || 'AM' }]
                   }
                 };
               })
@@ -1880,7 +1892,7 @@
                 coverUrl: t.coverUrl,
                 actionId: 'playChartTrack',
                 payload: { storefront: sf, chartId: top.chartId, index: idx },
-                presentation: { badges: [{ text: 'AM' }] }
+                presentation: { badges: [{ text: (t.pluginExtra && t.pluginExtra.qualityLabel) || 'AM' }] }
               };
             })
           });
