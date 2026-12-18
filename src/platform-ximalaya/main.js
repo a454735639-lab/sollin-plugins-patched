@@ -11,7 +11,7 @@
 
 const SOURCE = 'ximalaya';
 const PLUGIN_NAME = '喜马拉雅听书';
-const PLUGIN_VERSION = '3.0.1';
+const PLUGIN_VERSION = '3.0.2';
 const PAGE_REV = '20261215H';
 
 // 统一配色：私有 DSL 需具体色值，集中定义便于一致维护，消除近似灰阶的割裂感。
@@ -1695,13 +1695,10 @@ function backAction(loc) {
 }
 
 function pageHead(loc, extra) {
-  const actions = [];
-  const back = backAction(loc);
-  if (back) actions.push(back);
-  (extra || []).forEach(function (item) {
-    actions.push(item);
-  });
-  return actions;
+  // 去重（FIX-DOUBLE-BACK）：返回入口统一由 backBar() 的页内返回芯片提供——
+  // 它是内容 block，宿主必定渲染；headerActions 里的返回按钮在部分宿主不渲染，
+  // 而在能渲染的宿主上会与 backBar 同时出现「两个返回首页」。这里不再放返回按钮。
+  return (extra || []).slice();
 }
 
 // 页内返回条：有些宿主不渲染 headerActions 里的返回按钮，这里在每个子页顶部

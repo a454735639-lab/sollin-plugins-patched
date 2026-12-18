@@ -818,3 +818,13 @@ https://raw.githubusercontent.com/<你的用户名>/<仓库名>/main/repo.json
   - `bili33333-merged`：作者 3.0.0 原版带全部 5 个真机 bug（buvid/WBI/defaultFavId/setting/readJson）→ 全部修复（同 2.0.1 方案 + 种子 16 key）3.0.0→**3.0.1**。
 - **实验性插件**：`creative-ai-companion`（readJson memo + callLlm/transformLyrics await）、`creative-music-quiz`（readJson/computeSeekMs memo）、`creative-ambient-bridge`（readHistory async 化 + 6 处 await）、`creative-autoeq`（4 处 await），各 1.0.0→**1.0.1**。
 - **门禁**：新增 `test_kvawait.cjs` 静态扫描（全 26 插件：裸读必须 await / .then / async return / 种子回调，违例即 FAIL），加入 sync_upstream.py TESTS；15+2 套测试全量 PASS（vip_badge 49、jo 28、lx_cache 16、sd 系 93、bili 17、kvawait 全绿）。
+
+### 5.75 重复返回入口去重 + 汽水空数据骨架屏修复（2026-12-18）
+- **喜马拉雅 / 帆书 双返回首页（FIX-DOUBLE-BACK）**：两个插件的子页同时用 `pageHead()`（headerActions 返回按钮）+ `backBar()`（页内返回芯片）两套返回入口，宿主渲染 headerActions 时出现「两个返回首页」。修复：`pageHead()` 不再放返回按钮，只透传 extra 动作；返回统一由 `backBar()`（内容 block，宿主必定渲染）提供。喜马拉雅 3.0.1→**3.0.2**、帆书 3.0.1→**3.0.2**。新增 `test_double_back.cjs`。
+  - 全仓排查：bili 系列用后置 IIFE patch（含 `alreadyHasBack` 检测）+ 原生 header 无通用返回按钮，不存在重复；其余平台无双返回结构。
+- **汽水音乐卡骨架屏续修（SD-EMPTY-SECTION）**：定位到确定性缺陷——`getHomeSections` 无数据/异常/超时路径全部返回裸 `[]`，宿主把空 sections 判定为「内容还没到」而持续显示骨架屏，表现为「卡几分钟、点右上角刷新才出」。修复：
+  1. `buildHomeSectionsList([],[])` 返回明确的 `empty_state` section（带重试提示），不再返回裸 `[]`；
+  2. 外层 home 超时兜底同样返回 `empty_state` section（与 lib 页超时页一致）；
+  3. `recordDiagStart` 诊断落盘改 fire-and-forget，不再给每次拉取入口追加最多 400ms 阻塞（诊断纯旁路）。
+  - 1.4.13→**1.4.14**（SD_VERSION 同步）。新增 `test_sd_empty_section.cjs`。
+- 20 套门禁全量 PASS（新增 double_back 18 项、sd_empty_section 11 项）。

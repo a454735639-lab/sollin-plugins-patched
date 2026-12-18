@@ -17,7 +17,7 @@
 
 const SOURCE = 'fanshu';
 const PLUGIN_NAME = '帆书（樊登读书）';
-const PLUGIN_VERSION = '3.0.1';
+const PLUGIN_VERSION = '3.0.2';
 const PAGE_REV = '20261215D';
 
 // 帆书网关 AES-256-ECB 密钥（32 字节，来自官网前端打包代码，仅用于请求/响应加解密）
@@ -1292,20 +1292,10 @@ function backBar(loc) {
 }
 
 function pageHead(loc, extra) {
-  const actions = [];
-  if (loc && loc.kind !== 'root') {
-    actions.push({
-      id: 'fs_back',
-      actionId: 'goBack',
-      label: backLabel(loc),
-      iconName: 'back',
-      payload: { to: backTarget(loc) }
-    });
-  }
-  (extra || []).forEach(function (item) {
-    actions.push(item);
-  });
-  return actions;
+  // 去重（FIX-DOUBLE-BACK）：返回入口统一由 backBar() 的页内返回芯片提供——
+  // 它是内容 block，宿主必定渲染；headerActions 里的返回按钮在部分宿主不渲染，
+  // 而在能渲染的宿主上会与 backBar 同时出现「两个返回首页」。这里不再放返回按钮。
+  return (extra || []).slice();
 }
 
 function pagerBar(id, actionId, basePayload, page, hasMore) {

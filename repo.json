@@ -1,7 +1,7 @@
 {
   "name": "Extension Registry",
   "description": "Extension package index.",
-  "updatedAt": "2026-12-18T02:20:51.000Z",
+  "updatedAt": "2026-12-18T02:51:34.000Z",
   "plugins": [
     {
       "id": "sollin.plugin.lx_loader",
@@ -72,11 +72,11 @@
     {
       "id": "sollin.plugin.platform_sd",
       "name": "汽水音乐 (SD)",
-      "version": "1.4.13",
+      "version": "1.4.14",
       "category": "音乐平台 SDK",
       "description": "汽水曲库扩展，支持扫码登录、推荐漫游、歌单、搜索与歌词",
       "author": "Community",
-      "sha256": "05673aebbbfe47d92683e423bb38ad6aa07b29d019054fe9c93d96eca37f98cf",
+      "sha256": "abc1359068943339371a772b3041f5731be33ed0b7dafa4dc981e3c696f10e68",
       "minApiVersion": 1,
       "slpUrl": "platform-sd.slp"
     },
@@ -226,10 +226,10 @@
     {
       "id": "sollin.plugin.platform_ximalaya",
       "name": "喜马拉雅听书",
-      "version": "3.0.1",
+      "version": "3.0.2",
       "category": "有声书平台 SDK",
       "description": "喜马拉雅听书改版（基于 1.2.5）：账号信息置顶首页，已登录时收起为小图标按钮、点开再展开；首页「发现分类」提供最热/免费/付费/最近更新四类官方榜单；内嵌搜索、专辑 ID 直开、按集数范围跳转（一次铺 20 段）、章节列表逐集在醒目位置标注免费/付费与明确的返回上一级。VIP 权益由账号本身决定，插件不绕过付费。（已移除新闻专区，恢复 2.4.4 原版功能）",
-      "sha256": "2b0ff2fb5bed6333a81d56444b161099fb7ff13d2f54d67691d2d028d3899a1a",
+      "sha256": "679bce60654d3ed889b0695652435d12f5614497c9ec93971addae01663fd130",
       "minApiVersion": 1,
       "slpUrl": "platform-ximalaya.slp"
     },
@@ -247,11 +247,11 @@
     {
       "id": "sollin.plugin.platform_fanshu",
       "name": "帆书（樊登读书）",
-      "version": "3.0.1",
+      "version": "3.0.2",
       "category": "有声书平台 SDK",
       "description": "帆书（樊登读书）插件：官方 App 风格首页（频道 tab / 今日推荐 / 快捷入口 / 新书三列网格 / 分类 / TOP10 榜单），书目与课程列表自动补查并标注「免费」；支持手机号短信验证码登录、手机号密码登录与网页 Token 备用登录；浏览樊登讲书 / 非凡精读馆 / 李蕾讲经典 / 课程，权益逐项标注免费 / 试听 / 完整版 / 需购买；音频直连播放，不返回自定义请求头、不绕过付费；暂不支持全局搜索。",
       "author": "Community",
-      "sha256": "a1a2139298da287148e6f6a6d5cc072acacb49dd7057f6ea818624b43eaa7826",
+      "sha256": "310bd54191b10ae5e34405db8b8c82173b10a92cf512c958bd62f913c6cb3163",
       "minApiVersion": 2,
       "slpUrl": "platform-fanshu.slp"
     },

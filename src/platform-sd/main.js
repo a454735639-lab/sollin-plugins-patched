@@ -340,7 +340,7 @@
   // SD-KV-CHUNK: 宿主 storage 对单个值大小/写入时长可能有限制（快照、模式列表这类
   // 20KB+ 的 JSON 会写失败或超时，且错误被静默吞掉 → 重建实例后永远读不到缓存）。
   // SD-VER-STAMP: 界面可见版本标识，用于真机确认升级是否真正安装成功。
-  const SD_VERSION = '1.4.13';
+  const SD_VERSION = '1.4.14';
   // SD-DIAG: 页面拉取面包屑 —— 记录宿主每次调用首页/曲库页的时间、耗时与数据来源（快照/网络），
   // 并显示在曲库页底部诊断块与首页推荐标题尾部。用于真机判断「卡骨架屏期间宿主到底有没有调用插件」。
   // 入站即记一条「入」并立即落盘（≤400ms），即使调用中途 VM 被杀也会留下痕迹；
@@ -387,7 +387,9 @@
   }
   function recordDiagStart(fn) {
     diagPush(fn, '入', 0);
-    return diagPersistNow();
+    // 诊断是纯旁路取证：不 await 落盘，避免给每次首页/曲库拉取的入口追加最多 400ms 阻塞。
+    try { Promise.resolve(diagPersistNow()).catch(function () {}); } catch (_) {}
+    return Promise.resolve();
   }
   function diagSummary(n) {
     const items = n ? diagLog.slice(-n) : diagLog;
@@ -2929,6 +2931,16 @@
         }))
       });
     }
+    // SD-EMPTY-SECTION: 绝不返回裸 []。宿主把空 sections 当作「内容还没到」而持续显示骨架屏，
+    // 这正是「卡几分钟、点刷新才出」的成因之一。返回明确的空态 section 让宿主结束骨架屏。
+    if (!sections.length) {
+      sections.push({
+        id: 'sd_home_empty',
+        type: 'empty_state',
+        title: '暂无推荐内容',
+        subtitle: '网络较慢或尚未登录。点右上角刷新可重试，重试会读取已缓存的推荐。'
+      });
+    }
     return sections;
   }
 
@@ -4646,7 +4658,13 @@
     ).catch(function (e) {
       if (e && String(e && e.message || '').indexOf('请求超时') !== -1) {
         diagAppendTimeout('home');
-        return [];
+        // SD-EMPTY-SECTION: 返回裸 [] 会让宿主一直当「加载中」显示骨架屏；给出明确空态结束骨架。
+        return [{
+          id: 'sd_home_timeout',
+          type: 'empty_state',
+          title: '加载超时',
+          subtitle: '网络较慢或请求长时间未返回。点右上角刷新即可——已完成的请求已缓存，重试通常秒开。'
+        }];
       }
       throw e;
     });

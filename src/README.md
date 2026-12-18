@@ -14,7 +14,7 @@
 | `platform-kw/` | `sollin.plugin.platform_kw` | 1.6.0 | 酷我音乐 (KW) | `platform-kw.slp` | `main.js`, `manifest.json` |
 | `platform-kg/` | `sollin.plugin.platform_kg` | 1.11.1 | 酷狗音乐 (KG) | `platform-kg.slp` | `main.js`, `manifest.json` |
 | `platform-mg/` | `sollin.plugin.platform_mg` | 1.5.0 | 咪咕音乐 (MG) | `platform-mg.slp` | `main.js`, `manifest.json` |
-| `platform-sd/` | `sollin.plugin.platform_sd` | 1.4.13 | 汽水音乐 (SD) | `platform-sd.slp` | `main.js`, `manifest.json` |
+| `platform-sd/` | `sollin.plugin.platform_sd` | 1.4.14 | 汽水音乐 (SD) | `platform-sd.slp` | `main.js`, `manifest.json` |
 | `platform-jo/` | `sollin.plugin.platform_jo` | 1.0.2 | JOOX 音乐 (JO) | `platform-jo.slp` | `main.js`, `manifest.json` |
 | `platform-am/` | `sollin.plugin.platform_am` | 1.4.2 | Apple Music (AM) | `platform-am.slp` | `main.js`, `manifest.json` |
 | `platform-bili/` | `sollin.plugin.platform_bili` | 2.0.2 | 哔哩哔哩音乐 (BILI) | `platform-bili.slp` | `icon.png`, `main.js`, `manifest.json` |
@@ -27,9 +27,9 @@
 | `creative-ai-companion/` | `sollin.plugin.ai_companion` | 1.0.1 | AI 音乐副驾驶 & 歌词工坊（实验性） | `creative-ai-companion.slp` | `main.js`, `manifest.json` |
 | `creative-listening-insights/` | `sollin.plugin.listening_insights` | 1.0.0 | 听歌洞察 & 元数据刮削官（实验性） | `creative-listening-insights.slp` | `main.js`, `manifest.json` |
 | `creative-ambient-bridge/` | `sollin.plugin.ambient_bridge` | 1.0.1 | 氛围灯 & 智能联动桥（实验性） | `creative-ambient-bridge.slp` | `main.js`, `manifest.json` |
-| `platform-ximalaya/` | `sollin.plugin.platform_ximalaya` | 3.0.1 | 喜马拉雅听书 | `platform-ximalaya.slp` | `README.md`, `icon.png`, `main.js`, `manifest.json` |
+| `platform-ximalaya/` | `sollin.plugin.platform_ximalaya` | 3.0.2 | 喜马拉雅听书 | `platform-ximalaya.slp` | `README.md`, `icon.png`, `main.js`, `manifest.json` |
 | `platform-applepodcast/` | `sollin.plugin.applepodcast` | 3.0.1 | Apple Podcasts | `platform-applepodcast.slp` | `README.md`, `icon.png`, `main.js`, `manifest.json` |
-| `platform-fanshu/` | `sollin.plugin.platform_fanshu` | 3.0.1 | 帆书（樊登读书） | `platform-fanshu.slp` | `README.md`, `icon.png`, `main.js`, `manifest.json` |
+| `platform-fanshu/` | `sollin.plugin.platform_fanshu` | 3.0.2 | 帆书（樊登读书） | `platform-fanshu.slp` | `README.md`, `icon.png`, `main.js`, `manifest.json` |
 | `bili33333-merged/` | `sollin.plugin.bili33333` | 3.0.1 | 哔哩哔哩音乐 (BILI) 合并版 | `bili33333-merged.slp` | `README.md`, `icon.png`, `main.js`, `manifest.json` |
 | `platform-sp/` | `sollin.plugin.platform_sp` | 1.1.1 | Spotify (SP) | `platform-sp.slp` | `main.js`, `manifest.json` |
 | `platform-yt/` | `sollin.plugin.platform_yt` | 1.2.1 | YouTube Music (YT) | `platform-yt.slp` | `main.js`, `manifest.json` |
