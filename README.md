@@ -828,3 +828,8 @@ https://raw.githubusercontent.com/<你的用户名>/<仓库名>/main/repo.json
   3. `recordDiagStart` 诊断落盘改 fire-and-forget，不再给每次拉取入口追加最多 400ms 阻塞（诊断纯旁路）。
   - 1.4.13→**1.4.14**（SD_VERSION 同步）。新增 `test_sd_empty_section.cjs`。
 - 20 套门禁全量 PASS（新增 double_back 18 项、sd_empty_section 11 项）。
+
+### 5.76 汽水补齐 onActivate 激活钩子（2026-12-18）
+- **线索**：用户反馈卡骨架屏时「连底部诊断记录都看不到，要点刷新才看到」——说明宿主在卡住期间根本没渲染插件任何输出，而非插件返回空内容。符合「宿主等待插件激活就绪信号超时后放弃渲染首次结果」。
+- **根因**：21 个插件中唯独 `platform-sd` 没有实现宿主生命周期钩子 `onActivate`（其余全有）。宿主加载插件后调用它判定就绪；SD 缺失 → 宿主一直显示占位骨架，只有点刷新走强制重载路径才渲染。
+- **修复**（SD-ONACTIVATE，1.4.14→**1.4.15**）：补 `onActivate()`，立即返回 `{ok:true}`（不 await 任何预热，避免宿主短超时）；后台轻量预热 deviceId 种子与偏好模式（带硬超时），为首次拉取提速。新增 `test_sd_onactivate.cjs`。

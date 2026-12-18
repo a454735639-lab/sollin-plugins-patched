@@ -340,7 +340,7 @@
   // SD-KV-CHUNK: 宿主 storage 对单个值大小/写入时长可能有限制（快照、模式列表这类
   // 20KB+ 的 JSON 会写失败或超时，且错误被静默吞掉 → 重建实例后永远读不到缓存）。
   // SD-VER-STAMP: 界面可见版本标识，用于真机确认升级是否真正安装成功。
-  const SD_VERSION = '1.4.14';
+  const SD_VERSION = '1.4.15';
   // SD-DIAG: 页面拉取面包屑 —— 记录宿主每次调用首页/曲库页的时间、耗时与数据来源（快照/网络），
   // 并显示在曲库页底部诊断块与首页推荐标题尾部。用于真机判断「卡骨架屏期间宿主到底有没有调用插件」。
   // 入站即记一条「入」并立即落盘（≤400ms），即使调用中途 VM 被杀也会留下痕迹；
@@ -3342,6 +3342,21 @@
 
   globalThis.sollinPlugin = {
     account: accountApi,
+
+    // SD-ONACTIVATE: 21 个插件中唯独 SD 缺少宿主生命周期钩子「激活成功」信号。
+    // 症状：冷启动宿主显示占位骨架（标题「汽水音乐 (SD)」）、不渲染任何插件内容（连诊断块都没有），
+    // 点右上角刷新走强制重载才出——符合宿主等待 onActivate 超时后放弃渲染首次结果。
+    // 这里返回 {ok:true} 告知宿主插件已就绪；并在后台轻量预热（带超时、不阻塞激活返回）。
+    onActivate() {
+      try { host.log('info', '汽水音乐插件已激活 v' + SD_VERSION); } catch (_) {}
+      // 立即返回激活成功信号——宿主可能对此钩子有短超时，绝不 await 任何东西。
+      // 预热全部放后台（带超时），首屏 getLibraryPage 可直接命中 KV，减少首次等待。
+      try {
+        if (deviceIdSeed) raceTimeout(deviceIdSeed, 900, null).catch(function () {});
+        raceTimeout(Promise.resolve(ensurePrefModeLoaded()), 600, null).catch(function () {});
+      } catch (_) {}
+      return Promise.resolve({ ok: true });
+    },
 
     async onToggleFavorite(args) {
       if (!args || !args.track) return null;
