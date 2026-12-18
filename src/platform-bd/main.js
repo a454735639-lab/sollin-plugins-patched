@@ -22,11 +22,14 @@
     { id: '85', label: '老歌' }
   ];
 
+  const cachedKids = Object.create(null);
+  let kidsState = { mode: 'hot', page: 1 };
   const LIB_MODES = [
     { id: 'discover', label: '推荐首页' },
     { id: 'daily', label: '潮趣日推' },
     { id: 'fm', label: '私人 FM' },
     { id: 'charts', label: '排行榜' },
+    { id: 'kids', label: '儿歌' },
     { id: 'explore', label: '歌单广场' },
     { id: 'mine', label: '我的音乐' }
   ];
@@ -1733,6 +1736,126 @@
   // Exported Plugin
   // ---------------------------------------------------------------------------
 
+  // ====== 儿歌：仿「歌单广场」模式（排序 chips + 单一内容区 + 分页 chips，同 action 靠 payload 切换）======
+  const bd_KIDS_PAGE_SIZE = 20;
+  const bd_KIDS_SPECS = {
+    hot: { type: 'playlist', query: '儿歌' },
+    new: { type: 'playlist', query: '儿童歌曲' },
+    songs: { type: 'song', query: '儿歌' }
+  };
+
+  async function bd_kidsFetch(mode, page) {
+    const spec = bd_KIDS_SPECS[mode] || bd_KIDS_SPECS.hot;
+    const cacheKey = 'kids:' + mode + ':' + page;
+    const cached = cachedKids[cacheKey];
+    if (cached) return cached;
+    let out = { list: [], hasMore: false, rawTracks: [] };
+    try {
+      const res = await globalThis.sollinPlugin.search({ query: spec.query, type: spec.type, page: page, limit: bd_KIDS_PAGE_SIZE }).catch(() => ({}));
+      const isSong = spec.type === 'song';
+      const raw = isSong ? ((res && res.tracks) || []) : ((res && res.playlists) || []);
+      const list = isSong
+        ? raw.map((t, i) => ({
+            id: t.id, title: t.title, artist: t.artist, album: t.album,
+            coverUrl: t.coverUrl, quality: t.quality,
+            actionId: 'playKidsTrack', payload: { page: page, index: i }
+          }))
+        : raw.map((p) => ({
+            id: p.id, title: p.name, artist: p.author, playCount: p.playCount,
+            coverUrl: p.coverUrl,
+            actionId: 'openPlaylist',
+            payload: { playlistId: p.id, name: p.name, coverUrl: p.coverUrl, origin: 'kids' }
+          }));
+      out = {
+        list: list,
+        rawTracks: isSong ? raw : [],
+        hasMore: !!(res && res.hasMore)
+      };
+    } catch (_) {}
+    cachedKids[cacheKey] = out;
+    return out;
+  }
+
+  function bd_buildKidsPage(mode, page, data) {
+    kidsState = { mode: mode || 'hot', page: Number(page || 1) };
+    const list = (data && data.list) || [];
+    const hasMore = !!(data && data.hasMore);
+    const isSong = kidsState.mode === 'songs';
+    const labels = { hot: '热门儿歌歌单', new: '最新儿歌歌单', songs: '儿歌单曲' };
+    const modeLabel = labels[kidsState.mode] || labels.hot;
+    const sortChips = {
+      id: 'bd_kids_sort_chips',
+      type: 'chips_bar',
+      chips: [
+        { id: 'kids_hot', label: '热门儿歌', selected: kidsState.mode === 'hot', actionId: 'openKids', payload: { mode: 'hot', page: 1 } },
+        { id: 'kids_new', label: '最新儿歌', selected: kidsState.mode === 'new', actionId: 'openKids', payload: { mode: 'new', page: 1 } },
+        { id: 'kids_songs', label: '儿歌单曲', selected: kidsState.mode === 'songs', actionId: 'openKids', payload: { mode: 'songs', page: 1 } }
+      ]
+    };
+    const blocks = [
+    {
+      id: 'bd_kids_mode_chips',
+      type: 'chips_bar',
+      chips: [
+        { id: 'kids_home', label: '推荐首页', selected: false, actionId: 'libSelect', payload: { mode: 'discover', page: 1 } },
+        { id: 'kids_cur', label: '儿歌', selected: true, actionId: 'openKids', payload: { mode: kidsState.mode, page: kidsState.page } },
+        { id: 'kids_charts', label: '排行榜', selected: false, actionId: 'libSelect', payload: { mode: 'charts', page: 1 } }
+      ]
+    },
+      sortChips
+    ];
+    if (list.length) {
+      if (isSong) {
+        blocks.push({
+          id: 'bd_kids_songs',
+          type: 'media_list',
+          title: modeLabel + '（第 ' + kidsState.page + ' 页）',
+          items: list.map((t, i) => ({
+            id: t.id,
+            title: t.title,
+            subtitle: t.artist + (t.album ? ' · ' + t.album : ''),
+            coverUrl: t.coverUrl,
+            actionId: 'playKidsTrack',
+            payload: { page: kidsState.page, index: i },
+            presentation: { badges: t.quality ? [{ text: String(t.quality).toUpperCase() }] : [] }
+          }))
+        });
+      } else {
+        blocks.push({
+          id: 'bd_kids_grid',
+          type: 'dial_grid',
+          title: modeLabel + '（第 ' + kidsState.page + ' 页）',
+          columns: 2,
+          items: list.map((p) => ({
+            id: 'kpl_' + p.id,
+            title: p.title,
+            subtitle: p.playCount ? ('▶ ' + p.playCount) : p.artist,
+            coverUrl: p.coverUrl,
+            actionId: 'openCollection',
+            payload: { collectionId: p.id, title: p.title },
+            presentation: { badges: p.playCount ? [{ text: '▶ ' + p.playCount }] : [] }
+          }))
+        });
+      }
+      const pager = [];
+      if (kidsState.page > 1) {
+        pager.push({ id: 'kids_prev', label: '← 上一页', selected: false, actionId: 'openKids', payload: { mode: kidsState.mode, page: kidsState.page - 1 } });
+      }
+      pager.push({ id: 'kids_cur', label: '第 ' + kidsState.page + ' 页', selected: true, actionId: 'openKids', payload: { mode: kidsState.mode, page: kidsState.page } });
+      if (hasMore) {
+        pager.push({ id: 'kids_next', label: '下一页 →', selected: false, actionId: 'openKids', payload: { mode: kidsState.mode, page: kidsState.page + 1 } });
+      }
+      blocks.push({ id: 'bd_kids_pager', type: 'chips_bar', chips: pager });
+    } else {
+      blocks.push({ id: 'bd_kids_empty', type: 'empty_state', title: '儿歌内容暂不可用', subtitle: '请检查网络后重试' });
+    }
+    return {
+      id: 'bd_kids_' + kidsState.mode + '_' + kidsState.page,
+      title: '波点音乐 · 儿歌',
+      subtitle: modeLabel,
+      blocks: blocks
+    };
+  }
   globalThis.sollinPlugin = {
     account: accountApi,
 
@@ -2067,6 +2190,10 @@
       const chip = args && args.filterChipId ? str(args.filterChipId) : '';
       if (chip) {
         const hit = LIB_MODES.find(function (m) { return 'bd_m_' + m.id === chip || m.id === chip; });
+        if (hit && hit.id === 'kids') {
+          const d = await bd_kidsFetch('hot', 1);
+          return bd_buildKidsPage('hot', 1, d);
+        }
         if (hit) return buildLibraryPage(hit.id, libState.categoryId, 1);
       }
       return buildLibraryPage(libState.mode, libState.categoryId, libState.page);
@@ -2095,6 +2222,18 @@
         }
       }
 
+      if (actionId === 'openKids') {
+        const mode = String(payload.mode || kidsState.mode || 'hot');
+        const page = Math.max(1, Number(payload.page || 1));
+        const data = await bd_kidsFetch(mode, page);
+        return { page: bd_buildKidsPage(mode, page, data), replacePage: true };
+      }
+      if (actionId === 'playKidsTrack') {
+        const page = Math.max(1, Number(payload.page || 1));
+        const d = cachedKids['kids:songs:' + page];
+        const tracks = (d && d.rawTracks) || [];
+        return { playTracks: tracks, startIndex: Number(payload.index || 0) };
+      }
       if (actionId === 'libSelect') {
         return { page: await buildLibraryPage(payload.mode, libState.categoryId, payload.page || 1), replacePage: true };
       }

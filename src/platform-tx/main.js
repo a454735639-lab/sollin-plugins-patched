@@ -380,7 +380,9 @@
   let cachedNewSongs = null;
   let cachedRecommendPlaylists = null;
   let cachedHomeFeedPlaylists = null;
+  const cachedKidsSongs = {};
   let squareState = { sortId: '-1', tagId: '', tagName: '', page: 1 };
+  let kidsState = { mode: 'hot' }; // hot | new | songs
   let lastPlaylistOrigin = 'recommend';
 
   function nowSec() {
@@ -1777,6 +1779,13 @@
           payload: { topId: 26 }
         },
         {
+          id: 'mode_kids',
+          label: '儿歌',
+          selected: mode === 'kids',
+          actionId: 'openKids',
+          payload: { mode: 'hot' }
+        },
+        {
           id: 'mode_mine',
           label: '我的歌单',
           selected: mode === 'mine',
@@ -2125,12 +2134,13 @@
     const extraHeaderActions = (opts && opts.extraHeaderActions) || [];
     const playPayloadBase = (opts && opts.playPayloadBase) || {};
     const extraBlocks = (opts && opts.extraBlocks) || [];
+    const hideBack = Boolean(opts && opts.hideBack);
     return {
       id,
       title,
       subtitle,
       headerActions: [
-        { id: backActionId, label: backLabel, iconName: 'back', payload: {} },
+        ...(hideBack ? [] : [{ id: backActionId, label: backLabel, iconName: 'back', payload: {} }]),
         ...extraHeaderActions,
         ...(tracks.length
           ? [{
@@ -4828,7 +4838,135 @@
         const tracks = await fetchBoardTracks(topId);
         return { playTracks: tracks, startIndex: Number(payload.index || 0) };
       }
-      return {};
+      // ====== 儿歌：完全仿「歌单广场」buildSquarePage 模式 ======
+      // 官方「儿歌」歌单分类 categoryId=131；sortId: 2=最新 3=最热
+      // 交互与歌单广场同构：顶部 buildModeChips + 排序 chips + 单一内容区 + 分页 chips，
+      // 所有 chips 的 actionId 均为 openKids，靠 payload{mode,page} 切换，page.id 动态拼接。
+      const KIDS_PAGE_SIZE = 20;
+
+      async function kidsFetchPls(sortId, page) {
+        const sin = (page - 1) * KIDS_PAGE_SIZE;
+        const cacheKey = 'kidspl:' + sortId + ':' + page;
+        const cached = cachedKidsSongs[cacheKey];
+        if (cached) return cached;
+        let out = { list: [], hasMore: false };
+        try {
+          const resp = await host.net.request({
+            url: 'https://c.y.qq.com/splcloud/fcgi-bin/fcg_get_diss_by_tag.fcg?picmid=1&rnd=0.1&g_tk=5381&loginUin=0&hostUin=0&format=json&inCharset=utf8&outCharset=utf-8&notice=0&platform=yqq.json&needNewCode=0&categoryId=131&sortId=' + sortId + '&sin=' + sin + '&ein=' + (sin + KIDS_PAGE_SIZE - 1),
+            method: 'GET',
+            headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)', Referer: 'https://y.qq.com/' }
+          });
+          const body = (resp && resp.body) || {};
+          const rawList = (body.data && body.data.list) || [];
+          const pls = rawList.map(x => ({
+            id: String(x.dissid || ''),
+            name: decodeHtml(x.dissname || '儿歌歌单'),
+            author: decodeHtml((x.creator && x.creator.name) || ''),
+            coverUrl: normalizeCover(x.imgurl || ''),
+            playCount: x.listennum ? formatPlayCount(x.listennum) : ''
+          })).filter(p => p.id);
+          out = { list: pls, hasMore: rawList.length >= KIDS_PAGE_SIZE };
+        } catch (_) {}
+        cachedKidsSongs[cacheKey] = out;
+        return out;
+      }
+
+      async function kidsFetchSongs(page) {
+        const cacheKey = 'kids:songs:' + page;
+        const cached = cachedKidsSongs[cacheKey];
+        if (cached) return cached;
+        const res = await globalThis.sollinPlugin.search({ query: '儿歌', type: 'song', page: page, limit: KIDS_PAGE_SIZE }).catch(() => ({ tracks: [] }));
+        const tracks = (res && res.tracks) || [];
+        const out = { list: tracks, hasMore: !!(res && res.hasMore) || tracks.length >= KIDS_PAGE_SIZE };
+        cachedKidsSongs[cacheKey] = out;
+        return out;
+      }
+
+      function buildKidsPage(mode, page, data) {
+        kidsState = { mode: String(mode || 'hot'), page: Number(page || 1) };
+        const list = (data && data.list) || [];
+        const hasMore = !!(data && data.hasMore);
+        const modeLabel = kidsState.mode === 'hot' ? '官方最热' : (kidsState.mode === 'new' ? '官方最新' : '儿歌单曲');
+
+        const sortChips = {
+          id: 'tx_kids_sort_chips',
+          type: 'chips_bar',
+          chips: [
+            { id: 'kids_hot', label: '官方最热', selected: kidsState.mode === 'hot', actionId: 'openKids', payload: { mode: 'hot', page: 1 } },
+            { id: 'kids_new', label: '官方最新', selected: kidsState.mode === 'new', actionId: 'openKids', payload: { mode: 'new', page: 1 } },
+            { id: 'kids_songs', label: '儿歌单曲', selected: kidsState.mode === 'songs', actionId: 'openKids', payload: { mode: 'songs', page: 1 } }
+          ]
+        };
+
+        const blocks = [buildModeChips('kids'), sortChips];
+        if (list.length) {
+          if (kidsState.mode === 'songs') {
+            blocks.push({
+              id: 'tx_kids_songs',
+              type: 'media_list',
+              title: modeLabel + '儿歌（第 ' + kidsState.page + ' 页）',
+              items: list.map((t, i) => ({
+                id: t.id,
+                title: t.title,
+                subtitle: t.artist + (t.album ? ' · ' + t.album : ''),
+                coverUrl: t.coverUrl,
+                actionId: 'playKidsTrack',
+                payload: { page: kidsState.page, index: i },
+                presentation: { badges: t.quality ? [{ text: t.quality.toUpperCase() }] : [] }
+              }))
+            });
+          } else {
+            blocks.push({
+              id: 'tx_kids_grid',
+              type: 'dial_grid',
+              title: modeLabel + '儿歌歌单（第 ' + kidsState.page + ' 页）',
+              columns: 2,
+              items: list.map(p => ({
+                id: 'kpl_' + p.id,
+                title: p.name,
+                subtitle: p.playCount ? ('▶ ' + p.playCount) : p.author,
+                coverUrl: p.coverUrl,
+                actionId: 'openPlaylist',
+                payload: { playlistId: p.id, name: p.name, coverUrl: p.coverUrl, origin: 'kids' },
+                presentation: { badges: p.playCount ? [{ text: '▶ ' + p.playCount }] : [] }
+              }))
+            });
+          }
+          const pagerChips = [];
+          if (kidsState.page > 1) {
+            pagerChips.push({ id: 'kids_prev', label: '← 上一页', selected: false, actionId: 'openKids', payload: { mode: kidsState.mode, page: kidsState.page - 1 } });
+          }
+          pagerChips.push({ id: 'kids_cur', label: '第 ' + kidsState.page + ' 页', selected: true, actionId: 'openKids', payload: { mode: kidsState.mode, page: kidsState.page } });
+          if (hasMore) {
+            pagerChips.push({ id: 'kids_next', label: '下一页 →', selected: false, actionId: 'openKids', payload: { mode: kidsState.mode, page: kidsState.page + 1 } });
+          }
+          blocks.push({ id: 'tx_kids_pager', type: 'chips_bar', chips: pagerChips });
+        } else {
+          blocks.push({ id: 'tx_kids_empty', type: 'empty_state', title: '儿歌内容暂不可用', subtitle: '请检查网络后重试' });
+        }
+
+        return {
+          id: 'tx_kids_' + kidsState.mode + '_' + kidsState.page,
+          title: 'QQ 音乐 · 儿歌',
+          subtitle: modeLabel + '儿歌',
+          blocks: blocks
+        };
+      }
+
+      if (actionId === 'openKids') {
+        const mode = String(payload.mode || kidsState.mode || 'hot');
+        const page = Math.max(1, Number(payload.page || 1));
+        const data = mode === 'songs'
+          ? await kidsFetchSongs(page)
+          : await kidsFetchPls(mode === 'new' ? 2 : 3, page);
+        return { page: buildKidsPage(mode, page, data) };
+      }
+      if (actionId === 'playKidsTrack') {
+        const page = Math.max(1, Number(payload.page || 1));
+        const data = cachedKidsSongs['kids:songs:' + page];
+        const tracks = (data && data.list) || [];
+        return { playTracks: tracks, startIndex: Number(payload.index || 0) };
+      }
     },
 
     async testConnection() {

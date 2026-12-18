@@ -1,7 +1,7 @@
 {
   "name": "Extension Registry",
   "description": "Extension package index.",
-  "updatedAt": "2026-12-18T13:38:26.128074Z",
+  "updatedAt": "2026-12-18T17:15:28.000Z",
   "plugins": [
     {
       "id": "sollin.plugin.lx_loader",
@@ -17,66 +17,66 @@
     {
       "id": "sollin.plugin.platform_wy",
       "name": "网易云音乐 (WY)",
-      "version": "1.10.1",
+      "version": "1.10.2",
       "category": "音乐平台 SDK",
       "description": "网易云曲库扩展，支持账号登录、个性推荐、歌单、榜单与歌词（社区修复版：API 全链路 HTTPS）",
       "author": "Community",
-      "sha256": "fffa48a3a31b383cea7f3673497a27a5c794860996e3e7b1c94e947db631d7cf",
+      "sha256": "5985d2d99616beb01d50bc75d1705c5ea79885718b9c9d20104eb68b87ec3bc5",
       "minApiVersion": 1,
       "slpUrl": "platform-wy.slp"
     },
     {
       "id": "sollin.plugin.platform_tx",
       "name": "QQ 音乐 (TX)",
-      "version": "1.10.1",
+      "version": "1.10.2",
       "category": "音乐平台 SDK",
       "description": "QQ 曲库扩展，支持账号登录、个性推荐、歌单、榜单与歌词（社区修复版：API 全链路 HTTPS）",
       "author": "Community",
-      "sha256": "09a7e6cbe8e92efe58a0a5ecd94b39f8640d11207fad258ba886ca3b7cec0716",
+      "sha256": "7ffcd8cc609006c6226aaee8f733b21e15af1f3b02a2fd1c77b80b305dd3f98b",
       "minApiVersion": 1,
       "slpUrl": "platform-tx.slp"
     },
     {
       "id": "sollin.plugin.platform_kw",
       "name": "酷我音乐 (KW)",
-      "version": "1.6.0",
+      "version": "1.6.1",
       "category": "音乐平台 SDK",
       "description": "酷我曲库扩展，提供歌单广场、榜单、搜索与歌词（社区修复版：API 全链路 HTTPS）",
       "author": "Community",
-      "sha256": "089d4527e97885c819c7bd9558726e7536fa6a3971945207090f3a2649af4c19",
+      "sha256": "a957f01a94b50cb59fea0341450eaf16611f171d8ee4a83d482dd4ccb838a993",
       "minApiVersion": 1,
       "slpUrl": "platform-kw.slp"
     },
     {
       "id": "sollin.plugin.platform_kg",
       "name": "酷狗音乐 (KG)",
-      "version": "1.11.1",
+      "version": "1.11.2",
       "category": "音乐平台 SDK",
       "description": "酷狗曲库扩展，支持账号登录、推荐、歌单、榜单与歌词",
       "author": "Community",
-      "sha256": "7062865f0522ad274846e34e7a13a500e096d390bc2807a6a93b682778ac7eea",
+      "sha256": "6116da6e24e2136f35473e7a62c9c1a88733824c924f29f19f77e4f04ab76443",
       "minApiVersion": 1,
       "slpUrl": "platform-kg.slp"
     },
     {
       "id": "sollin.plugin.platform_mg",
       "name": "咪咕音乐 (MG)",
-      "version": "1.5.0",
+      "version": "1.5.1",
       "category": "音乐平台 SDK",
       "description": "咪咕曲库扩展，提供歌单广场、榜单、搜索与歌词（社区修复版：API 全链路 HTTPS）",
       "author": "Community",
-      "sha256": "7eae38bc3eef3cc1607b840dba3056564e0fb88925e5f7dc0cb1554ea30d3d09",
+      "sha256": "8702b2dbeb8760ec62450c892e1330f9d365a55dccf7de0762cf2128fd6ad874",
       "minApiVersion": 1,
       "slpUrl": "platform-mg.slp"
     },
     {
       "id": "sollin.plugin.platform_sd",
       "name": "汽水音乐 (SD)",
-      "version": "1.4.19",
+      "version": "1.4.20",
       "category": "音乐平台 SDK",
       "description": "汽水曲库扩展，支持扫码登录、推荐漫游、歌单、搜索与歌词",
       "author": "Community",
-      "sha256": "bf6990b2a0865016f96e222be3f2b967fce38a2968e039fd0c0a90c9bedd544e",
+      "sha256": "be528979b0ccf0d8b96a0683f30a99b0cd9ce79b7f3ee2338b8099f39eb594cf",
       "minApiVersion": 1,
       "slpUrl": "platform-sd.slp"
     },
@@ -116,11 +116,11 @@
     {
       "id": "sollin.plugin.platform_sp",
       "name": "Spotify (SP)",
-      "version": "1.1.1",
+      "version": "1.1.2",
       "category": "音乐平台 SDK",
       "description": "Spotify 曲库与资料库扩展：支持 OAuth PKCE / Refresh Token 登录与自动续期、个人歌单与收藏专辑、每日推荐、关注歌手新碟、私人漫游 FM、搜索与同步歌词。",
       "author": "Community",
-      "sha256": "110fb097c93f4bfcc6c483002da9b15a5edc7dc599c01702f6afc91e2ce67a5b",
+      "sha256": "b752ddcf56d33146880aa5b9ce47c2880ad7826dc570e89d1782881a10b02e9f",
       "minApiVersion": 1,
       "slpUrl": "platform-sp.slp"
     },
@@ -280,11 +280,11 @@
     {
       "id": "sollin.plugin.platform_bd",
       "name": "波点音乐 (BD)",
-      "version": "1.0.1",
+      "version": "1.0.2",
       "category": "音乐平台",
       "description": "波点音乐平台接入：支持扫码与凭证导入登录、个性化首页（潮趣日推/偶遇心动/宝藏歌单）、私人 FM 无限续播、官方排行榜与分类歌单广场、多类型搜索与热搜联想、个人音乐库、无损与标准音质播放、逐字歌词、播放历史回传与红心收藏同步。",
       "author": "Community",
-      "sha256": "7efebc57118ff07ff3c891fda7c0993458e27beb52b1d560d5ca036ec7d435b7",
+      "sha256": "af3bf5d542bcf66242aa95c06d1775c5a42db57879b34aa916353744f4aae664",
       "minApiVersion": 1,
       "slpUrl": "platform-bd.slp"
     },
