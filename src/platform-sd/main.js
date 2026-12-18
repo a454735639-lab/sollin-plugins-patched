@@ -340,7 +340,7 @@
   // SD-KV-CHUNK: 宿主 storage 对单个值大小/写入时长可能有限制（快照、模式列表这类
   // 20KB+ 的 JSON 会写失败或超时，且错误被静默吞掉 → 重建实例后永远读不到缓存）。
   // SD-VER-STAMP: 界面可见版本标识，用于真机确认升级是否真正安装成功。
-  const SD_VERSION = '1.4.17';
+  const SD_VERSION = '1.4.18';
   // SD-DIAG: 页面拉取面包屑 —— 记录宿主每次调用首页/曲库页的时间、耗时与数据来源（快照/网络），
   // 并显示在曲库页底部诊断块与首页推荐标题尾部。用于真机判断「卡骨架屏期间宿主到底有没有调用插件」。
   // 入站即记一条「入」并立即落盘（≤400ms），即使调用中途 VM 被杀也会留下痕迹；
@@ -3358,28 +3358,16 @@
     onActivate() {
       try { host.log('info', '汽水音乐插件已激活 v' + SD_VERSION); } catch (_) {}
       // 立即返回激活成功信号——宿主可能对此钩子有短超时，绝不 await 任何东西。
-      // 预热全部放后台（带超时），首屏 getLibraryPage 可直接命中 KV，减少首次等待。
+      // SD-NO-PREHEAT (1.4.18): 撤销 1.4.16 引入的 home/lib 快照后台预热。
+      // 真机两次回归（1.4.16 冷启动卡、1.4.17 刷出 2 秒后卡）证明该预热有害：
+      //   ① home 预热无条件覆盖 homeSnapshot（lib 却有 !libSnapshot 保护），后台读到的上次会话
+      //      陈旧快照会污染首屏刚拿到的正确数据；
+      //   ② 预热 fire-and-forget 与首屏 hook 竞争 KV 分片读 / 网络单飞槽位，拖慢首屏。
+      // 回到 1.4.15 形态：onActivate 只做 deviceId / prefMode 的轻量后台预热，不触碰内容快照。
+      // 内容快照一律由前台 hook 按需读取，避免任何后台路径覆盖内存造成冷启动二次渲染卡死。
       try {
         if (deviceIdSeed) raceTimeout(deviceIdSeed, 900, null).catch(function () {});
         raceTimeout(Promise.resolve(ensurePrefModeLoaded()), 600, null).catch(function () {});
-        // SD-ACTIVATE-PREHEAT: 宿主重建 VM 后紧跟的周期性重拉是本 bug 的高发点。
-        // 后台把持久化快照读进内存，使随后的 getHomeSections/getLibraryPage 命中内存秒回，
-        // 不必在宿主 hook 超时窗口内读分片 KV + 等网络。全部带超时、fire-and-forget。
-        raceTimeout(kvGetJsonRaw('home_snapshot'), 1200, null).then(function (entry) {
-          const d = entry && entry.data;
-          if (!d) return;
-          const feed = Array.isArray(d.feedTracks) ? d.feedTracks : [];
-          const pls = Array.isArray(d.playlists) ? d.playlists : [];
-          if (feed.length || pls.length) {
-            homeSnapshot = { feedTracks: feed, playlists: pls, at: Number(d.at) || 0 };
-          }
-        }).catch(function () {});
-        raceTimeout(kvGetJsonRaw('lib_snapshot'), 1200, null).then(function (entry) {
-          if (!libSnapshot) {
-            const s = libSnapshotFromEntry(entry, libSnapKey('', null));
-            if (s) libSnapshot = s;
-          }
-        }).catch(function () {});
       } catch (_) {}
       return Promise.resolve({ ok: true });
     },
@@ -3843,7 +3831,7 @@
       // 墙钟到点返回 null 后，前台又 await work(6s)，等于「先空转 850ms 再等」，冷启动从 4s 变 4.85s+
       // 且墙钟触发的 fallback 会额外发起网络，与 work 竞争单飞槽位。回到 1.4.15 已验证的直接赛跑路径：
       // 内存快照命中秒回、否则 KV 快照与网络赛跑（≤4s），无快照/失败给明确空态。
-      // 「几分钟后周期性重拉」交给 onActivate 预热内存快照（SD-ACTIVATE-PREHEAT）解决，不再靠墙钟。
+      // SD-NO-PREHEAT (1.4.18): 已移除 onActivate 内容快照预热（真机证伪，会污染首屏+竞争单飞槽位）。
       const out = await work;
       if (out && out.length) {
         lastGoodHomeSections = out;
