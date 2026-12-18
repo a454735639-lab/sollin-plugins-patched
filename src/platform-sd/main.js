@@ -3374,7 +3374,7 @@
       if (isSong) {
         blocks.push({
           id: 'sd_kids_songs',
-          type: 'media_list',
+          type: 'ranked_list',
           title: modeLabel + '（第 ' + kidsState.page + ' 页）',
           items: list.map((t, i) => ({
             id: t.id,
@@ -3383,7 +3383,10 @@
             coverUrl: t.coverUrl,
             actionId: 'playKidsTrack',
             payload: { page: kidsState.page, index: i },
-            presentation: { badges: t.quality ? [{ text: String(t.quality).toUpperCase() }] : [] }
+            presentation: {
+              rank: (kidsState.page - 1) * 20 + i + 1,
+              badges: t.quality ? [{ text: String(t.quality).toUpperCase() }] : []
+            }
           }))
         });
       } else {

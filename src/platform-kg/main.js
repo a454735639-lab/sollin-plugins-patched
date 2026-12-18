@@ -2696,6 +2696,40 @@
   };
 
   async function kg_kidsFetch(mode, page) {
+    if (mode === 'songs') {
+      const rk = 'kids:songs:' + page;
+      const rc = cachedKids[rk];
+      if (rc) return rc;
+      let rout = { list: [], rawTracks: [], hasMore: false };
+      try {
+        const resp = await host.net.request({
+          url: 'http://mobilecdnbj.kugou.com/api/v3/rank/song?version=9108&ranktype=1&plat=0&pagesize=20&area_code=1&page=' + page + '&rankid=225085&with_res_tag=0&show_portrait_mv=1',
+          method: 'GET'
+        });
+        const info = ((resp.body && resp.body.data) || {}).info || [];
+        const tracks = [];
+        const items = [];
+        for (let i = 0; i < info.length; i++) {
+          const raw = info[i];
+          const t = mapMobileSong(raw);
+          tracks.push(t);
+          const cur = (page - 1) * 20 + i + 1;
+          const last = Number(raw.last_sort || 0);
+          let trend = '';
+          if (!last || last <= 0) trend = '\u65b0';
+          else if (last > cur) trend = '\u2191' + (last - cur);
+          else if (last < cur) trend = '\u2193' + (cur - last);
+          items.push({
+            id: t.id, title: t.title, artist: t.artist, album: '',
+            coverUrl: t.coverUrl, quality: t.quality, trend: trend,
+            actionId: 'playKidsTrack', payload: { page: page, index: i }
+          });
+        }
+        rout = { list: items, rawTracks: tracks, hasMore: info.length >= 20 };
+      } catch (_) {}
+      cachedKids[rk] = rout;
+      return rout;
+    }
     const spec = kg_KIDS_SPECS[mode] || kg_KIDS_SPECS.hot;
     const cacheKey = 'kids:' + mode + ':' + page;
     const cached = cachedKids[cacheKey];
@@ -2732,7 +2766,7 @@
     const list = (data && data.list) || [];
     const hasMore = !!(data && data.hasMore);
     const isSong = kidsState.mode === 'songs';
-    const labels = { hot: '热门儿童歌单', new: '最新儿童歌单', songs: '儿童歌曲' };
+    const labels = { hot: '热门儿童歌单', new: '最新儿童歌单', songs: '官方儿歌榜' };
     const modeLabel = labels[kidsState.mode] || labels.hot;
     const sortChips = {
       id: 'kg_kids_sort_chips',
@@ -2740,7 +2774,7 @@
       chips: [
         { id: 'kids_hot', label: '热门儿童歌曲', selected: kidsState.mode === 'hot', actionId: 'openKids', payload: { mode: 'hot', page: 1 } },
         { id: 'kids_new', label: '最新儿童歌曲', selected: kidsState.mode === 'new', actionId: 'openKids', payload: { mode: 'new', page: 1 } },
-        { id: 'kids_songs', label: '儿童歌曲', selected: kidsState.mode === 'songs', actionId: 'openKids', payload: { mode: 'songs', page: 1 } }
+        { id: 'kids_songs', label: '官方儿歌榜', selected: kidsState.mode === 'songs', actionId: 'openKids', payload: { mode: 'songs', page: 1 } }
       ]
     };
     const blocks = [buildModeChips('kids'), sortChips];
@@ -2748,7 +2782,7 @@
       if (isSong) {
         blocks.push({
           id: 'kg_kids_songs',
-          type: 'media_list',
+          type: 'ranked_list',
           title: modeLabel + '（第 ' + kidsState.page + ' 页）',
           items: list.map((t, i) => ({
             id: t.id,
@@ -2757,7 +2791,13 @@
             coverUrl: t.coverUrl,
             actionId: 'playKidsTrack',
             payload: { page: kidsState.page, index: i },
-            presentation: { badges: t.quality ? [{ text: String(t.quality).toUpperCase() }] : [] }
+            presentation: {
+              rank: (kidsState.page - 1) * 20 + i + 1,
+              badges: [].concat(
+                t.trend ? [{ text: t.trend }] : [],
+                t.quality ? [{ text: String(t.quality).toUpperCase() }] : []
+              )
+            }
           }))
         });
       } else {
