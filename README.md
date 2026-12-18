@@ -833,3 +833,14 @@ https://raw.githubusercontent.com/<你的用户名>/<仓库名>/main/repo.json
 - **线索**：用户反馈卡骨架屏时「连底部诊断记录都看不到，要点刷新才看到」——说明宿主在卡住期间根本没渲染插件任何输出，而非插件返回空内容。符合「宿主等待插件激活就绪信号超时后放弃渲染首次结果」。
 - **根因**：21 个插件中唯独 `platform-sd` 没有实现宿主生命周期钩子 `onActivate`（其余全有）。宿主加载插件后调用它判定就绪；SD 缺失 → 宿主一直显示占位骨架，只有点刷新走强制重载路径才渲染。
 - **修复**（SD-ONACTIVATE，1.4.14→**1.4.15**）：补 `onActivate()`，立即返回 `{ok:true}`（不 await 任何预热，避免宿主短超时）；后台轻量预热 deviceId 种子与偏好模式（带硬超时），为首次拉取提速。新增 `test_sd_onactivate.cjs`。
+
+### 5.77 汽水周期性重拉卡骨架屏根治：前台 hook 硬墙钟（2026-12-18）
+- **线索**：1.4.15 补 `onActivate` 后冷启动恢复正常，但用户反馈「几分钟之后还是卡骨架屏，要手动刷新才出来」，且卡住时底部诊断记录同样看不到。
+- **根因**：冷启动/手动刷新时宿主愿意等首屏、KV/内存数据也热，hook 秒回；但宿主**周期性重拉**（播放几分钟后重建插件 VM）时，内存快照全丢，前台 `getHomeSections`/`getLibraryPage` 走 KV 分片读(1300ms)+网络赛跑(4000ms)、外层还有 10s/20s deadline，全部叠加后远超宿主对 hook 的硬超时（约 600ms~1s）→ 宿主直接放弃渲染 → 骨架屏。手动刷新走强制重载、数据已热才出来。
+- **修复**（SD-HOOK-DEADLINE，1.4.15→**1.4.16**）：
+  1. 新增 `withHookDeadline(work, 850ms, fallback)`：两个前台 hook 整体套硬墙钟，保证在宿主超时前返回；到点优先回「上次成功内容」(`lastGoodHomeSections`/`lastGoodLibPage`)，宿主立即渲染并结束骨架屏，慢任务后台继续跑完落 KV。
+  2. 真·冷启动（史上首次、无 lastGood）不被墙钟误降级：墙钟到点返回 null 后由下方 `await work`（含内部 4s 网络限时，6s 硬兜底）拿完整首屏，避免冷启动变空态（冷启动本就是好的）。
+  3. `onActivate` 追加 `SD-ACTIVATE-PREHEAT`：后台把持久化的 `home_snapshot`/`lib_snapshot` 读进内存（带 1.2s 超时、不阻塞激活），使 VM 重建后紧跟的重拉命中内存快照、0 等待。
+  4. 诊断新增「墙钟」面包屑（首字母 `墙`），用于真机确认是否走了超时回退路径。
+  5. 库页 `saveLibSnapshot` 保留 await 落盘（避免墙钟打断导致缓存不落盘）。
+- 新增 `test_sd_hook_deadline.cjs`（19 项：硬墙钟存在/阈值<1200ms/两 hook 均包裹/回退语义/onActivate 预热不阻塞/行为模拟），加入 sync_upstream.py TESTS；22 套门禁全量 PASS（sd_swr 24、sd_recovery 16 等）。
