@@ -340,62 +340,7 @@
   // SD-KV-CHUNK: 宿主 storage 对单个值大小/写入时长可能有限制（快照、模式列表这类
   // 20KB+ 的 JSON 会写失败或超时，且错误被静默吞掉 → 重建实例后永远读不到缓存）。
   // SD-VER-STAMP: 界面可见版本标识，用于真机确认升级是否真正安装成功。
-  const SD_VERSION = '1.4.18';
-  // SD-DIAG: 页面拉取面包屑 —— 记录宿主每次调用首页/曲库页的时间、耗时与数据来源（快照/网络），
-  // 并显示在曲库页底部诊断块与首页推荐标题尾部。用于真机判断「卡骨架屏期间宿主到底有没有调用插件」。
-  // 入站即记一条「入」并立即落盘（≤400ms），即使调用中途 VM 被杀也会留下痕迹；
-  // VM 启动时记一条「启动」，用于统计宿主重建插件实例的次数。
-  const DIAG_MAX = 8;
-  let diagLog = [];
-  function diagSrcShort(src) {
-    return { '快照': '快', '网络': '网', '空': '空', '异常': '异', '超时': '超', '墙钟': '墙', '入': '入', '启动': '启' }[src] || String(src || '');
-  }
-  function diagFmtMs(ms) {
-    if (ms >= 1000) return (ms / 1000).toFixed(1) + 's';
-    return ms + 'ms';
-  }
-  function diagEntryText(e) {
-    return e.t + (e.fn === 'home' ? '首' : e.fn === 'lib' ? '库' : '') + diagSrcShort(e.src) + (e.ms > 0 ? diagFmtMs(e.ms) : '');
-  }
-  function diagPersistNow() {
-    try {
-      return kvWritePayloadWait('diag_log', JSON.stringify({ data: diagLog, expires: Date.now() + 24 * 60 * 60 * 1000, ts: Date.now() }), 400);
-    } catch (_) { return Promise.resolve(); }
-  }
-  function diagPush(fn, src, ms) {
-    try {
-      diagLog.push({ t: diagFmtTime(Date.now()), fn: fn, ms: Math.max(0, Number(ms) || 0), src: src || '' });
-      if (diagLog.length > DIAG_MAX) diagLog = diagLog.slice(-DIAG_MAX);
-    } catch (_) {}
-  }
-  try {
-    raceTimeout(kvGetJsonRaw('diag_log'), 800, null).then(function (e) {
-      if (e && e.data && Array.isArray(e.data)) diagLog = e.data.slice(-DIAG_MAX);
-      diagPush('boot', '启动', 0);
-      return diagPersistNow();
-    }).catch(function () {});
-  } catch (_) {}
-  function diagFmtTime(ts) {
-    const d = new Date(ts);
-    const p = function (n) { return n < 10 ? '0' + n : '' + n; };
-    return p(d.getHours()) + ':' + p(d.getMinutes());
-  }
-  function recordDiag(fn, t0, src) {
-    diagPush(fn, src, Date.now() - t0);
-    diagPersistNow();
-    return diagLog;
-  }
-  function recordDiagStart(fn) {
-    diagPush(fn, '入', 0);
-    // 诊断是纯旁路取证：不 await 落盘，避免给每次首页/曲库拉取的入口追加最多 400ms 阻塞。
-    try { Promise.resolve(diagPersistNow()).catch(function () {}); } catch (_) {}
-    return Promise.resolve();
-  }
-  function diagSummary(n) {
-    const items = n ? diagLog.slice(-n) : diagLog;
-    if (!items.length) return '';
-    return items.map(diagEntryText).join(' ｜ ');
-  }
+  const SD_VERSION = '1.4.19';
   // 大值自动拆成 ≤1.6KB 的分片键（sd_kv_<key>.c0..N-1），主键只存清单；读取时并行拼回。
   // 小值（device_id/token/pref_mode 等）仍单键直写，旧缓存格式完全兼容。
   const KV_CHUNK_SIZE = 1600;
@@ -2690,21 +2635,10 @@
       });
     }
 
-    // SD-DIAG: 页面底部完整拉取记录（诊断用），不再依赖副标题截断显示。
-    if (diagLog.length) {
-      blocks.push({
-        id: 'sd_diag',
-        type: 'empty_state',
-        title: '拉取记录（诊断）',
-        subtitle: diagSummary()
-      });
-    }
-
     return {
       id: 'sd_library_' + (selectedScene || 'default'),
       title: '汽水音乐',
-      subtitle: (session && session.user ? session.user.nickname : '音乐漫游与歌单') + ' · v' + SD_VERSION +
-        (diagSummary(3) ? ' · 拉取: ' + diagSummary(3) : ''),
+      subtitle: (session && session.user ? session.user.nickname : '音乐漫游与歌单') + ' · v' + SD_VERSION,
       headerActions: [
         {
           id: 'playFeedTrack',
@@ -2910,7 +2844,7 @@
       sections.push({
         id: 'sd.feed',
         type: 'horizontal_shelf',
-        title: '汽水音乐 · 漫游推荐' + (diagSummary(2) ? '（' + diagSummary(2) + '）' : ''),
+        title: '汽水音乐 · 漫游推荐',
         items: tracks.slice(0, 10).map((t, idx) => ({
           id: t.id,
           title: t.title,
@@ -3776,8 +3710,6 @@
 
     async getHomeSections() {
       // SD-COLD-FIX: 直接赛跑内存快照/KV 快照/网络（1.4.15 已验证冷启动稳定的路径）。
-      const diagT0 = Date.now();
-      try { await recordDiagStart('home'); } catch (_) {}
       const work = (async function () {
         try {
           if (homeSnapshot && (homeSnapshot.feedTracks.length || homeSnapshot.playlists.length)) {
@@ -3785,7 +3717,6 @@
             lastFeedTracks = tracks;
             lastSceneId = '';
             refreshHomeSnapshotInBackground();
-            recordDiag('home', diagT0, '快照');
             return buildHomeSectionsList(tracks, homeSnapshot.playlists);
           }
           const snapReadP = raceTimeout(
@@ -3812,7 +3743,6 @@
             lastFeedTracks = snap.feedTracks;
             lastSceneId = '';
             refreshHomeSnapshotInBackground();
-            recordDiag('home', diagT0, '快照');
             return buildHomeSectionsList(snap.feedTracks, snap.playlists);
           }
           const net = (picked && picked.value) || { tracks: [], playlists: [] };
@@ -3820,10 +3750,8 @@
             lastFeedTracks = net.tracks;
             lastSceneId = '';
           }
-          recordDiag('home', diagT0, net.tracks && net.tracks.length ? '网络' : '空');
           return buildHomeSectionsList(net.tracks || [], net.playlists || []);
         } catch (_) {
-          recordDiag('home', diagT0, '异常');
           return null;
         }
       })();
@@ -3843,8 +3771,6 @@
 
     async getLibraryPage(args) {
       // SD-COLD-FIX: 与首页同理，直接赛跑（1.4.15 稳定路径），无前台墙钟。
-      const diagT0 = Date.now();
-      try { await recordDiagStart('lib'); } catch (_) {}
       const sceneId =
         args && args.filterChipId && args.filterChipId !== 'default'
           ? String(args.filterChipId)
@@ -3886,7 +3812,6 @@
             lastSceneId = sceneId;
             refreshLibSnapshotInBackground(sceneId, activePrefMode, snapKey);
             const matchedSnap = (snap.modes || []).find((m) => String(m.id) === String(sceneId));
-            recordDiag('lib', diagT0, '快照');
             return makePage(snap.user ? { user: snap.user } : null, snap.modes, snap.feedTracks, snap.playlists);
           }
 
@@ -3910,7 +3835,6 @@
             lastSceneId = sceneId;
             refreshLibSnapshotInBackground(sceneId, activePrefMode, snapKey);
             const matchedSnap = (snap.modes || []).find((m) => String(m.id) === String(sceneId));
-            recordDiag('lib', diagT0, '快照');
             return makePage(snap.user ? { user: snap.user } : null, snap.modes, snap.feedTracks, snap.playlists);
           }
 
@@ -3920,12 +3844,10 @@
           }
           lastFeedTracks = data.feedRes.tracks;
           lastSceneId = sceneId;
-          recordDiag('lib', diagT0, data.feedRes.tracks.length ? '网络' : '空');
           const page = makePage(data.session, data.modes || [], data.feedRes.tracks, data.playlists);
           try { await saveLibSnapshot(snapKey, data); } catch (_) {}
           return page;
         } catch (_) {
-          recordDiag('lib', diagT0, '异常');
           return null;
         }
       })();
@@ -4682,20 +4604,6 @@
      host render its empty state instead of hanging forever. */
   var p = (typeof globalThis !== 'undefined' && globalThis.sollinPlugin) ||
           (typeof sollinPlugin !== 'undefined' && sollinPlugin);
-  /* SD-DIAG(外层): 超时路径在插件闭包之外，直接读写 KV 面包屑，供真机定位骨架屏期间是否有调用。 */
-  function diagAppendTimeout(fn) {
-    try {
-      Promise.resolve().then(function () { return h.storage.kvGet('sd_kv_diag_log'); }).then(function (v) {
-        var arr = [];
-        try { var e = JSON.parse(v); if (e && e.data && Array.isArray(e.data)) arr = e.data; } catch (_) {}
-        var d = new Date();
-        function pd(n) { return n < 10 ? '0' + n : '' + n; }
-        arr.push({ t: pd(d.getHours()) + ':' + pd(d.getMinutes()) + ':' + pd(d.getSeconds()), fn: fn, ms: 0, src: '超时' });
-        if (arr.length > 6) arr = arr.slice(-6);
-        return h.storage.kvSet('sd_kv_diag_log', JSON.stringify({ data: arr, expires: Date.now() + 86400000, ts: Date.now() }));
-      }).catch(function () {});
-    } catch (_) {}
-  }
   if (!p || typeof p.getHomeSections !== 'function' || p.__sollinHomeDeadline) return;
   var home = p.getHomeSections;
   p.getHomeSections = function () {
@@ -4705,7 +4613,6 @@
       10000, 'home'
     ).catch(function (e) {
       if (e && String(e && e.message || '').indexOf('请求超时') !== -1) {
-        diagAppendTimeout('home');
         // SD-EMPTY-SECTION: 返回裸 [] 会让宿主一直当「加载中」显示骨架屏；给出明确空态结束骨架。
         return [{
           id: 'sd_home_timeout',
@@ -4730,7 +4637,6 @@
         20000, 'lib'
       ).catch(function (e) {
         if (e && String(e && e.message || '').indexOf('请求超时') !== -1) {
-          diagAppendTimeout('lib');
           return {
             id: 'sd_lib_timeout',
             title: '汽水音乐',

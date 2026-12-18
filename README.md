@@ -864,3 +864,14 @@ https://raw.githubusercontent.com/<你的用户名>/<仓库名>/main/repo.json
 - **修复**（SD-NO-PREHEAT，1.4.17→**1.4.18**）：onActivate 回到 1.4.15 形态——只做 deviceId/prefMode 轻量后台预热，**完全移除 home/lib 内容快照预热**，内容快照一律由前台 hook 按需读取，杜绝任何后台路径覆盖内存。无前台墙钟（1.4.17 已撤）。
 - **诚实说明**：此版本是「止血」——恢复 1.4.15 已验证的冷启动稳定性。但「几分钟后周期性重拉卡骨架」是 1.4.15 就存在的原始问题，尚未根治。此前 3 版靠推理盲改均失手；下一步必须依赖真机诊断面包屑（曲库页底部「拉取记录」）定位宿主重拉时 hook 到底有无被调用/数据来源，才能针对性修复，不再盲改。
 - 测试：test_sd_hook_deadline.cjs 改为新语义（21 项：无墙钟/无快照预热/直接 await work/lastGood 回退/空态），全套 22 套门禁 PASS。
+
+### 5.80 干净版：移除全部诊断代码（2026-12-18）
+- **背景**：1.4.15→1.4.18 期间为定位"几分钟后卡骨架屏"加了 SD-DIAG 诊断（diagLog/recordDiag/diagSummary/sd_diag 块/副标题嵌入/外层 diagAppendTimeout），真机取证已完成——确认是宿主侧渲染层问题，插件数据层健康。诊断使命达成，移除以让插件回到干净形态。
+- **修复**（SD-NO-DIAG，1.4.18→**1.4.19**）：
+  1. 删除 344-398 行诊断函数块（DIAG_MAX/diagLog/diagSrcShort/diagFmtMs/diagEntryText/diagPersistNow/diagPush/diagFmtTime/recordDiag/recordDiagStart/diagSummary + 启动时读 diag_log）。
+  2. 删除曲库页 sd_diag 块（"拉取记录（诊断）"section）与副标题「拉取:」嵌入。
+  3. 删除首页推荐标题「（13:54首快）」诊断嵌入。
+  4. 删除 getHomeSections/getLibraryPage 里所有 recordDiag/recordDiagStart/diagT0 调用。
+  5. 删除外层 deadline 补丁里的 diagAppendTimeout 函数与两处调用。
+- **保留**：1.4.18 全部稳定逻辑（lastGood 回退、onActivate 轻量预热、空态 section、快照/SWR、KV 分片、预取、外层 10s/20s deadline 超时兜底）。
+- 测试：重写 test_sd_empty_section.cjs（24 项，含 15 项"无诊断残留"静态断言）；全套 22 套门禁全绿。slp sha256=bf6990b2...，repo.json updatedAt=06:30:07Z，manifest/src README 版本 1.4.19。
