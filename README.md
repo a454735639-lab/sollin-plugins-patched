@@ -844,3 +844,12 @@ https://raw.githubusercontent.com/<你的用户名>/<仓库名>/main/repo.json
   4. 诊断新增「墙钟」面包屑（首字母 `墙`），用于真机确认是否走了超时回退路径。
   5. 库页 `saveLibSnapshot` 保留 await 落盘（避免墙钟打断导致缓存不落盘）。
 - 新增 `test_sd_hook_deadline.cjs`（19 项：硬墙钟存在/阈值<1200ms/两 hook 均包裹/回退语义/onActivate 预热不阻塞/行为模拟），加入 sync_upstream.py TESTS；22 套门禁全量 PASS（sd_swr 24、sd_recovery 16 等）。
+
+### 5.78 冷启动回归修复：撤销前台硬墙钟（2026-12-18）
+- **反馈**：用户装 1.4.16 后「冷启动也卡骨架屏了」（1.4.15 冷启动本来是好的）——确认 1.4.16 引入回归。
+- **根因**：1.4.16 的前台硬墙钟两段式 `withHookDeadline(work, 850ms, fallback)` 在 wallclock 到点返回 null 后，前台仍 `await raceTimeout(work, 6000)`，等于「先空转 850ms 再等 work」；fallback 还额外发起网络与 work 竞争单飞槽位。冷启动本就依赖快照/网络赛跑拿首屏，这段逻辑把冷启动拖慢，宿主短超时下变骨架屏。
+- **修复**（SD-COLD-FIX，1.4.16→**1.4.17**）：
+  1. 移除 withHookDeadline 及 HOOK_DEADLINE_MS，getHomeSections/getLibraryPage 回到 1.4.15 已验证冷启动稳定的「内存快照→KV 快照→网络」直接赛跑路径，无快照/失败给明确 empty_state，绝不裸 []。
+  2. lastGood（上次成功内容）回退保留：work 返回空时用上次成功内容秒回，宿主立即渲染。
+  3. 保留 1.4.16 的 onActivate 快照预热（SD-ACTIVATE-PREHEAT）：VM 重建后后台把 home/lib 快照读进内存，覆盖「几分钟后周期性重拉」场景——这是 1.4.16 里真正有益的部分，与被证伪的墙钟解耦。
+- 测试：重写 test_sd_hook_deadline.cjs 为新语义（20 项：无墙钟/直接 await work/lastGood 回退/onActivate 预热/快照赛跑），全套 22 套门禁 PASS。

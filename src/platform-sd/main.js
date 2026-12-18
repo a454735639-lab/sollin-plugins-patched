@@ -340,7 +340,7 @@
   // SD-KV-CHUNK: 宿主 storage 对单个值大小/写入时长可能有限制（快照、模式列表这类
   // 20KB+ 的 JSON 会写失败或超时，且错误被静默吞掉 → 重建实例后永远读不到缓存）。
   // SD-VER-STAMP: 界面可见版本标识，用于真机确认升级是否真正安装成功。
-  const SD_VERSION = '1.4.16';
+  const SD_VERSION = '1.4.17';
   // SD-DIAG: 页面拉取面包屑 —— 记录宿主每次调用首页/曲库页的时间、耗时与数据来源（快照/网络），
   // 并显示在曲库页底部诊断块与首页推荐标题尾部。用于真机判断「卡骨架屏期间宿主到底有没有调用插件」。
   // 入站即记一条「入」并立即落盘（≤400ms），即使调用中途 VM 被杀也会留下痕迹；
@@ -478,33 +478,9 @@
     return kvWritePayloadWait(key, payload, KV_SET_TIMEOUT);
   }
 
-  // SD-HOOK-DEADLINE: 宿主对 getHomeSections/getLibraryPage 有硬超时（约 600ms~1s），
-  // 超时未返回就直接放弃渲染 → 骨架屏。此前前台 hook 走 KV 分片读(1300ms)+网络赛跑(4000ms)、
-  // 外层再加 10s/20s deadline，冷启动/刷新时数据热还好，几分钟后 VM 重建+数据冷必然超时。
-  // 这里给前台 hook 套一个远小于宿主超时的硬墙钟；到点用「上次成功内容 / 明确空态」返回，
-  // 让宿主立即结束骨架屏，慢的网络任务继续后台跑完并落 KV，下次重拉/刷新即得真内容。
-  const HOOK_DEADLINE_MS = 850;
-  function withHookDeadline(work, ms, fallbackFn) {
-    return new Promise(function (resolve) {
-      let settled = false;
-      let timer = null;
-      function finish(v) {
-        if (settled) return;
-        settled = true;
-        if (timer) { clearTimeout(timer); timer = null; }
-        resolve(v);
-      }
-      function fall() {
-        let fb;
-        try { fb = fallbackFn(); } catch (_) { fb = null; }
-        finish(fb);
-      }
-      timer = setTimeout(function () { timer = null; fall(); }, Math.max(50, Number(ms) || HOOK_DEADLINE_MS));
-      try {
-        Promise.resolve(work).then(finish, fall);
-      } catch (_) { fall(); }
-    });
-  }
+  // SD-COLD-FIX (1.4.17): 已移除 1.4.16 的前台硬墙钟 withHookDeadline。真机证实它会把冷启动
+  // 拖成骨架屏（墙钟到点返回 null 后前台仍 await work，反而多等且 extra 网络竞争）。前台 hook
+  // 回到 1.4.15 已验证的直接赛跑路径；周期性重拉由 onActivate 预热内存快照解决。
 
   // SD-PARTIAL-RENDER: 设备端偶发单个请求挂起（宿主可能忽略 timeoutMs）会拖死整页。
   // 每个板块独立限时：到点先渲染其余内容，挂起任务后台继续跑完并落缓存（刷新即得）。
@@ -3811,8 +3787,7 @@
     },
 
     async getHomeSections() {
-      // SD-HOOK-DEADLINE: 整个前台工作套硬墙钟。宿主重拉（几分钟后 VM 重建+数据冷）时，
-      // 即使 KV 分片读/网络都慢，也必须在宿主 hook 超时（~600ms）前返回；否则宿主放弃渲染 → 骨架屏。
+      // SD-COLD-FIX: 直接赛跑内存快照/KV 快照/网络（1.4.15 已验证冷启动稳定的路径）。
       const diagT0 = Date.now();
       try { await recordDiagStart('home'); } catch (_) {}
       const work = (async function () {
@@ -3864,30 +3839,22 @@
           return null;
         }
       })();
-      const out = await withHookDeadline(work, HOOK_DEADLINE_MS, function () {
-        recordDiag('home', diagT0, '墙钟');
-        // 超时：先用上次成功内容秒回（宿主立即结束骨架屏）。
-        if (lastGoodHomeSections && lastGoodHomeSections.length) return lastGoodHomeSections;
-        // 真·冷启动（史上首次、连 lastGood 都没有）：宿主此时愿意等首屏，work 后台仍在跑，
-        // 给它跑完的机会以拿到完整内容，避免把冷启动降级成空态（冷启动本来就是好的）。
-        try { loadHomeDataFromNetwork(8000, 6000).catch(function () {}); } catch (_) {}
-        return null; // 交给下方 await work 兜底
-      });
+      // SD-COLD-FIX (1.4.17): 撤销 1.4.16 的 850ms 墙钟两段式。真机反馈它把冷启动也拖成骨架屏——
+      // 墙钟到点返回 null 后，前台又 await work(6s)，等于「先空转 850ms 再等」，冷启动从 4s 变 4.85s+
+      // 且墙钟触发的 fallback 会额外发起网络，与 work 竞争单飞槽位。回到 1.4.15 已验证的直接赛跑路径：
+      // 内存快照命中秒回、否则 KV 快照与网络赛跑（≤4s），无快照/失败给明确空态。
+      // 「几分钟后周期性重拉」交给 onActivate 预热内存快照（SD-ACTIVATE-PREHEAT）解决，不再靠墙钟。
+      const out = await work;
       if (out && out.length) {
         lastGoodHomeSections = out;
         return out;
       }
-      // 冷启动兜底：等 work 本身结束（含其内部的 4s 网络限时），不无限等待。
-      let final = out;
-      if (!final || !final.length) {
-        try { final = await raceTimeout(work, 6000, null); } catch (_) { final = null; }
-      }
-      if (final && final.length) lastGoodHomeSections = final;
-      return final && final.length ? final : buildHomeSectionsList([], []);
+      if (lastGoodHomeSections && lastGoodHomeSections.length) return lastGoodHomeSections;
+      return buildHomeSectionsList([], []);
     },
 
     async getLibraryPage(args) {
-      // SD-HOOK-DEADLINE: 与首页同理，前台整体套硬墙钟，杜绝宿主重拉时因数据冷而超时卡骨架。
+      // SD-COLD-FIX: 与首页同理，直接赛跑（1.4.15 稳定路径），无前台墙钟。
       const diagT0 = Date.now();
       try { await recordDiagStart('lib'); } catch (_) {}
       const sceneId =
@@ -3974,31 +3941,14 @@
           return null;
         }
       })();
-      const out = await withHookDeadline(work, HOOK_DEADLINE_MS, function () {
-        recordDiag('lib', diagT0, '墙钟');
-        // 超时先回上次成功页面（含诊断块，宿主立即渲染），后台续跑落 KV。
-        if (lastGoodLibPage) return lastGoodLibPage;
-        try {
-          loadLibraryDataShared(sceneId, activePrefMode).then(function (data) {
-            if (data && data.feedRes && data.feedRes.tracks && data.feedRes.tracks.length) {
-              const k = libSnapKey(sceneId, activePrefMode);
-              return saveLibSnapshot(k, data);
-            }
-          }).catch(function () {});
-        } catch (_) {}
-        return null; // 真·冷启动交给下方 await work 兜底
-      });
+      // SD-COLD-FIX (1.4.17): 同首页，撤销墙钟两段式，回到 1.4.15 已验证的直接赛跑路径。
+      const out = await work;
       if (out) {
         lastGoodLibPage = out;
         return out;
       }
-      // 冷启动兜底：给 work 一个较长窗口跑完（含内部 4s 网络限时），拿到完整首屏。
-      let final = out;
-      if (!final) {
-        try { final = await raceTimeout(work, 6000, null); } catch (_) { final = null; }
-      }
-      if (final) lastGoodLibPage = final;
-      return final || makePage(null, [], [], []);
+      if (lastGoodLibPage) return lastGoodLibPage;
+      return makePage(null, [], [], []);
     },
 
     async invokeAction(args) {
