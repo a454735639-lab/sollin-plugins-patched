@@ -2,9 +2,9 @@
 
 const KV_HISTORY = 'ambient_dispatch_history_v1';
 
-function readHistory() {
+async function readHistory() {
   try {
-    const raw = host.storage.kvGet(KV_HISTORY);
+    const raw = await host.storage.kvGet(KV_HISTORY);
     const parsed = raw ? JSON.parse(raw) : [];
     return Array.isArray(parsed) ? parsed : [];
   } catch (_) {
@@ -12,13 +12,13 @@ function readHistory() {
   }
 }
 
-function appendHistory(entry) {
-  const list = readHistory();
+async function appendHistory(entry) {
+  const list = await readHistory();
   list.unshift({
     time: new Date().toISOString().slice(11, 19),
     ...entry,
   });
-  host.storage.kvSet(KV_HISTORY, JSON.stringify(list.slice(0, 20)));
+  try { await host.storage.kvSet(KV_HISTORY, JSON.stringify(list.slice(0, 20))); } catch (_) {}
 }
 
 async function dispatchAmbientSync(eventType, track, palette) {
@@ -29,11 +29,11 @@ async function dispatchAmbientSync(eventType, track, palette) {
   const hex = (palette && palette.primaryHex) || '#FF3B5C';
 
   // 1. Home Assistant Light Sync
-  const haUrl = (host.storage.kvGet('haUrl') || '').trim().replace(/\/+$/, '');
-  const haEntity = (host.storage.kvGet('haLightEntity') || '').trim();
+  const haUrl = String((await host.storage.kvGet('haUrl')) || '').trim().replace(/\/+$/, '');
+  const haEntity = String((await host.storage.kvGet('haLightEntity')) || '').trim();
   const haToken = (await host.storage.secretGet('haToken') || '').trim();
   if (haUrl && haEntity && haToken && eventType === 'track_changed') {
-    const brightness = Math.max(10, Math.min(100, Number(host.storage.kvGet('haBrightnessPct') || 75)));
+    const brightness = Math.max(10, Math.min(100, Number((await host.storage.kvGet('haBrightnessPct')) || 75)));
     try {
       const resp = await host.net.request({
         url: haUrl + '/api/services/light/turn_on',
@@ -57,7 +57,7 @@ async function dispatchAmbientSync(eventType, track, palette) {
   }
 
   // 2. Generic Webhook / OBS / Discord relay
-  const webhookUrl = (host.storage.kvGet('webhookUrl') || '').trim();
+  const webhookUrl = String((await host.storage.kvGet('webhookUrl')) || '').trim();
   if (webhookUrl) {
     try {
       const resp = await host.net.request({
@@ -79,7 +79,7 @@ async function dispatchAmbientSync(eventType, track, palette) {
   }
 
   if (results.length > 0) {
-    appendHistory({
+    await appendHistory({
       event: eventType,
       title: (track && track.title) ? track.title : '播放器状态',
       detail: results.join(' · '),
@@ -95,9 +95,9 @@ async function buildConsolePage() {
   const track = player && player.track;
   const hex = (palette && palette.primaryHex) || '#FF3B5C';
   const rgb = (palette && Array.isArray(palette.primaryRgb)) ? palette.primaryRgb : [255, 59, 92];
-  const haUrl = (host.storage.kvGet('haUrl') || '').trim();
-  const webhookUrl = (host.storage.kvGet('webhookUrl') || '').trim();
-  const history = readHistory();
+  const haUrl = String((await host.storage.kvGet('haUrl')) || '').trim();
+  const webhookUrl = String((await host.storage.kvGet('webhookUrl')) || '').trim();
+  const history = await readHistory();
 
   return {
     id: 'ambient_bridge_root',
@@ -193,7 +193,7 @@ globalThis.sollinPlugin = {
 
   async onTrackChanged({ track, palette }) {
     if (!track) return { ok: true };
-    if (host.storage.kvGet('autoSyncOnTrackChange') === 'false') {
+    if ((await host.storage.kvGet('autoSyncOnTrackChange')) === 'false') {
       return { ok: true };
     }
     await dispatchAmbientSync('track_changed', track, palette);
@@ -201,10 +201,10 @@ globalThis.sollinPlugin = {
   },
 
   async onPlaybackStateChanged({ status, isPlaying, positionMs, durationMs, track }) {
-    if (host.storage.kvGet('autoSyncOnTrackChange') === 'false') {
+    if ((await host.storage.kvGet('autoSyncOnTrackChange')) === 'false') {
       return { ok: true };
     }
-    const webhookUrl = (host.storage.kvGet('webhookUrl') || '').trim();
+    const webhookUrl = String((await host.storage.kvGet('webhookUrl')) || '').trim();
     if (!webhookUrl) return { ok: true };
     await dispatchAmbientSync('playback_' + status, track, null);
     return { ok: true };

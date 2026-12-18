@@ -42,8 +42,23 @@
     artists: Object.create(null)
   };
 
+  // 宿主 KV 为异步：模块加载即预读种子，sync 读取走 memo。
+  let joCountryMemo = null;
+  let joThemeMemo = null;
+  Promise.resolve()
+    .then(() => host.storage.kvGet(KV_COUNTRY))
+    .then((raw) => {
+      const v = String(raw || '').trim().toLowerCase();
+      if (REGIONS.some((r) => r.id === v)) joCountryMemo = v;
+    })
+    .catch(() => {});
+  Promise.resolve()
+    .then(() => host.storage.kvGet(KV_THEME))
+    .then((raw) => { joThemeMemo = String(raw || '').trim(); })
+    .catch(() => {});
+
   function getRegionInfo(overrideCountry) {
-    const raw = String(overrideCountry || host.storage.kvGet(KV_COUNTRY) || 'hk')
+    const raw = String(overrideCountry || joCountryMemo || 'hk')
       .trim()
       .toLowerCase();
     for (let i = 0; i < REGIONS.length; i++) {
@@ -56,6 +71,7 @@
     const clean = String(country || '').trim().toLowerCase();
     for (let i = 0; i < REGIONS.length; i++) {
       if (REGIONS[i].id === clean) {
+        joCountryMemo = clean;
         host.storage.kvSet(KV_COUNTRY, clean);
         return clean;
       }
@@ -64,7 +80,7 @@
   }
 
   function getSelectedTheme() {
-    const saved = String(host.storage.kvGet(KV_THEME) || '粤语').trim();
+    const saved = String(joThemeMemo || '粤语').trim();
     for (let i = 0; i < PLAYLIST_THEMES.length; i++) {
       if (PLAYLIST_THEMES[i].id === saved) return PLAYLIST_THEMES[i];
     }
@@ -75,6 +91,7 @@
     const clean = String(themeId || '').trim();
     for (let i = 0; i < PLAYLIST_THEMES.length; i++) {
       if (PLAYLIST_THEMES[i].id === clean) {
+        joThemeMemo = clean;
         host.storage.kvSet(KV_THEME, clean);
         return PLAYLIST_THEMES[i];
       }

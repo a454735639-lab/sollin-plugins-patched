@@ -792,3 +792,29 @@ https://raw.githubusercontent.com/<你的用户名>/<仓库名>/main/repo.json
 - **收录 platform-bd 1.0.0**（波点音乐：个性化首页/私人FM无限续播/排行榜歌单/搜索热搜/无损/逐字歌词/历史红心同步）：解包进 `src/platform-bd/`、加入 repo.json 与插件表、baseline 记录作者包指纹。
 - **版本**：`platform-bili` 1.2.0→**2.0.1**；新增 `platform-bd` **1.0.0**。
 - **校验**：新增 `test_bili_2_0_merge.cjs` **17/17 PASS**（buvid await 修复使 spi 被调且 Cookie 带 buvid3/4、rcmd 加载/author 映射/无限续播批次、UP主页/合集/playCached、musicOnly 设置生效、WBI 缓存生效）；真网全链路冒烟：推荐流 20 条+续播+下一批去重、UP主页合集、合集播放、搜索 10 条、首页/榜单回归正常；既有门禁全量 PASS。
+
+### 5.74 全仓 FIX-KV-AWAIT 大扫除：22 个插件修复异步宿主同步裸读 KV（2026-12-18）
+- **背景**：B站 2.0.1 确认宿主 `storage.kvGet` 为异步 Promise 后，对全部 26 个插件做同模式审计，发现 **22 个插件共 60+ 处**同步裸读（裸调返回 Promise 被当字符串用）。按影响分级修复：
+- **完全不可用级**：
+  - `provider-webdav`：`loadConfig` 配置全读成 "[object Promise]" → **永远连不上**；曲目库 `loadSyncedCache` 恒空 → 修复（loadConfig 全 await + 曲库 memo/ensureSyncedCache + 入口预热）1.0.1→**1.0.2**；
+  - `provider-navidrome`：`loadConfig` 同病 → 修复（全 await）1.3.0→**1.3.1**；
+  - `lx-source-loader`：`loadStoredState` 仅在 onActivate 调用且读失败 → **脚本列表恒空、音源整体不可用**；修复（全仓 33 处裸读 + 21 处写 + 3 删统一换 memo helper `lxKvGetMemo/lxKvSetMemo/lxKvDeleteMemo`，种子预读 13 个 key，onActivate 先 `await lxKvSeed`）2.2.2→**2.2.3**。
+- **设备号漂移级**：
+  - `platform-wy`：`getOrCreateDeviceId` 每次生成新设备号且回写覆盖 → async 化 + memo，1.10.0→**1.10.1**；
+  - `platform-bd`：`getDeviceId` 同病且每次覆盖 KV → async 化 + cache，onActivate 预热，**1.0.1**；
+  - `platform-tx`：QIMEI 每次 re-derive（await）+ 上报 GUID 漂移（async 化+memo）+ renewBeforeHours 种子化 1.10.0→**1.10.1**；
+  - `platform-fanshu`：设备号 async 化 + memo，3.0.0→**3.0.1**；`platform-yt` visitorData async 化 1.2.0→**1.2.1**。
+- **登录/播放级**：
+  - `platform-sp`：OAuth 回调读 PKCE verifier 得 Promise → JSON.parse 抛异常，**登录必坏** → invokeAction 内 2 处 await 1.1.0→**1.1.1**；
+  - `platform-kg`：FM 偏好 memo+种子（9 处调用点保持 sync）、renew 种子化 1.11.0→**1.11.1**。
+- **设置/记忆失效级（memo + 模块级种子预读，sync 签名不变零传播）**：
+  - `platform-am`：getStorefront（18 处）/getSelectedTheme 失效 → 种子+memo，set 写入同步 memo；loadPersistedToken async 化；apiOrigin 2 处 await 1.4.1→**1.4.2**；
+  - `platform-jo`：getRegionInfo（18 处）/getSelectedTheme 失效（地区/主题设置永不生效）→ 种子+memo 1.0.1→**1.0.2**；
+  - `platform-ximalaya`：setting/readJson 全失效 → 种子+memo（6 key）3.0.0→**3.0.1**；
+  - `platform-applepodcast`：历史/收藏/发现缓存全失效 → 种子+memo（4 key）+ 写路径同步 memo 3.0.0→**3.0.1**；
+  - `global-radio`：customServerUrl/hideBroken/defaultRegion await + 收藏/最近 memo+ensureJsonList 1.0.0→**1.0.1**；
+  - `platform-sd`：`getRenewBeforeHours` 种子化（此前用户设置的续播提前量永远回落 2h）；getDeviceId 移除兜底裸读（seed 已负责）1.4.12→**1.4.13**（SD_VERSION 同步）。
+  - `platform-bili`：上轮遗留 `readJson` 链（评论点赞/续播/简介记忆）→ 种子+memo（6 key）+writeJson 同步 memo 2.0.1→**2.0.2**；
+  - `bili33333-merged`：作者 3.0.0 原版带全部 5 个真机 bug（buvid/WBI/defaultFavId/setting/readJson）→ 全部修复（同 2.0.1 方案 + 种子 16 key）3.0.0→**3.0.1**。
+- **实验性插件**：`creative-ai-companion`（readJson memo + callLlm/transformLyrics await）、`creative-music-quiz`（readJson/computeSeekMs memo）、`creative-ambient-bridge`（readHistory async 化 + 6 处 await）、`creative-autoeq`（4 处 await），各 1.0.0→**1.0.1**。
+- **门禁**：新增 `test_kvawait.cjs` 静态扫描（全 26 插件：裸读必须 await / .then / async return / 种子回调，违例即 FAIL），加入 sync_upstream.py TESTS；15+2 套测试全量 PASS（vip_badge 49、jo 28、lx_cache 16、sd 系 93、bili 17、kvawait 全绿）。

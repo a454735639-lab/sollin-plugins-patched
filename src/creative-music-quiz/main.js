@@ -11,9 +11,21 @@ const FORTUNES = [
   { tag: '奇遇签 · 跨越时空', advice: '适合随机播放一整晚，也许下一首切出来的就是你当年单曲循环过一百遍的老朋友。' },
 ];
 
+// 宿主 KV 为异步：种子预读 + memo，readJson 保持同步签名。
+const QUIZ_KV_KEYS = [KV_SCORE, KV_ROUND, 'snippetPosition'];
+const quizKvMemo = Object.create(null);
+Promise.all(
+  QUIZ_KV_KEYS.map((k) =>
+    Promise.resolve()
+      .then(() => host.storage.kvGet(k))
+      .then((v) => { if (v !== undefined && v !== null && v !== '') quizKvMemo[k] = v; })
+      .catch(() => {}),
+  ),
+);
+
 function readJson(key, fallback) {
   try {
-    const raw = host.storage.kvGet(key);
+    const raw = quizKvMemo[key];
     return raw ? JSON.parse(raw) : fallback;
   } catch (_) {
     return fallback;
@@ -21,8 +33,10 @@ function readJson(key, fallback) {
 }
 
 function writeJson(key, val) {
+  const s = JSON.stringify(val);
+  quizKvMemo[key] = s;
   try {
-    host.storage.kvSet(key, JSON.stringify(val));
+    host.storage.kvSet(key, s);
   } catch (_) {}
 }
 
@@ -51,7 +65,7 @@ function shuffle(arr) {
 }
 
 function computeSeekMs(track) {
-  const mode = host.storage.kvGet('snippetPosition') || 'chorus';
+  const mode = quizKvMemo['snippetPosition'] || 'chorus';
   const dur = Number(track.durationMs || 0);
   if (dur <= 20000 || mode === 'intro') return 0;
   if (mode === 'random') {

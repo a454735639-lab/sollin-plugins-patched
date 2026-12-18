@@ -14,11 +14,11 @@
   }
 
   async function loadConfig() {
-    const serverUrl = String(host.storage.kvGet('serverUrl') || '').trim().replace(/\/+$/, '');
-    const username = String(host.storage.kvGet('username') || '').trim();
+    const serverUrl = String((await host.storage.kvGet('serverUrl')) || '').trim().replace(/\/+$/, '');
+    const username = String((await host.storage.kvGet('username')) || '').trim();
     const password = String((await host.storage.secretGet('password')) || '');
-    const transcodeFormat = String(host.storage.kvGet('transcodeFormat') || 'raw').trim();
-    const maxBitRate = String(host.storage.kvGet('maxBitRate') || '0').trim();
+    const transcodeFormat = String((await host.storage.kvGet('transcodeFormat')) || 'raw').trim();
+    const maxBitRate = String((await host.storage.kvGet('maxBitRate')) || '0').trim();
     return { serverUrl, username, password, transcodeFormat, maxBitRate };
   }
 

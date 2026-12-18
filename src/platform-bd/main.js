@@ -130,10 +130,10 @@
     return Date.UTC(+m[1], +m[2] - 1, +m[3], +(m[4] || 0), +(m[5] || 0), +(m[6] || 0)) - 8 * 3600 * 1000;
   }
 
-  function getDeviceId() {
+  async function getDeviceId() {
     if (deviceIdCache && /^[0-9a-f]{32}$/.test(deviceIdCache)) return deviceIdCache;
     try {
-      const saved = host.storage.kvGet(DEVICE_KV_KEY);
+      const saved = await host.storage.kvGet(DEVICE_KV_KEY);
       if (typeof saved === 'string' && /^[0-9a-f]{32}$/.test(saved)) {
         deviceIdCache = saved;
         return saved;
@@ -259,8 +259,8 @@
     try { await host.storage.secretDelete(ACCOUNT_SECRET_KEY); } catch (_) {}
   }
 
-  function buildHeaders(account, platform) {
-    const dev = getDeviceId();
+  async function buildHeaders(account, platform) {
+    const dev = await getDeviceId();
     const h = {
       plat: platform || 'win',
       channel: 'W1',
@@ -328,7 +328,7 @@
     const req = {
       url: url,
       method: method,
-      headers: buildHeaders(used, options.platform),
+      headers: await buildHeaders(used, options.platform),
       timeoutMs: options.timeoutMs || 10000
     };
     if (bodyStr) req.body = bodyStr;
@@ -1169,7 +1169,7 @@
       return null;
     }
 
-    const devId = getDeviceId();
+    const devId = await getDeviceId();
     const ladder = buildQualityLadder(requestedQuality);
     for (let i = 0; i < ladder.length; i++) {
       const reqFormat = ladder[i][0];
@@ -1737,7 +1737,7 @@
     account: accountApi,
 
     async onActivate() {
-      getDeviceId();
+      await getDeviceId();
       log('info', '波点音乐插件 v1.0.0 已加载');
       return { ok: true };
     },

@@ -72,9 +72,9 @@ function buildCurveChartBlock(eqState) {
 
 async function buildMainPage(category, query) {
   const eqState = await host.equalizer.getState();
-  const activeId = host.storage.kvGet(KV_ACTIVE_PROFILE) || '';
-  const cat = category || host.storage.kvGet(KV_CATEGORY) || 'all';
-  const q = (query !== undefined ? query : (host.storage.kvGet(KV_SEARCH_QUERY) || '')).trim().toLowerCase();
+  const activeId = (await host.storage.kvGet(KV_ACTIVE_PROFILE)) || '';
+  const cat = category || (await host.storage.kvGet(KV_CATEGORY)) || 'all';
+  const q = (query !== undefined ? query : ((await host.storage.kvGet(KV_SEARCH_QUERY)) || '')).trim().toLowerCase();
 
   const filtered = PROFILES.filter((p) => {
     if (cat !== 'all' && p.category !== cat) return false;
@@ -162,7 +162,7 @@ globalThis.sollinPlugin = {
 
   async onTrackChanged({ track }) {
     if (!track) return { ok: true };
-    const nightGuard = host.storage.kvGet('nightGuardEnabled') === 'true';
+    const nightGuard = (await host.storage.kvGet('nightGuardEnabled')) === 'true';
     if (!nightGuard) return { ok: true };
     const hour = new Date().getHours();
     if (hour >= 23 || hour < 6) {

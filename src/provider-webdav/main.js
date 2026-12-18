@@ -41,13 +41,13 @@
   const MAX_PROXIED_COVERS = 128;
 
   async function loadConfig() {
-    const rawBase = String(host.storage.kvGet('baseUrl') || '').trim();
+    const rawBase = String((await host.storage.kvGet('baseUrl')) || '').trim();
     const baseUrl = rawBase.replace(/\/+$/, '');
-    const rawRoot = String(host.storage.kvGet('rootPath') || '/').trim();
+    const rawRoot = String((await host.storage.kvGet('rootPath')) || '/').trim();
     const rootPath = normalizeRelPath(rawRoot || '/');
-    const username = String(host.storage.kvGet('username') || '').trim();
-    const authMode = String(host.storage.kvGet('authMode') || 'Basic').trim();
-    const syncDepth = Math.max(1, Math.min(3, parseInt(host.storage.kvGet('syncDepth') || '2', 10) || 2));
+    const username = String((await host.storage.kvGet('username')) || '').trim();
+    const authMode = String((await host.storage.kvGet('authMode')) || 'Basic').trim();
+    const syncDepth = Math.max(1, Math.min(3, parseInt(String((await host.storage.kvGet('syncDepth')) || '2'), 10) || 2));
     const password = String((await host.storage.secretGet('password')) || '');
     return { baseUrl, rootPath, username, password, authMode, syncDepth };
   }
@@ -365,23 +365,33 @@
     return crumbs;
   }
 
+  let syncedCacheMemo = null;
+
   function loadSyncedCache() {
-    try {
-      const raw = host.storage.kvGet('synced_tracks_json');
-      if (!raw) return [];
-      const arr = JSON.parse(raw);
-      return Array.isArray(arr) ? arr : [];
-    } catch (_) {
-      return [];
-    }
+    return Array.isArray(syncedCacheMemo) ? syncedCacheMemo : [];
   }
 
-  function saveSyncedCache(tracks) {
+  // 宿主 KV 为异步：入口处 await 预热 memo，之后同步代码读 memo。
+  async function ensureSyncedCache() {
+    if (Array.isArray(syncedCacheMemo)) return syncedCacheMemo;
+    try {
+      const raw = await host.storage.kvGet('synced_tracks_json');
+      const arr = raw ? JSON.parse(raw) : null;
+      syncedCacheMemo = Array.isArray(arr) ? arr : [];
+    } catch (_) {
+      syncedCacheMemo = [];
+    }
+    return syncedCacheMemo;
+  }
+
+  async function saveSyncedCache(tracks) {
+    await ensureSyncedCache();
     const map = {};
-    for (const t of loadSyncedCache()) map[t.id] = t;
+    for (const t of syncedCacheMemo) map[t.id] = t;
     for (const t of tracks) map[t.id] = t;
     const merged = Object.values(map).slice(0, 500);
-    host.storage.kvSet('synced_tracks_json', JSON.stringify(merged));
+    syncedCacheMemo = merged;
+    try { host.storage.kvSet('synced_tracks_json', JSON.stringify(merged)); } catch (_) {}
     return merged;
   }
 
@@ -512,13 +522,14 @@
     async getLibraryPage(arg) {
       const cfg = await loadConfig();
       if (!cfg.baseUrl) return buildUnconfiguredPage();
+      await ensureSyncedCache();
       const targetPath = (arg && arg.path && arg.path !== '/') ? arg.path : cfg.rootPath;
       const listing = await propfindDir(cfg, targetPath);
       return buildDirectoryPage(cfg, listing);
     },
 
     async getHomeSections() {
-      const cached = loadSyncedCache();
+      const cached = await ensureSyncedCache();
       if (!cached.length) return [];
       return [
         {
@@ -546,7 +557,7 @@
       if (!q) return { tracks: [], total: 0, hasMore: false };
       const page = Math.max(1, Number((arg && arg.page) || 1));
       const limit = Math.max(1, Number((arg && arg.limit) || 30));
-      let pool = loadSyncedCache();
+      let pool = await ensureSyncedCache();
       if (!pool.length) {
         const cfg = await loadConfig();
         if (cfg.baseUrl) {
@@ -624,7 +635,7 @@
         };
       }
       if (actionId === 'playCached') {
-        const cached = loadSyncedCache();
+        const cached = await ensureSyncedCache();
         return {
           playTracks: cached,
           startIndex: Number(payload.index || 0)
@@ -633,7 +644,7 @@
       if (actionId === 'syncCurrentDir') {
         const target = normalizeRelPath(payload.path || cfg.rootPath);
         const discovered = await collectRecursiveTracks(cfg, target, cfg.syncDepth);
-        saveSyncedCache(discovered);
+        await saveSyncedCache(discovered);
         const syncedCount = await host.library.upsertTracks(discovered);
         return {
           toast: '已将 ' + syncedCount + ' 首 WebDAV 曲目同步至统一曲库'

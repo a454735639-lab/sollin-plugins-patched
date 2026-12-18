@@ -11,7 +11,7 @@
 
 const SOURCE = 'ximalaya';
 const PLUGIN_NAME = '喜马拉雅听书';
-const PLUGIN_VERSION = '3.0.0';
+const PLUGIN_VERSION = '3.0.1';
 const PAGE_REV = '20261215H';
 
 // 统一配色：私有 DSL 需具体色值，集中定义便于一致维护，消除近似灰阶的割裂感。
@@ -51,6 +51,18 @@ const KV_SHELF = 'xm_shelf_v1';
 const KV_HISTORY = 'xm_history_v1';
 const KV_EXPANDED = 'xm_intro_open_v1';
 const KV_ACCT_MENU = 'xm_acct_menu_v1';
+
+// 宿主 KV 为异步：模块加载即预读种子，setting/readJson 保持同步签名、读 memo。
+const XY_KV_KEYS = [KV_LAST, KV_SHELF, KV_HISTORY, KV_EXPANDED, KV_ACCT_MENU, 'quality'];
+const xyKvMemo = Object.create(null);
+const xyKvSeed = Promise.all(
+  XY_KV_KEYS.map((k) =>
+    Promise.resolve()
+      .then(() => host.storage.kvGet(k))
+      .then((v) => { if (v !== undefined && v !== null && v !== '') xyKvMemo[k] = v; })
+      .catch(() => {}),
+  ),
+);
 
 // 首页频道：走喜马拉雅官方分类接口（免登录，一次可取 100 张专辑）
 const CHANNELS = [
@@ -109,28 +121,22 @@ function sleep(ms) {
 }
 
 function setting(key, fallback) {
-  try {
-    const value = host.storage.kvGet(key);
-    if (value === undefined || value === null || value === '') return fallback;
-    return value;
-  } catch (_) {
-    return fallback;
-  }
+  const value = xyKvMemo[key];
+  if (value === undefined || value === null || value === '') return fallback;
+  return value;
 }
 
 function readJson(key, fallback) {
-  try {
-    const raw = host.storage.kvGet(key);
-    if (!raw) return fallback;
-    return typeof raw === 'string' ? JSON.parse(raw) : raw;
-  } catch (_) {
-    return fallback;
-  }
+  const raw = xyKvMemo[key];
+  if (!raw) return fallback;
+  return typeof raw === 'string' ? JSON.parse(raw) : raw;
 }
 
 function writeJson(key, value) {
+  const s = JSON.stringify(value);
+  xyKvMemo[key] = s;
   try {
-    host.storage.kvSet(key, JSON.stringify(value));
+    host.storage.kvSet(key, s);
   } catch (_) {}
 }
 
@@ -4200,6 +4206,7 @@ globalThis.sollinPlugin = {
     if (actionId === 'toggleAcctMenu') {
       // 展开/收起首页账号卡的操作按钮；不碰登录态与任何权益判定。
       const open = String(setting(KV_ACCT_MENU, '0')) === '1';
+      xyKvMemo[KV_ACCT_MENU] = open ? '0' : '1';
       host.storage.kvSet(KV_ACCT_MENU, open ? '0' : '1');
       return { refreshView: true };
     }

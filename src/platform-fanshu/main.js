@@ -17,7 +17,7 @@
 
 const SOURCE = 'fanshu';
 const PLUGIN_NAME = '帆书（樊登读书）';
-const PLUGIN_VERSION = '3.0.0';
+const PLUGIN_VERSION = '3.0.1';
 const PAGE_REV = '20261215D';
 
 // 帆书网关 AES-256-ECB 密钥（32 字节，来自官网前端打包代码，仅用于请求/响应加解密）
@@ -76,9 +76,9 @@ function sleep(ms) {
   });
 }
 
-function readJson(key, fallback) {
+async function readJson(key, fallback) {
   try {
-    const raw = host.storage.kvGet(key);
+    const raw = await host.storage.kvGet(key);
     if (!raw) return fallback;
     return typeof raw === 'string' ? JSON.parse(raw) : raw;
   } catch (_) {
@@ -780,10 +780,11 @@ async function apiBookContent(bookId) {
 
 const LOGIN_PROMOTION = { trackingSourceId: 43136 };
 
-function getDeviceId() {
-  let id = '';
+let fsDeviceIdMemo = null;
+async function getDeviceId() {
+  if (fsDeviceIdMemo) return fsDeviceIdMemo;
   try {
-    id = String(host.storage.kvGet('fs_device_id') || '');
+    id = String((await host.storage.kvGet('fs_device_id')) || '');
   } catch (_) {}
   if (!id) {
     id = Math.random().toString(36).substring(2) + Math.random().toString(36).substring(2);
@@ -791,13 +792,14 @@ function getDeviceId() {
       host.storage.kvSet('fs_device_id', id);
     } catch (_) {}
   }
+  fsDeviceIdMemo = id;
   return id;
 }
 
 async function apiSendSms(mobile) {
   return fsRequest(
     '/fs-oneid/verifyCode/api/sendSms',
-    { mobile: mobile, areaCode: '+86', deviceId: getDeviceId() },
+    { mobile: mobile, areaCode: '+86', deviceId: (await getDeviceId()) },
     { noToken: true, plt: '14' }
   );
 }

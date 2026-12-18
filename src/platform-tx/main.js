@@ -64,7 +64,7 @@
   async function ensureQimeiDevice() {
     let dev = null;
     try {
-      const raw = host.storage.kvGet(QIMEI_KV_KEY);
+      const raw = await host.storage.kvGet(QIMEI_KV_KEY);
       if (raw) dev = JSON.parse(raw);
     } catch (_) {}
     if (!dev || !dev.openID) {
@@ -648,12 +648,18 @@
     return null;
   }
 
-  function getRenewBeforeHours() {
-    try {
-      const raw = host.storage.kvGet('renewBeforeHours');
+  // 宿主 KV 为异步：模块加载即预读种子，sync 读取走 memo。
+  let txRenewMemo = null;
+  const txRenewSeed = Promise.resolve()
+    .then(() => host.storage.kvGet('renewBeforeHours'))
+    .then((raw) => {
       const n = parseInt(String(raw || '24'), 10);
-      if (!isNaN(n)) return Math.min(72, Math.max(1, n));
-    } catch (_) {}
+      txRenewMemo = isNaN(n) ? 24 : Math.min(72, Math.max(1, n));
+    })
+    .catch(() => { txRenewMemo = 24; });
+
+  function getRenewBeforeHours() {
+    if (txRenewMemo !== null) return txRenewMemo;
     return 24;
   }
 
@@ -3312,10 +3318,15 @@
     }
   }
 
-  function getOrCreateTxReportGuid() {
+  let txGuidMemo = null;
+  async function getOrCreateTxReportGuid() {
+    if (txGuidMemo && txGuidMemo.length >= 16) return txGuidMemo;
     try {
-      const saved = host.storage && host.storage.kvGet ? String(host.storage.kvGet(TX_GUID_KV_KEY) || '').trim() : '';
-      if (saved && saved.length >= 16) return saved;
+      const saved = host.storage && host.storage.kvGet ? String((await host.storage.kvGet(TX_GUID_KV_KEY)) || '').trim() : '';
+      if (saved && saved.length >= 16) {
+        txGuidMemo = saved;
+        return saved;
+      }
     } catch (_) {}
     let guid = '';
     try {
@@ -3323,6 +3334,7 @@
     } catch (_) {
       guid = String(Date.now()) + String(Math.floor(Math.random() * 1e9));
     }
+    txGuidMemo = guid;
     try {
       if (host.storage && host.storage.kvSet) host.storage.kvSet(TX_GUID_KV_KEY, guid);
     } catch (_) {}
@@ -3413,7 +3425,7 @@
       const songMid = String(extra.songmid || (args.track && args.track.id) || '').replace(/^tx:/i, '').trim();
 
       const uin = extractTxReportUin(cred);
-      const guid = getOrCreateTxReportGuid();
+      const guid = await getOrCreateTxReportGuid();
       const nowEpochSec = Math.floor(Date.now() / 1000);
       const hasAccount = Boolean(cred && cred.musickey);
 

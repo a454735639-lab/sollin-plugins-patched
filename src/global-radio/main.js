@@ -20,21 +20,28 @@ const CATEGORIES = [
   { id: 'recent', label: '最近收听', local: true },
 ];
 
+// 宿主 KV 为异步：memo + ensureJsonList 预热，同步代码读 memo。
+const listMemo = {};
+
 function readJsonList(key) {
+  return Array.isArray(listMemo[key]) ? listMemo[key] : [];
+}
+
+async function ensureJsonList(key) {
+  if (Array.isArray(listMemo[key])) return listMemo[key];
   try {
-    const raw = host.storage.kvGet(key);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed : [];
+    const raw = await host.storage.kvGet(key);
+    const parsed = raw ? JSON.parse(raw) : null;
+    listMemo[key] = Array.isArray(parsed) ? parsed : [];
   } catch (_) {
-    return [];
+    listMemo[key] = [];
   }
+  return listMemo[key];
 }
 
 function writeJsonList(key, list) {
-  try {
-    host.storage.kvSet(key, JSON.stringify(list));
-  } catch (_) {}
+  listMemo[key] = Array.isArray(list) ? list : [];
+  try { host.storage.kvSet(key, JSON.stringify(list)); } catch (_) {}
 }
 
 function buildQuery(params) {
@@ -50,7 +57,7 @@ function buildQuery(params) {
 
 async function fetchRadioJson(path, params) {
   const qs = buildQuery(params || {});
-  const custom = (host.storage.kvGet('customServerUrl') || '').trim().replace(/\/+$/, '');
+  const custom = String((await host.storage.kvGet('customServerUrl')) || '').trim().replace(/\/+$/, '');
   const servers = custom ? [custom] : RADIO_SERVERS;
   let lastError = '无法连接电台集群';
   for (const base of servers) {
@@ -184,13 +191,13 @@ function stationToSduiItem(st) {
 
 async function loadCategoryStations(chipId) {
   if (chipId === 'favorites') {
-    return readJsonList(KV_FAVORITES).map(normalizeStation).filter(Boolean);
+    return (await ensureJsonList(KV_FAVORITES)).map(normalizeStation).filter(Boolean);
   }
   if (chipId === 'recent') {
-    return readJsonList(KV_RECENT).map(normalizeStation).filter(Boolean);
+    return (await ensureJsonList(KV_RECENT)).map(normalizeStation).filter(Boolean);
   }
   const cat = CATEGORIES.find((c) => c.id === chipId) || CATEGORIES[0];
-  const hideBroken = host.storage.kvGet('hideBroken') !== 'false';
+  const hideBroken = (await host.storage.kvGet('hideBroken')) !== 'false';
   const params = Object.assign(
     { limit: '36', hidebroken: hideBroken ? 'true' : 'false' },
     cat.params || {},
@@ -220,7 +227,8 @@ globalThis.sollinPlugin = {
 
   async getHomeSections() {
     try {
-      const region = host.storage.kvGet('defaultRegion') || 'global';
+      await ensureJsonList(KV_FAVORITES);
+      const region = String((await host.storage.kvGet('defaultRegion')) || 'global');
       const params = {
         limit: '10',
         hidebroken: 'true',
@@ -252,6 +260,7 @@ globalThis.sollinPlugin = {
     let stations = [];
     let errorMsg = '';
     try {
+      if (activeChip !== 'favorites' && activeChip !== 'recent') await ensureJsonList(KV_FAVORITES);
       stations = await loadCategoryStations(activeChip);
     } catch (e) {
       errorMsg = String(e);
@@ -366,6 +375,7 @@ globalThis.sollinPlugin = {
     if (actionId === 'play_station') {
       const st = normalizeStation(payload.station);
       if (!st) return { toast: '电台流地址无效' };
+      await ensureJsonList(KV_RECENT);
       recordRecentStation(st);
       return {
         toast: '正在调频至 ' + st.name,
@@ -377,6 +387,7 @@ globalThis.sollinPlugin = {
     if (actionId === 'toggle_favorite') {
       const st = normalizeStation(payload.station);
       if (!st) return null;
+      await ensureJsonList(KV_FAVORITES);
       const added = toggleFavoriteStation(st);
       return {
         toast: added ? '已收藏电台：' + st.name : '已取消收藏：' + st.name,
@@ -388,6 +399,7 @@ globalThis.sollinPlugin = {
       const list = await loadCategoryStations('top');
       if (list.length === 0) return { toast: '暂未获取到电台' };
       const pick = list[Math.floor(Math.random() * list.length)];
+      await ensureJsonList(KV_RECENT);
       recordRecentStation(pick);
       return {
         toast: '随机漫游：' + pick.name + (pick.country ? ' (' + pick.country + ')' : ''),

@@ -143,8 +143,23 @@
     return String(sf || 'cn').toUpperCase();
   }
 
+  // 宿主 KV 为异步：模块加载即预读种子，sync 读取走 memo。
+  let amThemeMemo = null;
+  let amStorefrontMemo = null;
+  Promise.resolve()
+    .then(() => host.storage.kvGet(KV_PLAYLIST_THEME))
+    .then((raw) => { amThemeMemo = String(raw || 'all').trim(); })
+    .catch(() => { amThemeMemo = 'all'; });
+  Promise.resolve()
+    .then(() => host.storage.kvGet(KV_STOREFRONT))
+    .then((raw) => {
+      const clean = String(raw || '').trim().toLowerCase();
+      amStorefrontMemo = isValidStorefront(clean) ? clean : DEFAULT_STOREFRONT;
+    })
+    .catch(() => { amStorefrontMemo = DEFAULT_STOREFRONT; });
+
   function getSelectedTheme() {
-    const raw = String(host.storage.kvGet(KV_PLAYLIST_THEME) || 'all').trim();
+    const raw = amThemeMemo !== null ? amThemeMemo : 'all';
     for (let i = 0; i < PLAYLIST_THEMES.length; i++) {
       if (PLAYLIST_THEMES[i].id === raw) return raw;
     }
@@ -155,6 +170,7 @@
     const raw = String(themeId || 'all').trim();
     for (let i = 0; i < PLAYLIST_THEMES.length; i++) {
       if (PLAYLIST_THEMES[i].id === raw) {
+        amThemeMemo = raw;
         host.storage.kvSet(KV_PLAYLIST_THEME, raw);
         return raw;
       }
@@ -167,14 +183,14 @@
   }
 
   function getStorefront() {
-    const raw = host.storage.kvGet(KV_STOREFRONT);
-    const clean = String(raw || '').trim().toLowerCase();
-    return isValidStorefront(clean) ? clean : DEFAULT_STOREFRONT;
+    if (amStorefrontMemo !== null) return amStorefrontMemo;
+    return DEFAULT_STOREFRONT;
   }
 
   function setStorefront(sf) {
     const clean = String(sf || '').trim().toLowerCase();
     if (isValidStorefront(clean)) {
+      amStorefrontMemo = clean;
       host.storage.kvSet(KV_STOREFRONT, clean);
       return clean;
     }
@@ -227,12 +243,12 @@
     return tokens[0];
   }
 
-  function loadPersistedToken(sf) {
+  async function loadPersistedToken(sf) {
     if (tokenCache && tokenCache.storefront === sf && tokenCache.expiresAt > Date.now()) {
       return tokenCache;
     }
     try {
-      const raw = host.storage.kvGet(KV_TOKEN_CACHE);
+      const raw = await host.storage.kvGet(KV_TOKEN_CACHE);
       if (!raw) return null;
       const parsed = JSON.parse(raw);
       if (parsed && parsed.token && parsed.storefront === sf && Number(parsed.expiresAt || 0) > Date.now()) {
@@ -297,7 +313,7 @@
 
   async function ensureToken(sf, forceRefresh) {
     if (!forceRefresh) {
-      const existing = loadPersistedToken(sf);
+      const existing = await loadPersistedToken(sf);
       if (existing) return existing.token;
     }
     if (tokenInFlight && tokenInFlight.storefront === sf) {
@@ -1249,7 +1265,7 @@
     } catch (_) {}
     if (!apiKey) return null;
 
-    const rawOrigin = String(host.storage.kvGet(KV_API_ORIGIN) || DEFAULT_API_ORIGIN).trim();
+    const rawOrigin = String((await host.storage.kvGet(KV_API_ORIGIN)) || DEFAULT_API_ORIGIN).trim();
     const origin = rawOrigin.replace(/\/+$/, '');
     try {
       const resp = await host.net.request({
@@ -1618,7 +1634,7 @@
     } catch (_) {}
     if (!apiKey) return null;
 
-    const origin = String(host.storage.kvGet(KV_API_ORIGIN) || DEFAULT_API_ORIGIN)
+    const origin = String((await host.storage.kvGet(KV_API_ORIGIN)) || DEFAULT_API_ORIGIN)
       .trim()
       .replace(/\/+$/, '');
     const track = (args && args.track) || {};

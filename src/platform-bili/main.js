@@ -785,9 +785,13 @@ function formatCount(value) {
 const KV_DEFAULT_FAV = 'bili_default_fav_v1';
 const KV_COMMENT_LIKES = 'bili_comment_likes_v1';
 
+// 宿主 KV 为异步：模块加载即预读种子，readJson 保持同步签名、读 memo。
+// 种子在 KV_INTRO_OPEN 常量定义之后发起（见下方 BILI_KV_KEYS）。
+const biliKvMemo = Object.create(null);
+
 function readJson(key, fallback) {
   try {
-    const raw = host.storage.kvGet(key);
+    const raw = biliKvMemo[key];
     return raw ? JSON.parse(raw) : fallback;
   } catch (_) {
     return fallback;
@@ -795,7 +799,9 @@ function readJson(key, fallback) {
 }
 
 function writeJson(key, value) {
-  try { host.storage.kvSet(key, JSON.stringify(value)); } catch (_) {}
+  const s = JSON.stringify(value);
+  biliKvMemo[key] = s;
+  try { host.storage.kvSet(key, s); } catch (_) {}
 }
 
 function favEntryKind(raw) {
@@ -1576,6 +1582,17 @@ function trackInfoLine(track) {
 
 // 视频简介折叠状态，按 aid 记，默认收起。
 const KV_INTRO_OPEN = 'bili_intro_open_v1';
+
+// readJson/writeJson 的种子预读：覆盖全部已知 KV key，避免异步宿主下裸读拿到 Promise。
+const BILI_KV_KEYS = [KV_LAST_TRACK, KV_DEFAULT_FAV, KV_COMMENT_LIKES, KV_FAV_COVERS, KV_INTRO_OPEN, 'bili_comment_state_v1'];
+Promise.all(
+  BILI_KV_KEYS.map((k) =>
+    Promise.resolve()
+      .then(() => host.storage.kvGet(k))
+      .then((v) => { if (v !== undefined && v !== null && v !== '') biliKvMemo[k] = v; })
+      .catch(() => {}),
+  ),
+);
 const INTRO_PREVIEW_CHARS = 36;
 const INTRO_PREVIEW_LINES = 2;
 

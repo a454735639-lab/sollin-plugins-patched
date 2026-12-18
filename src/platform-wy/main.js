@@ -45,13 +45,19 @@
   const smsSessions = {};
   let cachedCloudQuota = null;
 
-  function getOrCreateDeviceId() {
+  let wyDeviceIdMemo = null;
+  async function getOrCreateDeviceId() {
+    if (wyDeviceIdMemo && wyDeviceIdMemo.length === 52) return wyDeviceIdMemo;
     try {
-      const existing = host.storage.kvGet(DEVICE_ID_KV_KEY);
-      if (existing && existing.length === 52) return existing;
+      const existing = await host.storage.kvGet(DEVICE_ID_KV_KEY);
+      if (existing && existing.length === 52) {
+        wyDeviceIdMemo = existing;
+        return existing;
+      }
     } catch (_) {}
     const bytes = host.utils.crypto.randomBytes(26);
     const id = host.utils.buffer.bufToString(bytes, 'hex').toUpperCase().slice(0, 52);
+    wyDeviceIdMemo = id;
     try { host.storage.kvSet(DEVICE_ID_KV_KEY, id); } catch (_) {}
     return id;
   }
@@ -484,7 +490,7 @@
     const cred = credOverride || (await loadAccountWithRev()).cred;
     const cookies = parseCookieString((cred && cred.cookie) || '');
     const now = Date.now();
-    const deviceId = getOrCreateDeviceId();
+    const deviceId = await getOrCreateDeviceId();
     const header = {
       os: 'pc',
       appver: '3.1.17.204416',
@@ -2938,7 +2944,7 @@
     const cookies = parseCookieString(cred.cookie || '');
     if (!cookies.MUSIC_U) return false;
     const now = Date.now();
-    const device = getOrCreateDeviceId();
+    const device = await getOrCreateDeviceId();
     const durationSec = Math.max(0, Math.round(Number(track.durationMs || 0) / 1000));
     const metadata = {
       'JSESSIONID-WYYY': cookies['JSESSIONID-WYYY'] || '',
@@ -3082,7 +3088,7 @@
     const cookies = parseCookieString(cred.cookie || '');
     const musicU = cookies.MUSIC_U || cred.musicU || '';
     if (!musicU) return { ok: false, expired: false };
-    const deviceId = cookies.deviceId || getOrCreateDeviceId();
+    const deviceId = cookies.deviceId || (await getOrCreateDeviceId());
     const header = {
       osver: '10.15.7',
       deviceId: deviceId,
@@ -3259,7 +3265,7 @@
       const now = Date.now();
       const iosHeader = {
         osver: '16.2',
-        deviceId: cookies.deviceId || getOrCreateDeviceId(),
+        deviceId: cookies.deviceId || (await getOrCreateDeviceId()),
         os: 'iphone',
         appver: '9.0.90',
         versioncode: '140',

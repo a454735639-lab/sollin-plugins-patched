@@ -1182,7 +1182,7 @@
       if (actionId === 'openAccountPanel') return { openAccountPanel: true };
       if (actionId === 'startLogin') return startLoginFlow(payload.method || 'oauth');
       if (actionId === 'copySpotifyAuthUrl') {
-        const raw = host.storage.kvGet(PKCE_KV_KEY);
+        const raw = await host.storage.kvGet(PKCE_KV_KEY);
         const parsed = raw ? JSON.parse(raw) : null;
         const url = (parsed && parsed.authUrl) || String(payload.authUrl || '');
         if (!url) return { toast: '请重新发起 OAuth 登录' };
@@ -1192,7 +1192,7 @@
       if (actionId === 'completeOAuthLogin') {
         const callbackUrl = String(payload.callbackUrl || '').trim();
         if (!callbackUrl) return { toast: '请粘贴浏览器跳转后的回调地址 (http://127.0.0.1:5588/login?code=...)' };
-        const rawPkce = host.storage.kvGet(PKCE_KV_KEY);
+        const rawPkce = await host.storage.kvGet(PKCE_KV_KEY);
         const pkce = rawPkce ? JSON.parse(rawPkce) : null;
         if (!pkce || !pkce.verifier) return { toast: '授权会话已失效，请重新发起 OAuth 登录' };
         const q = parseQueryFromUrl(callbackUrl);

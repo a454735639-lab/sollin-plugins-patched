@@ -259,16 +259,21 @@
     return { mode, songPoolId, sceneTagId, sceneName };
   }
 
+  // 宿主 KV 为异步：模块加载即预读种子，sync 读取走 memo。
+  const KG_FM_PREFS_DEFAULT = { mode: 'normal', songPoolId: 0, sceneTagId: 0, sceneName: '' };
+  let kgFmPrefsMemo = null;
+  const kgFmPrefsSeed = Promise.resolve()
+    .then(() => (host.storage && host.storage.kvGet ? host.storage.kvGet(KG_FM_PREFS_KV_KEY) : null))
+    .then((raw) => { kgFmPrefsMemo = raw ? normalizeKgFmPrefs(JSON.parse(raw)) : KG_FM_PREFS_DEFAULT; })
+    .catch(() => { kgFmPrefsMemo = KG_FM_PREFS_DEFAULT; });
+
   function loadKgFmPrefs() {
-    try {
-      const raw = host.storage && host.storage.kvGet ? host.storage.kvGet(KG_FM_PREFS_KV_KEY) : null;
-      if (raw) return normalizeKgFmPrefs(JSON.parse(raw));
-    } catch (_) {}
-    return { mode: 'normal', songPoolId: 0, sceneTagId: 0, sceneName: '' };
+    return kgFmPrefsMemo || KG_FM_PREFS_DEFAULT;
   }
 
   function saveKgFmPrefs(prefs) {
     const norm = normalizeKgFmPrefs(prefs);
+    kgFmPrefsMemo = norm;
     try {
       if (host.storage && host.storage.kvSet) {
         host.storage.kvSet(KG_FM_PREFS_KV_KEY, JSON.stringify(norm));
@@ -1023,12 +1028,17 @@
     };
   }
 
-  function getRenewBeforeHours() {
-    try {
-      const raw = host.storage.kvGet('renewBeforeHours');
+  let kgRenewMemo = null;
+  const kgRenewSeed = Promise.resolve()
+    .then(() => host.storage.kvGet('renewBeforeHours'))
+    .then((raw) => {
       const n = parseInt(String(raw || '24'), 10);
-      if (!isNaN(n)) return Math.min(72, Math.max(1, n));
-    } catch (_) {}
+      kgRenewMemo = isNaN(n) ? 24 : Math.min(72, Math.max(1, n));
+    })
+    .catch(() => { kgRenewMemo = 24; });
+
+  function getRenewBeforeHours() {
+    if (kgRenewMemo !== null) return kgRenewMemo;
     return 24;
   }
 

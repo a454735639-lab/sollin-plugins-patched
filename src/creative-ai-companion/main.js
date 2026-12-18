@@ -3,9 +3,21 @@
 const KV_NOTES = 'ai_track_notes_v1';
 const KV_LAST_DJ = 'ai_last_dj_v1';
 
+// 宿主 KV 为异步：种子预读 + memo，readJson 保持同步签名。
+const AI_KV_KEYS = [KV_NOTES, KV_LAST_DJ, 'apiBaseUrl', 'model', 'enableLyricCleanup', 'enableLyricTranslate'];
+const aiKvMemo = Object.create(null);
+Promise.all(
+  AI_KV_KEYS.map((k) =>
+    Promise.resolve()
+      .then(() => host.storage.kvGet(k))
+      .then((v) => { if (v !== undefined && v !== null && v !== '') aiKvMemo[k] = v; })
+      .catch(() => {}),
+  ),
+);
+
 function readJson(key, fallback) {
   try {
-    const raw = host.storage.kvGet(key);
+    const raw = aiKvMemo[key];
     return raw ? JSON.parse(raw) : fallback;
   } catch (_) {
     return fallback;
@@ -13,15 +25,17 @@ function readJson(key, fallback) {
 }
 
 function writeJson(key, val) {
+  const s = JSON.stringify(val);
+  aiKvMemo[key] = s;
   try {
-    host.storage.kvSet(key, JSON.stringify(val));
+    host.storage.kvSet(key, s);
   } catch (_) {}
 }
 
 async function callLlm(systemPrompt, userPrompt) {
-  const baseUrl = (host.storage.kvGet('apiBaseUrl') || '').trim().replace(/\/+$/, '');
+  const baseUrl = String((await host.storage.kvGet('apiBaseUrl')) || '').trim().replace(/\/+$/, '');
   const apiKey = (await host.storage.secretGet('apiKey') || '').trim();
-  const model = (host.storage.kvGet('model') || 'deepseek-chat').trim();
+  const model = String((await host.storage.kvGet('model')) || 'deepseek-chat').trim();
   if (!baseUrl || !apiKey) return null;
 
   const url = baseUrl.endsWith('/chat/completions')
@@ -213,7 +227,7 @@ globalThis.sollinPlugin = {
     let tlyric = lyric.tlyric || null;
 
     // 1. Optional LRC noise cleanup
-    const cleanupEnabled = host.storage.kvGet('enableLyricCleanup') !== 'false';
+    const cleanupEnabled = (await host.storage.kvGet('enableLyricCleanup')) !== 'false';
     if (cleanupEnabled) {
       const noiseRe = /^\[[0-9:.]+\]\s*(纯音乐，请欣赏|QQ音乐|网易云音乐|酷狗音乐|制作人\s*[:：]|混音\s*[:：]|母带\s*[:：]|OP\s*[:：]|SP\s*[:：])/i;
       mainLyric = mainLyric
@@ -223,10 +237,10 @@ globalThis.sollinPlugin = {
     }
 
     // 2. Optional AI translation when tlyric is absent and lyrics are foreign
-    const translateEnabled = host.storage.kvGet('enableLyricTranslate') === 'true';
+    const translateEnabled = (await host.storage.kvGet('enableLyricTranslate')) === 'true';
     if (translateEnabled && (!tlyric || !String(tlyric).trim()) && isMostlyNonChinese(mainLyric)) {
       const cacheKey = 'ai_tlyric_' + host.utils.crypto.md5((track && track.id ? track.id : '') + '|' + mainLyric.slice(0, 180));
-      const cached = host.storage.kvGet(cacheKey);
+      const cached = await host.storage.kvGet(cacheKey);
       if (cached) {
         tlyric = cached;
       } else {

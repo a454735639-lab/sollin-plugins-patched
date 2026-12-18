@@ -122,10 +122,10 @@
     await host.storage.secretDelete(ACCOUNT_SECRET_KEY);
   }
 
-  function getVisitorData(cred) {
+  async function getVisitorData(cred) {
     if (cred && cred.visitorData) return cred.visitorData;
     try {
-      return String(host.storage.kvGet(VISITOR_KV_KEY) || '').trim();
+      return String((await host.storage.kvGet(VISITOR_KV_KEY)) || '').trim();
     } catch (_) {
       return '';
     }
@@ -201,7 +201,7 @@
       ua = IOS_UA;
     }
 
-    const visitor = (clientMode === 'WEB_REMIX') ? getVisitorData(cred) : '';
+    const visitor = (clientMode === 'WEB_REMIX') ? (await getVisitorData(cred)) : '';
     const clientCtx = {
       clientName,
       clientVersion,

@@ -9,6 +9,32 @@
   const MAX_SCRIPT_BYTES = 2 * 1024 * 1024;
   const MAX_URL_LENGTH = 2048;
 
+  // 宿主 KV 为异步：种子预读 + memo。同步代码一律读 memo，写走 lxKvSetMemo 同步更新。
+  const LX_KV_KEYS = [STORE_KEY, ACTIVE_KEY, PLATFORM_PREFS_KEY, SCRIPT_PRIORITY_KEY, PLATFORM_ROUTES_KEY, LAST_SUCCESS_KEY,
+    'preferredQuality', 'autoQualityFallback', 'fallbackStrategy', 'verifyStreamPlayable', 'rememberSwitchResult',
+    'qualityFallbackMode', 'scriptImportUrl'];
+  const lxKvMemo = Object.create(null);
+  function lxKvGetMemo(key) {
+    const v = lxKvMemo[key];
+    return v === undefined ? null : v;
+  }
+  function lxKvSetMemo(key, val) {
+    lxKvMemo[key] = String(val);
+    try { host.storage.kvSet(key, val); } catch (_) {}
+  }
+  function lxKvDeleteMemo(key) {
+    lxKvMemo[key] = null;
+    try { host.storage.kvDelete(key); } catch (_) {}
+  }
+  const lxKvSeed = Promise.all(
+    LX_KV_KEYS.map((k) =>
+      Promise.resolve()
+        .then(() => host.storage.kvGet(k))
+        .then((v) => { if (v !== undefined && v !== null && v !== '') lxKvMemo[k] = v; })
+        .catch(() => {}),
+    ),
+  );
+
   const PLATFORM_NAMES = {
     wy: '网易云音乐 (WY)',
     tx: 'QQ 音乐 (TX)',
@@ -265,15 +291,15 @@
   }
 
   function resolveEffectiveQualityFallbackMode() {
-    const raw = String(host.storage.kvGet('qualityFallbackMode') || '').trim().toLowerCase();
+    const raw = String(lxKvGetMemo('qualityFallbackMode') || '').trim().toLowerCase();
     if (raw === 'step_by_step' || raw === 'direct_128k' || raw === 'off') {
       return raw;
     }
-    return host.storage.kvGet('autoQualityFallback') === 'false' ? 'off' : 'step_by_step';
+    return lxKvGetMemo('autoQualityFallback') === 'false' ? 'off' : 'step_by_step';
   }
 
   function isRememberSwitchResultEnabled() {
-    return host.storage.kvGet('rememberSwitchResult') === 'true';
+    return lxKvGetMemo('rememberSwitchResult') === 'true';
   }
 
   function reconcileScriptPriorityOrder() {
@@ -308,15 +334,15 @@
   }
 
   function persistScriptPriorityOrder() {
-    host.storage.kvSet(SCRIPT_PRIORITY_KEY, JSON.stringify(scriptPriorityOrder));
+    lxKvSetMemo(SCRIPT_PRIORITY_KEY, JSON.stringify(scriptPriorityOrder));
   }
 
   function persistPlatformRoutes() {
-    host.storage.kvSet(PLATFORM_ROUTES_KEY, JSON.stringify(platformRoutes));
+    lxKvSetMemo(PLATFORM_ROUTES_KEY, JSON.stringify(platformRoutes));
   }
 
   function persistLastSuccessByPlatform() {
-    host.storage.kvSet(LAST_SUCCESS_KEY, JSON.stringify(lastSuccessByPlatform));
+    lxKvSetMemo(LAST_SUCCESS_KEY, JSON.stringify(lastSuccessByPlatform));
   }
 
   function clearRememberedPlatformEntries(sourceId) {
@@ -348,7 +374,7 @@
 
   function loadStoredState() {
     try {
-      const raw = host.storage.kvGet(STORE_KEY);
+      const raw = lxKvGetMemo(STORE_KEY);
       const parsed = raw ? JSON.parse(raw) : [];
       scripts = Array.isArray(parsed) ? parsed.map(item => {
         if (!item || typeof item !== 'object') return null;
@@ -377,7 +403,7 @@
     }
 
     try {
-      const rawPrio = host.storage.kvGet(SCRIPT_PRIORITY_KEY);
+      const rawPrio = lxKvGetMemo(SCRIPT_PRIORITY_KEY);
       const parsedPrio = rawPrio ? JSON.parse(rawPrio) : [];
       scriptPriorityOrder = Array.isArray(parsedPrio)
         ? parsedPrio.map(id => String(id || '').trim()).filter(Boolean)
@@ -386,7 +412,7 @@
       scriptPriorityOrder = [];
     }
 
-    const savedActive = host.storage.kvGet(ACTIVE_KEY);
+    const savedActive = lxKvGetMemo(ACTIVE_KEY);
     if (!scriptPriorityOrder.length && savedActive && scripts.some(s => s.id === savedActive)) {
       scriptPriorityOrder = [savedActive].concat(
         scripts.map(s => s.id).filter(id => id !== savedActive)
@@ -404,7 +430,7 @@
     }
 
     try {
-      const rawPrefs = host.storage.kvGet(PLATFORM_PREFS_KEY);
+      const rawPrefs = lxKvGetMemo(PLATFORM_PREFS_KEY);
       const parsed = rawPrefs ? JSON.parse(rawPrefs) : {};
       platformPrefs = parsed && typeof parsed === 'object' ? parsed : {};
     } catch (_) {
@@ -412,7 +438,7 @@
     }
 
     try {
-      const rawRoutes = host.storage.kvGet(PLATFORM_ROUTES_KEY);
+      const rawRoutes = lxKvGetMemo(PLATFORM_ROUTES_KEY);
       const parsedRoutes = rawRoutes ? JSON.parse(rawRoutes) : {};
       platformRoutes = {};
       if (parsedRoutes && typeof parsedRoutes === 'object') {
@@ -428,7 +454,7 @@
     }
 
     try {
-      const rawLast = host.storage.kvGet(LAST_SUCCESS_KEY);
+      const rawLast = lxKvGetMemo(LAST_SUCCESS_KEY);
       const parsedLast = rawLast ? JSON.parse(rawLast) : {};
       lastSuccessByPlatform = {};
       if (parsedLast && typeof parsedLast === 'object') {
@@ -453,17 +479,17 @@
 
   function persistScripts() {
     reconcileScriptPriorityOrder();
-    host.storage.kvSet(STORE_KEY, JSON.stringify(scripts));
+    lxKvSetMemo(STORE_KEY, JSON.stringify(scripts));
     persistScriptPriorityOrder();
     if (activeScriptId) {
-      host.storage.kvSet(ACTIVE_KEY, activeScriptId);
+      lxKvSetMemo(ACTIVE_KEY, activeScriptId);
     } else {
-      host.storage.kvDelete(ACTIVE_KEY);
+      lxKvDeleteMemo(ACTIVE_KEY);
     }
   }
 
   function persistPlatformPrefs() {
-    host.storage.kvSet(PLATFORM_PREFS_KEY, JSON.stringify(platformPrefs));
+    lxKvSetMemo(PLATFORM_PREFS_KEY, JSON.stringify(platformPrefs));
   }
 
   function formatDeclaredSummary(sourcesObj) {
@@ -784,7 +810,7 @@
     const supported = normalizeDeclaredQualities(supportedQualities);
     if (!supported.length) return [];
 
-    const pref = String(requestedQuality || host.storage.kvGet('preferredQuality') || 'flac').trim();
+    const pref = String(requestedQuality || lxKvGetMemo('preferredQuality') || 'flac').trim();
     const targetRank = describeQuality(pref).rank;
     const directMatch = resolveDirectOrAlias(pref, supported);
     const directWithinTarget = directMatch && describeQuality(directMatch).rank <= targetRank
@@ -1671,12 +1697,12 @@
       enabledCount,
       readyCount,
       settings: {
-        preferredQuality: host.storage.kvGet('preferredQuality') || 'flac',
+        preferredQuality: lxKvGetMemo('preferredQuality') || 'flac',
         autoQualityFallback: qualityFallbackMode !== 'off',
         qualityFallbackMode,
-        autoScriptFallback: host.storage.kvGet('autoScriptFallback') !== 'false',
-        fallbackStrategy: host.storage.kvGet('fallbackStrategy') || 'downgrade_then_script',
-        verifyStreamPlayable: host.storage.kvGet('verifyStreamPlayable') !== 'false',
+        autoScriptFallback: lxKvGetMemo('autoScriptFallback') !== 'false',
+        fallbackStrategy: lxKvGetMemo('fallbackStrategy') || 'downgrade_then_script',
+        verifyStreamPlayable: lxKvGetMemo('verifyStreamPlayable') !== 'false',
         rememberSwitchResult
       },
       scriptPriorityOrder: scriptPriorityOrder.slice(),
@@ -1725,11 +1751,11 @@
     const active = enabledScripts.find(s => s.id === activeScriptId) || null;
     const declaredSnap = collectDeclaredQualitiesBySource(null);
     const platformKeys = Object.keys(declaredSnap.bySource);
-    const preferredGlobal = host.storage.kvGet('preferredQuality') || 'flac';
-    const autoQ = host.storage.kvGet('autoQualityFallback') !== 'false';
-    const autoS = host.storage.kvGet('autoScriptFallback') !== 'false';
-    const probeOn = host.storage.kvGet('verifyStreamPlayable') !== 'false';
-    const strategy = host.storage.kvGet('fallbackStrategy') || 'downgrade_then_script';
+    const preferredGlobal = lxKvGetMemo('preferredQuality') || 'flac';
+    const autoQ = lxKvGetMemo('autoQualityFallback') !== 'false';
+    const autoS = lxKvGetMemo('autoScriptFallback') !== 'false';
+    const probeOn = lxKvGetMemo('verifyStreamPlayable') !== 'false';
+    const strategy = lxKvGetMemo('fallbackStrategy') || 'downgrade_then_script';
 
     if (selectedPlatform !== 'all' && !platformKeys.includes(selectedPlatform)) {
       selectedPlatform = 'all';
@@ -1972,6 +1998,7 @@
 
   globalThis.sollinPlugin = {
     async onActivate() {
+      await lxKvSeed;
       loadStoredState();
       const enabledScripts = scripts.filter(isScriptEnabled);
       log(
@@ -2182,13 +2209,13 @@
 
       const qualityFallbackMode = resolveEffectiveQualityFallbackMode();
       const autoQualityFallback = qualityFallbackMode !== 'off';
-      const autoScriptFallback = !backgroundMode && host.storage.kvGet('autoScriptFallback') !== 'false';
-      const verifyPlayable = !backgroundMode && host.storage.kvGet('verifyStreamPlayable') !== 'false';
-      const strategy = host.storage.kvGet('fallbackStrategy') || 'downgrade_then_script';
+      const autoScriptFallback = !backgroundMode && lxKvGetMemo('autoScriptFallback') !== 'false';
+      const verifyPlayable = !backgroundMode && lxKvGetMemo('verifyStreamPlayable') !== 'false';
+      const strategy = lxKvGetMemo('fallbackStrategy') || 'downgrade_then_script';
       const rememberSwitchResult = isRememberSwitchResultEnabled();
       const excludeAttempts = Array.isArray(args && args.excludeAttempts) ? args.excludeAttempts : [];
 
-      const globalPref = host.storage.kvGet('preferredQuality') || 'flac';
+      const globalPref = lxKvGetMemo('preferredQuality') || 'flac';
       const platformPref = platformPrefs[sourceId] || '';
       const explicitQuality = Boolean(args && args.explicitQuality);
       const targetQuality = String(
@@ -2764,48 +2791,48 @@
     async updateSmartFallbackSettings(args) {
       const opts = args && typeof args === 'object' ? args : {};
       if (opts.preferredQuality !== undefined && String(opts.preferredQuality).trim()) {
-        host.storage.kvSet('preferredQuality', String(opts.preferredQuality).trim());
+        lxKvSetMemo('preferredQuality', String(opts.preferredQuality).trim());
       }
       if (opts.qualityFallbackMode !== undefined) {
         const mode = String(opts.qualityFallbackMode).trim().toLowerCase();
         if (mode === 'step_by_step' || mode === 'direct_128k' || mode === 'off') {
-          host.storage.kvSet('qualityFallbackMode', mode);
-          host.storage.kvSet('autoQualityFallback', mode !== 'off' ? 'true' : 'false');
+          lxKvSetMemo('qualityFallbackMode', mode);
+          lxKvSetMemo('autoQualityFallback', mode !== 'off' ? 'true' : 'false');
         }
       } else if (opts.autoQualityFallback !== undefined) {
         const enabled = Boolean(opts.autoQualityFallback);
-        host.storage.kvSet('autoQualityFallback', enabled ? 'true' : 'false');
+        lxKvSetMemo('autoQualityFallback', enabled ? 'true' : 'false');
         const curMode = resolveEffectiveQualityFallbackMode();
         if (!enabled) {
-          host.storage.kvSet('qualityFallbackMode', 'off');
+          lxKvSetMemo('qualityFallbackMode', 'off');
         } else if (curMode === 'off') {
-          host.storage.kvSet('qualityFallbackMode', 'step_by_step');
+          lxKvSetMemo('qualityFallbackMode', 'step_by_step');
         }
       }
       if (opts.autoScriptFallback !== undefined) {
-        host.storage.kvSet('autoScriptFallback', Boolean(opts.autoScriptFallback) ? 'true' : 'false');
+        lxKvSetMemo('autoScriptFallback', Boolean(opts.autoScriptFallback) ? 'true' : 'false');
       }
       if (opts.fallbackStrategy !== undefined) {
         const st = String(opts.fallbackStrategy).trim();
         if (st === 'downgrade_then_script' || st === 'script_then_downgrade') {
-          host.storage.kvSet('fallbackStrategy', st);
+          lxKvSetMemo('fallbackStrategy', st);
         }
       }
       if (opts.verifyStreamPlayable !== undefined) {
-        host.storage.kvSet('verifyStreamPlayable', Boolean(opts.verifyStreamPlayable) ? 'true' : 'false');
+        lxKvSetMemo('verifyStreamPlayable', Boolean(opts.verifyStreamPlayable) ? 'true' : 'false');
       }
       if (opts.rememberSwitchResult !== undefined) {
         const rem = Boolean(opts.rememberSwitchResult);
-        host.storage.kvSet('rememberSwitchResult', rem ? 'true' : 'false');
+        lxKvSetMemo('rememberSwitchResult', rem ? 'true' : 'false');
       }
       const mode = resolveEffectiveQualityFallbackMode();
       log(
         'info',
         '已更新智能换源参数：音质降级=' + mode +
-          '，跨脚本=' + (host.storage.kvGet('autoScriptFallback') !== 'false') +
+          '，跨脚本=' + (lxKvGetMemo('autoScriptFallback') !== 'false') +
           '，保留换源结果=' + isRememberSwitchResultEnabled() +
-          '，策略=' + (host.storage.kvGet('fallbackStrategy') || 'downgrade_then_script') +
-          '，流探测=' + (host.storage.kvGet('verifyStreamPlayable') !== 'false'),
+          '，策略=' + (lxKvGetMemo('fallbackStrategy') || 'downgrade_then_script') +
+          '，流探测=' + (lxKvGetMemo('verifyStreamPlayable') !== 'false'),
         'settings'
       );
       return {
@@ -2961,7 +2988,7 @@
 
       if (actionId === 'importFromUrl' || actionId === 'importFromUrlPrompt') {
         const rawInput = String(
-          payload.text || payload.url || host.storage.kvGet('scriptImportUrl') || ''
+          payload.text || payload.url || lxKvGetMemo('scriptImportUrl') || ''
         ).trim();
         const urls = rawInput.split(/[\s\r\n]+/).map(s => s.trim()).filter(Boolean);
         const res = await globalThis.sollinPlugin.importFromUrls({ urls, activateLast: true });
@@ -3091,39 +3118,39 @@
         if (hasMode) {
           const mode = String(values.qualityFallbackMode).trim().toLowerCase();
           if (mode === 'step_by_step' || mode === 'direct_128k' || mode === 'off') {
-            host.storage.kvSet('qualityFallbackMode', mode);
-            host.storage.kvSet('autoQualityFallback', mode !== 'off' ? 'true' : 'false');
+            lxKvSetMemo('qualityFallbackMode', mode);
+            lxKvSetMemo('autoQualityFallback', mode !== 'off' ? 'true' : 'false');
           }
         } else if (hasToggle) {
           const on = values.autoQualityFallback === true || values.autoQualityFallback === 'true';
-          host.storage.kvSet('autoQualityFallback', on ? 'true' : 'false');
+          lxKvSetMemo('autoQualityFallback', on ? 'true' : 'false');
           const curMode = resolveEffectiveQualityFallbackMode();
           if (!on) {
-            host.storage.kvSet('qualityFallbackMode', 'off');
+            lxKvSetMemo('qualityFallbackMode', 'off');
           } else if (curMode === 'off') {
-            host.storage.kvSet('qualityFallbackMode', 'step_by_step');
+            lxKvSetMemo('qualityFallbackMode', 'step_by_step');
           }
         }
       }
       const modeNow = resolveEffectiveQualityFallbackMode();
       log(
         'info',
-        '更新换源配置：默认音质=' + (host.storage.kvGet('preferredQuality') || 'flac') +
+        '更新换源配置：默认音质=' + (lxKvGetMemo('preferredQuality') || 'flac') +
           '，音质降级=' + modeNow +
-          '，跨脚本=' + (host.storage.kvGet('autoScriptFallback') !== 'false') +
+          '，跨脚本=' + (lxKvGetMemo('autoScriptFallback') !== 'false') +
           '，保留换源结果=' + isRememberSwitchResultEnabled() +
-          '，流探测=' + (host.storage.kvGet('verifyStreamPlayable') !== 'false') +
-          '，策略=' + (host.storage.kvGet('fallbackStrategy') || 'downgrade_then_script'),
+          '，流探测=' + (lxKvGetMemo('verifyStreamPlayable') !== 'false') +
+          '，策略=' + (lxKvGetMemo('fallbackStrategy') || 'downgrade_then_script'),
         'settings'
       );
       const importUrl = String(
         (values && values.scriptImportUrl != null
           ? values.scriptImportUrl
-          : host.storage.kvGet('scriptImportUrl')) || ''
+          : lxKvGetMemo('scriptImportUrl')) || ''
       ).trim();
       if (importUrl) {
         // Clear persisted URL immediately so later settings updates do not re-fetch it.
-        try { host.storage.kvDelete('scriptImportUrl'); } catch (_) {}
+        try { lxKvDeleteMemo('scriptImportUrl'); } catch (_) {}
         const res = await globalThis.sollinPlugin.invokeAction({
           actionId: 'importFromUrl',
           payload: { url: importUrl }
@@ -3142,9 +3169,9 @@
     },
 
     async testConnection() {
-      const importUrl = (host.storage.kvGet('scriptImportUrl') || '').trim();
+      const importUrl = (lxKvGetMemo('scriptImportUrl') || '').trim();
       if (importUrl) {
-        try { host.storage.kvDelete('scriptImportUrl'); } catch (_) {}
+        try { lxKvDeleteMemo('scriptImportUrl'); } catch (_) {}
         const res = await globalThis.sollinPlugin.invokeAction({
           actionId: 'importFromUrl',
           payload: { url: importUrl }

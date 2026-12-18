@@ -96,15 +96,8 @@
   }
   function getDeviceId() {
     if (deviceIdMemo) return deviceIdMemo;
-    let saved = '';
-    try {
-      saved = String(host.storage.kvGet(KV_DEVICE_ID) || '').trim();
-    } catch (_) {}
-    if (/^\d{19}$/.test(saved)) {
-      deviceIdMemo = saved;
-      deviceIdPersisted = true;
-      return saved;
-    }
+    // 种子（deviceIdSeed）负责异步恢复 KV 中的旧设备号；此处只提供临时号，
+    // 避免在异步宿主上同步裸读 KV 拿到 Promise。
     deviceIdMemo = createDeviceId();
     // 种子未落定前不落盘：异步宿主此时可能读不到 KV，落盘会覆盖已有旧设备号。
     return deviceIdMemo;
@@ -136,10 +129,19 @@
     return id;
   }
 
+  // 宿主 KV 为异步：模块加载即预读种子，sync 读取走 memo。
+  let sdRenewMemo = null;
+  const sdRenewSeed = Promise.resolve()
+    .then(() => host.storage.kvGet('renewBeforeHours'))
+    .then((raw) => {
+      const n = Number(raw);
+      if (Number.isFinite(n) && n >= 1) sdRenewMemo = Math.min(24, Math.max(1, Math.round(n)));
+    })
+    .catch(() => {});
+
   function getRenewBeforeHours() {
-    const raw = Number(host.storage.kvGet('renewBeforeHours'));
-    if (!Number.isFinite(raw) || raw < 1) return 2;
-    return Math.min(24, Math.max(1, Math.round(raw)));
+    if (sdRenewMemo !== null) return sdRenewMemo;
+    return 2;
   }
 
   function buildQuery(params) {
@@ -338,7 +340,7 @@
   // SD-KV-CHUNK: 宿主 storage 对单个值大小/写入时长可能有限制（快照、模式列表这类
   // 20KB+ 的 JSON 会写失败或超时，且错误被静默吞掉 → 重建实例后永远读不到缓存）。
   // SD-VER-STAMP: 界面可见版本标识，用于真机确认升级是否真正安装成功。
-  const SD_VERSION = '1.4.12';
+  const SD_VERSION = '1.4.13';
   // SD-DIAG: 页面拉取面包屑 —— 记录宿主每次调用首页/曲库页的时间、耗时与数据来源（快照/网络），
   // 并显示在曲库页底部诊断块与首页推荐标题尾部。用于真机判断「卡骨架屏期间宿主到底有没有调用插件」。
   // 入站即记一条「入」并立即落盘（≤400ms），即使调用中途 VM 被杀也会留下痕迹；

@@ -60,7 +60,7 @@ let homeLatest = [];
 let commentAllCache = { aid: '', ts: 0, list: [] };
 let pendingCommentTrack = null;
 const videoLikedCache = new Map();
-const PLUGIN_VERSION = '3.0.0';
+const PLUGIN_VERSION = '3.0.1';
 const PAGE_REV = '20261214U';
 
 // 收藏记录/部分曲目 id 会把分P后缀带进 bvid（BV...:p2），统一清洗成纯 BV 号。
@@ -149,14 +149,14 @@ function toQuery(params) {
   return out.join('&');
 }
 
+// 宿主 KV 为异步：模块加载即预读种子，setting/readJson 保持同步签名、读 memo。
+// 种子在 KV_INTRO_OPEN 常量定义之后发起（见 BILI33_KV_KEYS）。
+const bili33KvMemo = Object.create(null);
+
 function setting(key, fallback) {
-  try {
-    const value = host.storage.kvGet(key);
-    if (value === null || value === undefined || value === '') return fallback;
-    return value;
-  } catch (_) {
-    return fallback;
-  }
+  const value = bili33KvMemo[key];
+  if (value === null || value === undefined || value === '') return fallback;
+  return value;
 }
 
 function settingBool(key, fallback) {
@@ -172,7 +172,7 @@ function openDetailOnClick() {
 async function getBuvidCookie() {
   if (buvidCache) return buvidCache;
   try {
-    let saved = host.storage.kvGet(KV_BUVID);
+    let saved = await host.storage.kvGet(KV_BUVID);
     if (saved) {
       // 老版本只存了 buvid3/4；补一个稳定的 b_nut，避免每次启动都像新设备。
       if (!/b_nut=/.test(saved)) {
@@ -422,7 +422,7 @@ let wbiPending = null;
 async function getWbiKeys(force) {
   if (!force) {
     try {
-      const raw = host.storage.kvGet(KV_WBI);
+      const raw = await host.storage.kvGet(KV_WBI);
       if (raw) {
         const cache = JSON.parse(raw);
         if (cache && cache.img && cache.sub && Date.now() - Number(cache.ts || 0) < WBI_TTL_MS) {
@@ -438,7 +438,7 @@ async function getWbiKeys(force) {
   } catch (error) {
     // 新密钥取不到时，旧密钥通常还能再撑一阵；比整页直接报错更稳。
     try {
-      const raw = host.storage.kvGet(KV_WBI);
+      const raw = await host.storage.kvGet(KV_WBI);
       const cache = raw ? JSON.parse(raw) : null;
       if (cache && cache.img && cache.sub) {
         log('warn', 'Wbi 密钥刷新失败，暂用上次缓存');
@@ -1053,7 +1053,7 @@ const KV_COMMENT_LIKES = 'bili_comment_likes_v1';
 
 function readJson(key, fallback) {
   try {
-    const raw = host.storage.kvGet(key);
+    const raw = bili33KvMemo[key];
     return raw ? JSON.parse(raw) : fallback;
   } catch (_) {
     return fallback;
@@ -1061,7 +1061,9 @@ function readJson(key, fallback) {
 }
 
 function writeJson(key, value) {
-  try { host.storage.kvSet(key, JSON.stringify(value)); } catch (_) {}
+  const s = JSON.stringify(value);
+  bili33KvMemo[key] = s;
+  try { host.storage.kvSet(key, s); } catch (_) {}
 }
 
 // 软件收藏夹只存在插件本地：B 站收藏接口只认稿件 aid，不支持按 P 收藏。
@@ -1543,7 +1545,7 @@ async function fetchFavItems(mediaId, page) {
 
 async function getDefaultFavId() {
   try {
-    const cached = host.storage.kvGet(KV_DEFAULT_FAV);
+    const cached = await host.storage.kvGet(KV_DEFAULT_FAV);
     if (cached) return String(cached);
   } catch (_) {}
   const folders = await fetchFavFolders();
@@ -4172,6 +4174,22 @@ async function buildTrackPage(track, context, options) {
 
 // 视频简介折叠状态，按 aid 记，默认收起。
 const KV_INTRO_OPEN = 'bili_intro_open_v1';
+
+// setting/readJson 的种子预读：覆盖全部已知 KV key，避免异步宿主下裸读拿到 Promise。
+const BILI33_KV_KEYS = [
+  KV_WBI, KV_BUVID, KV_LAST_TRACK, KV_DEFAULT_FAV, KV_COMMENT_LIKES,
+  KV_PART_FAVS, KV_FAV_COVERS, KV_HIDE_INVALID, KV_INTRO_OPEN,
+  'bili_comment_state_v1',
+  'openDetailOnClick', 'searchOrder', 'musicOnly', 'hideInvalid', 'compatMp4', 'delegateOnly',
+];
+Promise.all(
+  BILI33_KV_KEYS.map((k) =>
+    Promise.resolve()
+      .then(() => host.storage.kvGet(k))
+      .then((v) => { if (v !== undefined && v !== null && v !== '') bili33KvMemo[k] = v; })
+      .catch(() => {}),
+  ),
+);
 const INTRO_PREVIEW_CHARS = 36;
 
 function introOpen(aid) {

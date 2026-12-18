@@ -107,14 +107,22 @@
     return /^https:\/\//i.test(url) ? url : '';
   }
 
+  // 宿主 KV 为异步：模块加载即预读种子，各 read* 保持同步签名、读 memo。
+  const AP_KV_KEYS = [HISTORY_KEY, FAV_KEY, IDCHECK_KEY, DISCOVER_KEY];
+  const apKvMemo = Object.create(null);
+  Promise.all(
+    AP_KV_KEYS.map((k) =>
+      Promise.resolve()
+        .then(() => host.storage.kvGet(k))
+        .then((v) => { if (v !== undefined && v !== null && v !== '') apKvMemo[k] = v; })
+        .catch(() => {}),
+    ),
+  );
+
   function setting(key, fallback) {
-    try {
-      const value = host.storage.kvGet(key);
-      if (value === null || value === undefined || value === '') return fallback;
-      return value;
-    } catch (_) {
-      return fallback;
-    }
+    const value = apKvMemo[key];
+    if (value === null || value === undefined || value === '') return fallback;
+    return value;
   }
 
   function formatDuration(ms) {
@@ -367,8 +375,7 @@
 
   function readIdCheck() {
     try {
-      const raw = host.storage.kvGet(IDCHECK_KEY);
-      const parsed = raw ? JSON.parse(raw) : {};
+      const parsed = apKvMemo[IDCHECK_KEY] ? JSON.parse(apKvMemo[IDCHECK_KEY]) : {};
       return parsed && typeof parsed === 'object' ? parsed : {};
     } catch (_) {
       return {};
@@ -377,6 +384,7 @@
 
   function writeIdCheck(map) {
     try {
+      apKvMemo[IDCHECK_KEY] = JSON.stringify(map);
       host.storage.kvSet(IDCHECK_KEY, JSON.stringify(map));
     } catch (_) {}
   }
@@ -830,8 +838,7 @@
 
   function readHistory() {
     try {
-      const raw = host.storage.kvGet(HISTORY_KEY);
-      const list = raw ? JSON.parse(raw) : [];
+      const list = apKvMemo[HISTORY_KEY] ? JSON.parse(apKvMemo[HISTORY_KEY]) : [];
       return Array.isArray(list) ? list : [];
     } catch (_) {
       return [];
@@ -857,6 +864,7 @@
         mimeType: String(extra.mimeType || ''),
         playedAt: Date.now()
       });
+      apKvMemo[HISTORY_KEY] = JSON.stringify(list.slice(0, 100));
       host.storage.kvSet(HISTORY_KEY, JSON.stringify(list.slice(0, 100)));
     } catch (_) {}
   }
@@ -867,8 +875,7 @@
 
   function readFavs() {
     try {
-      const raw = host.storage.kvGet(FAV_KEY);
-      const list = raw ? JSON.parse(raw) : [];
+      const list = apKvMemo[FAV_KEY] ? JSON.parse(apKvMemo[FAV_KEY]) : [];
       return Array.isArray(list) ? list : [];
     } catch (_) {
       return [];
@@ -897,6 +904,7 @@
       list = list.filter(function (item) {
         return String(item.podcastId) !== id;
       });
+      apKvMemo[FAV_KEY] = JSON.stringify(list);
       try { host.storage.kvSet(FAV_KEY, JSON.stringify(list)); } catch (_) {}
       return false;
     }
@@ -909,6 +917,7 @@
       trackCount: Number(data.trackCount) || 0,
       at: Date.now()
     });
+    apKvMemo[FAV_KEY] = JSON.stringify(list.slice(0, 200));
     try { host.storage.kvSet(FAV_KEY, JSON.stringify(list.slice(0, 200))); } catch (_) {}
     return true;
   }
@@ -1187,9 +1196,7 @@
 
   function readDiscoverCache() {
     try {
-      const raw = host.storage.kvGet(DISCOVER_KEY);
-      if (!raw) return null;
-      const parsed = JSON.parse(raw);
+      const parsed = apKvMemo[DISCOVER_KEY] ? JSON.parse(apKvMemo[DISCOVER_KEY]) : null;
       if (!parsed || !Array.isArray(parsed.shelves)) return null;
       return parsed;
     } catch (_) {
@@ -1199,6 +1206,7 @@
 
   function writeDiscoverCache(shelves) {
     try {
+      apKvMemo[DISCOVER_KEY] = JSON.stringify({ at: Date.now(), shelves: shelves });
       host.storage.kvSet(DISCOVER_KEY, JSON.stringify({ at: Date.now(), shelves: shelves }));
     } catch (_) {}
   }
