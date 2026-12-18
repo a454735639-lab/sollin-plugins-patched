@@ -777,3 +777,18 @@ https://raw.githubusercontent.com/<你的用户名>/<仓库名>/main/repo.json
   - 记录格式紧凑化：HH:MM + 首/库 + 快/网/空/异/超/入/启 + 耗时（≥1s 显示 x.xs）；`DIAG_MAX` 6→8；超时路径（外层 deadline）写入与内存格式统一。
 - **版本**：`platform-sd` 1.4.11→**1.4.12**（界面标识同步）。
 - **校验**：真网验证跨 VM 记录链（18:49库入 ｜ 18:49启 ｜ 18:49库网167ms）与 KV 持久化；门禁 SWR 24/24、kvchunk 15/15、prefetch 23/23、recovery 16/16、autorefresh 14/14、cache/detail/feed_perf/list_guard/playlist_fallback、v3 全 PASS。
+
+### 5.73 B站跟进作者 2.0.0（摘取精华合并）+ 收录波点音乐 BD 1.0.0（2026-12-18）
+- **上游变化**：作者 platform-bili 1.2.0→2.0.0（全文重写，新增 UP主/合集/推荐流/风控重试，无评论区/分P）；新增 platform-bd（波点音乐）1.0.0；sd/am 无内容更新。
+- **合并策略（用户确认）**：保持本地定制版为主体（保留评论区/分P/3.x UI/超时竞速），摘取作者 2.0.0 精华；风控重试/双指纹/v_voucher 本地已有，实际摘取两块：
+  - **音乐区推荐流无限续播**：曲库页新增「音乐推荐」chip（`/x/web-interface/region/feed/rcmd` from_region=1003），播放全部带 `queueContinuation` → `nextRcmdBatch` 批次递增无限刷；
+  - **UP 主与合集浏览**：曲目动作新增「查看 UP 主」（`/x/web-interface/card` + `/x/space/wbi/arc/search` + `seasons_series_list`），UP主页含合集/系列货架与最新投稿；合集详情（season/series 归档 ≤8 页聚合）+ `playCached` 播放；配套 `hydrateVideoCards`（/x/article/cards 批量≤40 补 cid）；`mapVideo` 兼容 rcmd 的 `author:{mid,name}` 对象结构。
+- **真机级 bug 修复（FIX-KV-AWAIT，作者 1.2.0 原生缺陷）**：宿主 `kvGet` 为异步 Promise，代码里 4 处同步读取导致真机功能失效——
+  1. `getBuvidCookie`：saved 恒 truthy（Promise）污染 buvidCache → 永远跳过 finger/spi → Cookie 缺 buvid3/buvid4 → 搜索/推荐流极易 412 风控（真网实测 rcmd 无 buvid 必 412，带 buvid 200）；
+  2. `setting`/`settingBool`：返回 Promise 对象 → 搜索音乐区限定/排序/兼容模式/外部音源代理等全部设置失效；
+  3. `getWbiKeys`：WBI 缓存永不命中，每次签名多一次 fetchNav；
+  4. `getDefaultFavId`：收藏夹 ID 退化为 "[object Promise]" → 红心收藏必失败。
+  另有 `readJson` 同步读的评论状态/简介展开记忆类小功能退化，渲染链为同步暂未改造（已知问题，下轮处理）。
+- **收录 platform-bd 1.0.0**（波点音乐：个性化首页/私人FM无限续播/排行榜歌单/搜索热搜/无损/逐字歌词/历史红心同步）：解包进 `src/platform-bd/`、加入 repo.json 与插件表、baseline 记录作者包指纹。
+- **版本**：`platform-bili` 1.2.0→**2.0.1**；新增 `platform-bd` **1.0.0**。
+- **校验**：新增 `test_bili_2_0_merge.cjs` **17/17 PASS**（buvid await 修复使 spi 被调且 Cookie 带 buvid3/4、rcmd 加载/author 映射/无限续播批次、UP主页/合集/playCached、musicOnly 设置生效、WBI 缓存生效）；真网全链路冒烟：推荐流 20 条+续播+下一批去重、UP主页合集、合集播放、搜索 10 条、首页/榜单回归正常；既有门禁全量 PASS。

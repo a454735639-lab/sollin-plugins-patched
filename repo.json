@@ -1,7 +1,7 @@
 {
   "name": "Extension Registry",
   "description": "Extension package index.",
-  "updatedAt": "2026-12-17T10:49:48.000Z",
+  "updatedAt": "2026-12-18T01:48:48.000Z",
   "plugins": [
     {
       "id": "sollin.plugin.lx_loader",
@@ -127,11 +127,11 @@
     {
       "id": "sollin.plugin.platform_bili",
       "name": "哔哩哔哩音乐 (BILI)",
-      "version": "1.2.0",
+      "version": "2.0.1",
       "category": "音乐平台 SDK",
-      "description": "哔哩哔哩音乐（合并版）：保留 1.1.0 原版界面，并整合社区修订版 3.0.89 的增量能力——字幕歌词、视频评论页、收藏夹/订阅（宿主歌单）、热搜与搜索建议、视频流(MV)播放。设置与登录态沿用原 B 站插件，无需重新登录。",
+      "description": "B站音乐区扩展：排行榜/推荐流无限续播/最新投稿/分类搜索/UP主与合集浏览/评论/多分P播放/扫码与Cookie登录",
       "author": "Community",
-      "sha256": "318f8bac8009c951733a850541166ac829e9c31250893e2dfc8b903bb8395859",
+      "sha256": "0b747d874907b4080c2ef3bc822963a01a56e2ff4d8af80d9c59ec1d092c27f9",
       "minApiVersion": 1,
       "slpUrl": "platform-bili.slp"
     },
@@ -276,6 +276,17 @@
       "sha256": "6deae84bae7f28087a40a2ede9dd5ded78f6d57ea3dffa32ce5aa566e509b66d",
       "minApiVersion": 2,
       "slpUrl": "creative-nature.slp"
+    },
+    {
+      "id": "sollin.plugin.platform_bd",
+      "name": "波点音乐 (BD)",
+      "version": "1.0.0",
+      "category": "音乐平台",
+      "description": "波点音乐平台接入：支持扫码与凭证导入登录、个性化首页（潮趣日推/偶遇心动/宝藏歌单）、私人 FM 无限续播、官方排行榜与分类歌单广场、多类型搜索与热搜联想、个人音乐库、无损与标准音质播放、逐字歌词、播放历史回传与红心收藏同步。",
+      "author": "Community",
+      "sha256": "49eb7ac857bb2e325f611cdde9b83478b2f8cd10f5a8a2ea5753887caecb64b5",
+      "minApiVersion": 1,
+      "slpUrl": "platform-bd.slp"
     }
   ]
 }

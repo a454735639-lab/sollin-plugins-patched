@@ -20,6 +20,7 @@ const WBI_TAB = [
 
 const CHIPS = [
   { id: 'lib_rank', label: '排行榜', mode: 'rank', keyword: '' },
+  { id: 'lib_rcmd', label: '音乐推荐', mode: 'rcmd', keyword: '' },
   { id: 'lib_new', label: '最新投稿', mode: 'new', keyword: '' },
   { id: 'lib_kw_hua', label: '华语', mode: 'kw', keyword: '华语音乐' },
   { id: 'lib_kw_pure', label: '纯音乐', mode: 'kw', keyword: '纯音乐' },
@@ -39,6 +40,10 @@ let cookieCache = null;
 let buvidCache = null;
 let libState = { mode: 'rank', keyword: '', page: 1 };
 let libTracks = [];
+// SD-BILI-2.0: 音乐区推荐流（无限续播）当前展示批次号，nextRcmdBatch 时递增。
+let fmDisplayPage = 1;
+// SD-BILI-2.0: UP 主页/合集详情的内存页缓存（playCached 播放全部用）。
+const biliCachedPages = {};
 let homeRank = [];
 let homeLatest = [];
 
@@ -105,9 +110,10 @@ function toQuery(params) {
   return out.join('&');
 }
 
-function setting(key, fallback) {
+async function setting(key, fallback) {
   try {
-    const value = host.storage.kvGet(key);
+    // FIX-KV-AWAIT: kvGet 为异步 Promise，同步读取恒返回 Promise 对象导致设置永远失效。
+    const value = await host.storage.kvGet(key);
     if (value === null || value === undefined || value === '') return fallback;
     return value;
   } catch (_) {
@@ -115,8 +121,8 @@ function setting(key, fallback) {
   }
 }
 
-function settingBool(key, fallback) {
-  const value = setting(key, null);
+async function settingBool(key, fallback) {
+  const value = await setting(key, null);
   if (value === null) return fallback;
   return String(value) === 'true' || String(value) === '1';
 }
@@ -124,8 +130,11 @@ function settingBool(key, fallback) {
 async function getBuvidCookie() {
   if (buvidCache) return buvidCache;
   try {
-    const saved = host.storage.kvGet(KV_BUVID);
-    if (saved) {
+    // FIX-BUVID-AWAIT: kvGet 是异步 Promise，原同步读取让 saved 恒为 truthy（Promise 对象），
+    // 污染 buvidCache 后永远跳过 finger/spi 指纹获取 → Cookie 缺 buvid3/buvid4 →
+    // 搜索/推荐流极易触发 B 站 412 风控。这里必须 await。
+    const saved = await host.storage.kvGet(KV_BUVID);
+    if (saved && typeof saved === 'string' && saved.indexOf('buvid3=') !== -1) {
       buvidCache = saved;
       return saved;
     }
@@ -168,8 +177,8 @@ async function getCookie() {
   return raw;
 }
 
-function searchOrder() {
-  const label = String(setting('searchOrder', '综合排序'));
+async function searchOrder() {
+  const label = String(await setting('searchOrder', '综合排序'));
   if (label === '最多播放') return 'click';
   if (label === '最新发布') return 'pubdate';
   return 'totalrank';
@@ -264,7 +273,7 @@ async function fetchWbiKeys() {
 async function getWbiKeys(force) {
   if (!force) {
     try {
-      const raw = host.storage.kvGet(KV_WBI);
+      const raw = await host.storage.kvGet(KV_WBI);
       if (raw) {
         const cache = JSON.parse(raw);
         if (cache && cache.img && cache.sub && Date.now() - Number(cache.ts || 0) < 6 * 3600 * 1000) {
@@ -313,12 +322,18 @@ async function wbiGet(path, params, options) {
 
 function mapVideo(item) {
   const raw = item || {};
-  const owner = raw.owner || {};
+  // region/feed/rcmd 的作者字段是 author:{mid,name} 对象，常规接口是 owner:{...}；两者兼容。
+  const ownerRaw = raw.owner && typeof raw.owner === 'object'
+    ? raw.owner
+    : raw.author && typeof raw.author === 'object'
+      ? raw.author
+      : { name: raw.author || raw.owner };
+  const owner = ownerRaw || {};
   const bvid = String(raw.bvid || '');
   const aid = raw.aid != null ? String(raw.aid) : '';
   const cid = raw.cid != null ? String(raw.cid) : '';
   const title = stripHtml(raw.title) || '未命名视频';
-  const artist = stripHtml(owner.name || raw.author || '哔哩哔哩');
+  const artist = stripHtml(owner.name || '哔哩哔哩');
   const album = stripHtml(raw.tname || (raw.tid ? 'B站音乐' : '哔哩哔哩'));
 
   return {
@@ -379,7 +394,7 @@ async function searchVideos(keyword, page, limit, order) {
     page_size: Math.min(50, Math.max(1, Number(limit) || PAGE_SIZE)),
     order: order || 'totalrank'
   };
-  if (settingBool('musicOnly', true)) params.tids = 3;
+  if (await settingBool('musicOnly', true)) params.tids = 3;
 
   let data;
   try {
@@ -403,6 +418,126 @@ async function searchVideos(keyword, page, limit, order) {
   const list = dedupeTracks(((data && data.result) || []).map(mapVideo));
   const total = data ? Number(data.numResults || 0) : 0;
   return { list: list, total: total, page: params.page, hasMore: total > params.page * params.page_size && list.length > 0 };
+}
+
+// ---------------------------------------------------------------------------
+// SD-BILI-2.0 摘自作者 2.0.0：音乐区推荐流 / 批量水合 / UP 主与合集
+// ---------------------------------------------------------------------------
+
+async function fetchMusicFeed(pageNum, opts) {
+  const data = await apiGet(
+    '/x/web-interface/region/feed/rcmd',
+    { from_region: 1003, display_id: Math.max(1, Number(pageNum) || 1), request_cnt: 20, device: 'web', plat: 30 },
+    Object.assign({ timeoutMs: 12000 }, opts || {})
+  );
+  return dedupeTracks(((data && data.archives) || []).map(mapVideo));
+}
+
+// 合集/UP 主归档接口返回的 archives 常缺 cid，用 /x/article/cards 批量补齐（一次最多 40 个）。
+async function hydrateVideoCards(rows) {
+  const missing = [];
+  const seen = {};
+  for (let i = 0; i < rows.length; i++) {
+    const r = rows[i];
+    if (r && r.bvid && r.aid != null && !r.cid && !seen[r.aid]) {
+      seen[r.aid] = true;
+      missing.push('av' + r.aid);
+    }
+  }
+  if (!missing.length) return rows;
+  try {
+    const uniqueIds = missing.slice(0, 40).join(',');
+    const cards = await apiGet('/x/article/cards', { ids: uniqueIds }, { timeoutMs: 12000 });
+    if (!cards || typeof cards !== 'object') return rows;
+    return rows.map(function (row) {
+      const card = cards['av' + row.aid];
+      if (!card || card.bvid !== row.bvid || !card.cid) return row;
+      return Object.assign({}, row, card);
+    });
+  } catch (error) {
+    log('warn', '批量水合视频卡片失败：' + String((error && error.message) || error));
+    return rows;
+  }
+}
+
+async function fetchArtistDetail(mid) {
+  const id = String(mid || '').replace(/\D/g, '');
+  if (!id) return { name: 'UP 主', coverUrl: '', description: '', tracks: [], albums: [] };
+  const [cardRes, arcRes, colRes] = await Promise.all([
+    apiGet('/x/web-interface/card', { mid: id }, { timeoutMs: 12000 }).catch(function () { return {}; }),
+    wbiGet('/x/space/wbi/arc/search', { mid: id, pn: 1, ps: 30, order: 'pubdate' }, { timeoutMs: 15000 }).catch(function () { return {}; }),
+    wbiGet('/x/polymer/web-space/seasons_series_list', { mid: id, page_num: 1, page_size: 20 }, { timeoutMs: 15000 }).catch(function () { return {}; })
+  ]);
+  const card = (cardRes && cardRes.card) || {};
+  const vlist = (arcRes && arcRes.list && Array.isArray(arcRes.list.vlist)) ? arcRes.list.vlist : [];
+  const hydrated = await hydrateVideoCards(vlist);
+  const tracks = dedupeTracks(hydrated.map(mapVideo));
+  const groups = (colRes && colRes.items_lists) || {};
+  const albums = [];
+  const seasons = Array.isArray(groups.seasons_list) ? groups.seasons_list : [];
+  const series = Array.isArray(groups.series_list) ? groups.series_list : [];
+  seasons.forEach(function (r) {
+    const m = (r && r.meta) || r || {};
+    const sid = String(m.season_id || m.id || '');
+    if (sid) {
+      albums.push({
+        id: 'season:' + id + ':' + sid,
+        name: stripHtml(m.name || '合集'),
+        coverUrl: fixCover(m.cover),
+        trackCount: Number(m.total || 0),
+        type: '合集'
+      });
+    }
+  });
+  series.forEach(function (r) {
+    const m = (r && r.meta) || r || {};
+    const sid = String(m.series_id || m.id || '');
+    if (sid) {
+      albums.push({
+        id: 'series:' + id + ':' + sid,
+        name: stripHtml(m.name || '系列'),
+        coverUrl: fixCover(m.cover),
+        trackCount: Number(m.total || 0),
+        type: '系列'
+      });
+    }
+  });
+  return {
+    id: id,
+    name: stripHtml(card.name || (tracks[0] && tracks[0].artist) || 'UP 主'),
+    coverUrl: fixCover(card.face || card.avatar),
+    description: stripHtml(card.sign || ''),
+    tracks: tracks,
+    albums: albums
+  };
+}
+
+async function fetchCollectionDetail(cid) {
+  const m = /^(season|series):(\d+):(\d+)$/.exec(String(cid || ''));
+  if (!m) return { title: '合集详情', tracks: [], coverUrl: '' };
+  const kind = m[1];
+  const mid = m[2];
+  const sid = m[3];
+  const rows = [];
+  let meta = null;
+  for (let p = 1; p <= 8; p++) {
+    const data = kind === 'season'
+      ? await wbiGet('/x/polymer/web-space/seasons_archives_list', { mid: mid, season_id: sid, page_num: p, page_size: 30, sort_reverse: false }, { timeoutMs: 15000 })
+      : await wbiGet('/x/series/archives', { mid: mid, series_id: sid, pn: p, ps: 30, only_normal: true, sort: 'asc' }, { timeoutMs: 15000 });
+    if (p === 1 && data && data.meta) meta = data.meta;
+    const archives = Array.isArray(data && data.archives) ? data.archives : [];
+    if (!archives.length) break;
+    archives.forEach(function (a) { rows.push(a); });
+    if (archives.length < 30) break;
+  }
+  const hydrated = await hydrateVideoCards(rows);
+  const tracks = dedupeTracks(hydrated.map(mapVideo));
+  return {
+    title: stripHtml((meta && (meta.name || meta.title)) || 'B站合集'),
+    author: (tracks[0] && tracks[0].artist) || '哔哩哔哩',
+    coverUrl: fixCover(meta && meta.cover) || (tracks[0] && tracks[0].coverUrl) || '',
+    tracks: tracks
+  };
 }
 
 async function fetchVideoDetail(track) {
@@ -977,7 +1112,8 @@ async function fetchFavItemsUnshared(mediaId, page) {
 
 async function getDefaultFavId() {
   try {
-    const cached = host.storage.kvGet(KV_DEFAULT_FAV);
+    // FIX-KV-AWAIT: 同步读 Promise 导致收藏夹 ID 退化为 "[object Promise]"。
+    const cached = await host.storage.kvGet(KV_DEFAULT_FAV);
     if (cached) return String(cached);
   } catch (_) {}
   const folders = await fetchFavFolders();
@@ -1878,9 +2014,13 @@ function emptyBlock(message) {
 }
 
 async function loadLibrary(mode, keyword, page) {
+  if (mode === 'rcmd') {
+    const list = await fetchMusicFeed(page);
+    return { list: list, total: list.length, page: page, hasMore: list.length >= 20 };
+  }
   if (mode === 'new') return fetchLatest(page);
   if (mode === 'kw') {
-    const result = await searchVideos(keyword, page, PAGE_SIZE, searchOrder());
+    const result = await searchVideos(keyword, page, PAGE_SIZE, await searchOrder());
     return { list: result.list, total: result.total, page: page, hasMore: result.hasMore };
   }
   const list = await fetchRanking();
@@ -1888,9 +2028,10 @@ async function loadLibrary(mode, keyword, page) {
 }
 
 async function buildLibraryPage(mode, keyword, page) {
-  const nextMode = mode === 'new' || mode === 'kw' ? mode : 'rank';
+  const nextMode = mode === 'new' || mode === 'kw' || mode === 'rcmd' ? mode : 'rank';
   const nextPage = Math.max(1, Number(page) || 1);
   libState = { mode: nextMode, keyword: keyword || '', page: nextPage };
+  if (nextMode === 'rcmd' && nextPage === 1) fmDisplayPage = 2;
 
   let result;
   let errorMessage = '';
@@ -1907,6 +2048,8 @@ async function buildLibraryPage(mode, keyword, page) {
   const title =
     nextMode === 'rank'
       ? 'B站音乐区 · 排行榜'
+      : nextMode === 'rcmd'
+      ? 'B站音乐 · 音乐推荐'
       : nextMode === 'new'
       ? 'B站音乐 · 最新投稿'
       : 'B站音乐 · ' + libState.keyword;
@@ -1914,6 +2057,8 @@ async function buildLibraryPage(mode, keyword, page) {
   const subtitle =
     nextMode === 'rank'
       ? '哔哩哔哩音乐区实时榜单 · 点击即播'
+      : nextMode === 'rcmd'
+      ? '音乐区个性化推荐流 · 播放全部支持无限续播'
       : nextMode === 'new'
       ? '音乐区最新投稿 · 第 ' + nextPage + ' 页'
       : '关键词「' + libState.keyword + '」搜索结果 · 第 ' + nextPage + ' 页';
@@ -2059,7 +2204,7 @@ async function playUrl(track, quality) {
   if (!cid) cid = await ensureCid(track);
   if (!cid) throw new Error('缺少视频 cid，无法取流');
 
-  if (settingBool('compatMp4', false)) {
+  if (await settingBool('compatMp4', false)) {
     const params = {
       bvid: extra.bvid || undefined,
       aid: !extra.bvid && extra.aid ? extra.aid : undefined,
@@ -2627,7 +2772,7 @@ globalThis.sollinPlugin = {
     }
 
     try {
-      const result = await searchVideos(query, page, limit, searchOrder());
+      const result = await searchVideos(query, page, limit, await searchOrder());
       if (type === 'mv') {
         const mvs = result.list.map(function (track) {
           return {
@@ -2724,6 +2869,18 @@ globalThis.sollinPlugin = {
       iconName: 'comment',
       order: 20
     }];
+    // SD-BILI-2.0: 曲目携带 UP 主 mid 时提供 UP 主页入口。
+    const upMid = String((track.pluginExtra && track.pluginExtra.upMid) || '');
+    if (upMid) {
+      actions.push({
+        actionId: 'openArtist',
+        title: '查看 UP 主',
+        subtitle: track.artist || '哔哩哔哩 UP 主',
+        iconName: 'person',
+        order: 25,
+        payload: { mid: upMid, name: track.artist || '' }
+      });
+    }
     if (explicitTarget) actions.push(multipartAction(track));
     return actions;
   },
@@ -2884,7 +3041,7 @@ globalThis.sollinPlugin = {
     const track = hydrateTrackExtra((args && args.track) || null);
     if (!track) return null;
     // BV-only delegation loses the selected CID. This exception cannot override host resolver priority.
-    if (settingBool('delegateOnly', false) && !isExplicitPart(track)) {
+    if (await settingBool('delegateOnly', false) && !isExplicitPart(track)) {
       log('info', '已开启仅输出 ID，跳过内置解析');
       return null;
     }
@@ -2971,10 +3128,28 @@ globalThis.sollinPlugin = {
 
     if (actionId === 'libPlay') {
       if (!libTracks.length) return { toast: '当前列表还没有曲目' };
-      return {
+      const result = {
         playTracks: libTracks,
         startIndex: Math.min(Math.max(0, Number(payload.index) || 0), libTracks.length - 1)
       };
+      // SD-BILI-2.0: 推荐流模式支持无限续播——队列播完自动向下一批推荐续接。
+      if (libState.mode === 'rcmd') {
+        result.queueContinuation = {
+          label: '哔哩哔哩 · 音乐漫游',
+          nextBatchActionId: 'nextRcmdBatch',
+          payload: {}
+        };
+      }
+      return result;
+    }
+
+    if (actionId === 'nextRcmdBatch') {
+      const tracks = await fetchMusicFeed(++fmDisplayPage).catch(function (error) {
+        log('warn', '推荐流下一批加载失败：' + String((error && error.message) || error));
+        return [];
+      });
+      if (!tracks.length) return { toast: '推荐流暂时没有更多内容' };
+      return { playTracks: tracks };
     }
 
     if (actionId === 'playHeroRank') {
@@ -3006,6 +3181,124 @@ globalThis.sollinPlugin = {
         pluginExtra: { bvid: bvid, cid: payload.cid ? String(payload.cid) : '' }
       };
       return { playTracks: [track], startIndex: 0 };
+    }
+
+    // SD-BILI-2.0: UP 主主页（合集/系列 + 最新投稿）
+    if (actionId === 'openArtist') {
+      const mid = String(payload.mid || payload.artistId || payload.id || '');
+      if (!mid) return { toast: '缺少 UP 主信息' };
+      const detail = await fetchArtistDetail(mid);
+      const cacheKey = 'up_' + mid;
+      biliCachedPages[cacheKey] = detail.tracks;
+      const blocks = [];
+      if (detail.albums.length) {
+        blocks.push({
+          id: 'bili_up_albums_' + mid,
+          type: 'horizontal_shelf',
+          title: '合集与系列（' + detail.albums.length + '）',
+          items: detail.albums.map(function (a) {
+            return {
+              id: a.id,
+              title: a.name,
+              subtitle: a.type + (a.trackCount ? ' · ' + a.trackCount + ' 集' : ''),
+              coverUrl: a.coverUrl,
+              actionId: 'openCollection',
+              payload: { collectionId: a.id, title: a.name }
+            };
+          })
+        });
+      }
+      if (detail.tracks.length) {
+        blocks.push({
+          id: 'bili_up_tracks_' + mid,
+          type: 'media_list',
+          title: '最新投稿（' + detail.tracks.length + '）',
+          items: detail.tracks.map(function (track, index) {
+            return {
+              id: track.id,
+              title: track.title,
+              subtitle: track.artist,
+              coverUrl: track.coverUrl,
+              actionId: 'playCached',
+              payload: { key: cacheKey, index: index },
+              presentation: track.pluginExtra && track.pluginExtra.cid
+                ? { badges: [{ text: 'BV' }] }
+                : { badges: [{ text: 'BV · 待取流' }] }
+            };
+          })
+        });
+      } else {
+        blocks.push({ id: 'bili_up_empty', type: 'empty_state', title: '暂无公开投稿', subtitle: detail.description || '' });
+      }
+      return {
+        page: {
+          id: 'bili_up_' + mid,
+          title: detail.name,
+          subtitle: detail.description || '哔哩哔哩 UP 主',
+          headerActions: detail.tracks.length
+            ? [{ id: 'playCached', label: '播放全部', iconName: 'play', isPrimary: true, payload: { key: cacheKey, index: 0 } }]
+            : [],
+          blocks: blocks
+        }
+      };
+    }
+
+    if (actionId === 'openCollection') {
+      const cid = String(payload.collectionId || payload.albumId || payload.playlistId || payload.id || '');
+      if (!cid) return { toast: '缺少合集信息' };
+      const detail = await fetchCollectionDetail(cid);
+      const cacheKey = 'col_' + cid;
+      biliCachedPages[cacheKey] = detail.tracks;
+      if (!detail.tracks.length) {
+        return {
+          page: {
+            id: 'bili_col_' + cid,
+            title: detail.title || 'B站合集',
+            subtitle: '合集加载失败或为空',
+            headerActions: [],
+            blocks: [{ id: 'bili_col_empty', type: 'empty_state', title: '没有加载到合集内容', subtitle: '请稍后重试' }]
+          }
+        };
+      }
+      return {
+        page: {
+          id: 'bili_col_' + cid,
+          title: detail.title,
+          subtitle: detail.author + ' · ' + detail.tracks.length + ' 个视频',
+          headerActions: [
+            { id: 'playCached', label: '播放全部（' + detail.tracks.length + '）', iconName: 'play', isPrimary: true, payload: { key: cacheKey, index: 0 } }
+          ],
+          blocks: [
+            {
+              id: 'bili_col_tracks_' + cid,
+              type: 'media_list',
+              title: detail.title,
+              items: detail.tracks.map(function (track, index) {
+                return {
+                  id: track.id,
+                  title: track.title,
+                  subtitle: track.artist,
+                  coverUrl: track.coverUrl,
+                  actionId: 'playCached',
+                  payload: { key: cacheKey, index: index },
+                  presentation: track.pluginExtra && track.pluginExtra.cid
+                    ? { badges: [{ text: 'BV' }] }
+                    : { badges: [{ text: 'BV · 待取流' }] }
+                };
+              })
+            }
+          ]
+        }
+      };
+    }
+
+    if (actionId === 'playCached') {
+      const tracks = biliCachedPages[String(payload.key || '')] || [];
+      if (!tracks.length) return { toast: '列表已失效，请重新进入页面' };
+      return {
+        playTracks: tracks,
+        startIndex: Math.min(Math.max(0, Number(payload.index) || 0), tracks.length - 1)
+      };
     }
 
     if (actionId === 'resolveMv') {
