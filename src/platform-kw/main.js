@@ -1174,7 +1174,7 @@
         },
         {
           id: 'mode_kids',
-          label: '儿歌',
+          label: '儿童专区',
           selected: mode === 'kids',
           actionId: 'openKids',
           payload: { mode: 'hot', page: 1 }
@@ -1261,7 +1261,7 @@
         id: 'kw_created_pls',
         type: 'dial_grid',
         title: '自建歌单（' + plRes.created.length + '）',
-        columns: 2,
+        columns: 3,
         items: plRes.created.map(pl => ({
           id: 'my_pl_' + pl.id,
           title: pl.name,
@@ -1277,7 +1277,7 @@
         id: 'kw_collected_pls',
         type: 'dial_grid',
         title: '收藏歌单（' + plRes.collected.length + '）',
-        columns: 2,
+        columns: 3,
         items: plRes.collected.map(pl => ({
           id: 'col_pl_' + pl.id,
           title: pl.name,
@@ -1341,15 +1341,15 @@
     const list = (data && data.list) || [];
     const hasMore = !!(data && data.hasMore);
     const isSong = kidsState.mode === 'songs';
-    const labels = { hot: '热门儿歌歌单', new: '最新儿歌歌单', songs: '儿歌单曲' };
+    const labels = { hot: '热门儿童歌单', new: '最新儿童歌单', songs: '儿童歌曲' };
     const modeLabel = labels[kidsState.mode] || labels.hot;
     const sortChips = {
       id: 'kw_kids_sort_chips',
       type: 'chips_bar',
       chips: [
-        { id: 'kids_hot', label: '热门儿歌', selected: kidsState.mode === 'hot', actionId: 'openKids', payload: { mode: 'hot', page: 1 } },
-        { id: 'kids_new', label: '最新儿歌', selected: kidsState.mode === 'new', actionId: 'openKids', payload: { mode: 'new', page: 1 } },
-        { id: 'kids_songs', label: '儿歌单曲', selected: kidsState.mode === 'songs', actionId: 'openKids', payload: { mode: 'songs', page: 1 } }
+        { id: 'kids_hot', label: '热门儿童歌曲', selected: kidsState.mode === 'hot', actionId: 'openKids', payload: { mode: 'hot', page: 1 } },
+        { id: 'kids_new', label: '最新儿童歌曲', selected: kidsState.mode === 'new', actionId: 'openKids', payload: { mode: 'new', page: 1 } },
+        { id: 'kids_songs', label: '儿童歌曲', selected: kidsState.mode === 'songs', actionId: 'openKids', payload: { mode: 'songs', page: 1 } }
       ]
     };
     const blocks = [buildModeChips('kids'), sortChips];
@@ -1374,7 +1374,7 @@
           id: 'kw_kids_grid',
           type: 'dial_grid',
           title: modeLabel + '（第 ' + kidsState.page + ' 页）',
-          columns: 2,
+          columns: 3,
           items: list.map((p) => ({
             id: 'kpl_' + p.id,
             title: p.title,
@@ -1396,11 +1396,11 @@
       }
       blocks.push({ id: 'kw_kids_pager', type: 'chips_bar', chips: pager });
     } else {
-      blocks.push({ id: 'kw_kids_empty', type: 'empty_state', title: '儿歌内容暂不可用', subtitle: '请检查网络后重试' });
+      blocks.push({ id: 'kw_kids_empty', type: 'empty_state', title: '儿童专区内容暂不可用', subtitle: '请检查网络后重试' });
     }
     return {
       id: 'kw_kids_' + kidsState.mode + '_' + kidsState.page,
-      title: '酷我音乐 · 儿歌',
+      title: '酷我音乐 · 儿童专区',
       subtitle: modeLabel,
       blocks: blocks
     };
@@ -1479,7 +1479,7 @@
         id: 'kw_square_grid',
         type: 'dial_grid',
         title: (squareState.tagName || '全部') + ' · 歌单广场（第 ' + squareState.page + ' 页）',
-        columns: 2,
+        columns: 3,
         items: list.map(pl => ({
           id: 'pl_' + pl.id,
           title: pl.name,
@@ -1646,7 +1646,7 @@
               actionId: 'playPlaylistTrack',
               payload: { playlistId: info.id, page, index: i },
               presentation: {
-                badges: [{ text: t.quality === 'flac24bit' ? 'Hi-Res' : t.quality.toUpperCase() }]
+                badges: t.quality ? [{ text: t.quality === 'flac24bit' ? 'Hi-Res' : t.quality.toUpperCase() }] : []
               }
             }))
           }
@@ -1725,7 +1725,7 @@
               payload: { bangId: active.id, page, index: i },
               presentation: {
                 rank: startOffset + i + 1,
-                badges: [{ text: t.quality === 'flac24bit' ? 'Hi-Res' : t.quality.toUpperCase() }]
+                badges: t.quality ? [{ text: t.quality === 'flac24bit' ? 'Hi-Res' : t.quality.toUpperCase() }] : []
               }
             }))
           }
@@ -1814,7 +1814,7 @@
                 actionId: playActionId,
                 payload: Object.assign({}, playPayloadBase || {}, { index: i }),
                 presentation: {
-                  badges: [{ text: t.quality === 'flac24bit' ? 'Hi-Res' : t.quality.toUpperCase() }]
+                  badges: t.quality ? [{ text: t.quality === 'flac24bit' ? 'Hi-Res' : t.quality.toUpperCase() }] : []
                 }
               }))
             }

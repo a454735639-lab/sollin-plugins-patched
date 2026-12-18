@@ -668,7 +668,7 @@
         id: 'jo_charts_grid',
         type: 'grouped_cards',
         title: region.label + ' · 官方排行榜',
-        columns: 2,
+        columns: 3,
         items: charts.map((ch) => ({
           id: 'chart_' + region.id + '_' + ch.chartId,
           title: ch.name,

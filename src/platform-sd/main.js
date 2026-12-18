@@ -2511,11 +2511,11 @@
           }          ,
           {
             id: 'sd_kids_btn',
-            title: '儿歌',
-            subtitle: '官方儿歌歌单与精选',
+            title: '儿童专区',
+            subtitle: '官方儿童歌单与精选',
             actionId: 'openKids',
             payload: { mode: 'hot', page: 1 },
-            presentation: { badges: [{ text: '儿歌' }] }
+            presentation: { badges: [{ text: '儿童专区' }] }
           }
         ]
       });
@@ -2525,9 +2525,9 @@
         type: 'horizontal_shelf',
         title: '发现更多',
         items: [{
-          id: 'sd_kids_btn', title: '儿歌', subtitle: '官方儿歌歌单与精选',
+          id: 'sd_kids_btn', title: '儿童专区', subtitle: '官方儿童歌单与精选',
           actionId: 'openKids', payload: { mode: 'hot', page: 1 },
-          presentation: { badges: [{ text: '儿歌' }] }
+          presentation: { badges: [{ text: '儿童专区' }] }
         }]
       });
       blocks.push({
@@ -3347,15 +3347,15 @@
     const list = (data && data.list) || [];
     const hasMore = !!(data && data.hasMore);
     const isSong = kidsState.mode === 'songs';
-    const labels = { hot: '热门儿歌歌单', new: '最新儿歌歌单', songs: '儿歌单曲' };
+    const labels = { hot: '热门儿童歌单', new: '最新儿童歌单', songs: '儿童歌曲' };
     const modeLabel = labels[kidsState.mode] || labels.hot;
     const sortChips = {
       id: 'sd_kids_sort_chips',
       type: 'chips_bar',
       chips: [
-        { id: 'kids_hot', label: '热门儿歌', selected: kidsState.mode === 'hot', actionId: 'openKids', payload: { mode: 'hot', page: 1 } },
-        { id: 'kids_new', label: '最新儿歌', selected: kidsState.mode === 'new', actionId: 'openKids', payload: { mode: 'new', page: 1 } },
-        { id: 'kids_songs', label: '儿歌单曲', selected: kidsState.mode === 'songs', actionId: 'openKids', payload: { mode: 'songs', page: 1 } }
+        { id: 'kids_hot', label: '热门儿童歌曲', selected: kidsState.mode === 'hot', actionId: 'openKids', payload: { mode: 'hot', page: 1 } },
+        { id: 'kids_new', label: '最新儿童歌曲', selected: kidsState.mode === 'new', actionId: 'openKids', payload: { mode: 'new', page: 1 } },
+        { id: 'kids_songs', label: '儿童歌曲', selected: kidsState.mode === 'songs', actionId: 'openKids', payload: { mode: 'songs', page: 1 } }
       ]
     };
     const blocks = [
@@ -3364,7 +3364,7 @@
       type: 'chips_bar',
       chips: [
         { id: 'kids_home', label: '发现页', selected: false, actionId: 'openRecommend', payload: {} },
-        { id: 'kids_cur', label: '儿歌', selected: true, actionId: 'openKids', payload: { mode: kidsState.mode, page: kidsState.page } },
+        { id: 'kids_cur', label: '儿童专区', selected: true, actionId: 'openKids', payload: { mode: kidsState.mode, page: kidsState.page } },
         { id: 'kids_charts', label: '排行榜', selected: false, actionId: 'openCharts', payload: {} }
       ]
     },
@@ -3391,7 +3391,7 @@
           id: 'sd_kids_grid',
           type: 'dial_grid',
           title: modeLabel + '（第 ' + kidsState.page + ' 页）',
-          columns: 2,
+          columns: 3,
           items: list.map((p) => ({
             id: 'kpl_' + p.id,
             title: p.title,
@@ -3413,11 +3413,11 @@
       }
       blocks.push({ id: 'sd_kids_pager', type: 'chips_bar', chips: pager });
     } else {
-      blocks.push({ id: 'sd_kids_empty', type: 'empty_state', title: '儿歌内容暂不可用', subtitle: '请检查网络后重试' });
+      blocks.push({ id: 'sd_kids_empty', type: 'empty_state', title: '儿童专区内容暂不可用', subtitle: '请检查网络后重试' });
     }
     return {
       id: 'sd_kids_' + kidsState.mode + '_' + kidsState.page,
-      title: '汽水音乐 · 儿歌',
+      title: '汽水音乐 · 儿童专区',
       subtitle: modeLabel,
       blocks: blocks
     };
@@ -4187,7 +4187,7 @@
                   id: 'sd_col_albums_grid',
                   type: 'dial_grid',
                   title: '收藏的专辑（' + albums.length + '）',
-                  columns: 2,
+                  columns: 3,
                   items: albums.map(a => ({
                     id: 'alb_' + a.id,
                     title: a.name,
@@ -4214,7 +4214,7 @@
                   id: 'sd_fol_artists_grid',
                   type: 'dial_grid',
                   title: '关注的歌手（' + artists.length + '）',
-                  columns: 2,
+                  columns: 3,
                   items: artists.map(ar => ({
                     id: 'art_' + ar.id,
                     title: ar.name,
@@ -4457,7 +4457,7 @@
                     id: 'sd_my_playlists_grid',
                     type: 'grouped_cards',
                     title: '自建与收藏歌单',
-                    columns: 2,
+                    columns: 3,
                     items: playlists.map((pl) => ({
                       id: 'my_pl_' + pl.id,
                       title: pl.name,

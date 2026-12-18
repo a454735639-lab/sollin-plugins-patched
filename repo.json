@@ -1,7 +1,7 @@
 {
   "name": "Extension Registry",
   "description": "Extension package index.",
-  "updatedAt": "2026-12-18T17:15:28.000Z",
+  "updatedAt": "2026-12-18T23:20:50.000Z",
   "plugins": [
     {
       "id": "sollin.plugin.lx_loader",
@@ -17,77 +17,77 @@
     {
       "id": "sollin.plugin.platform_wy",
       "name": "网易云音乐 (WY)",
-      "version": "1.10.2",
+      "version": "1.10.3",
       "category": "音乐平台 SDK",
       "description": "网易云曲库扩展，支持账号登录、个性推荐、歌单、榜单与歌词（社区修复版：API 全链路 HTTPS）",
       "author": "Community",
-      "sha256": "5985d2d99616beb01d50bc75d1705c5ea79885718b9c9d20104eb68b87ec3bc5",
+      "sha256": "add2765c9e7be213dbdc9e0a825672c10196694f3d392d08bbdab1063b7a5eb8",
       "minApiVersion": 1,
       "slpUrl": "platform-wy.slp"
     },
     {
       "id": "sollin.plugin.platform_tx",
       "name": "QQ 音乐 (TX)",
-      "version": "1.10.2",
+      "version": "1.10.3",
       "category": "音乐平台 SDK",
       "description": "QQ 曲库扩展，支持账号登录、个性推荐、歌单、榜单与歌词（社区修复版：API 全链路 HTTPS）",
       "author": "Community",
-      "sha256": "7ffcd8cc609006c6226aaee8f733b21e15af1f3b02a2fd1c77b80b305dd3f98b",
+      "sha256": "d0126295a6740735151c12257815b7a62b236873df224ab7e63a5ab6c7accab7",
       "minApiVersion": 1,
       "slpUrl": "platform-tx.slp"
     },
     {
       "id": "sollin.plugin.platform_kw",
       "name": "酷我音乐 (KW)",
-      "version": "1.6.1",
+      "version": "1.6.2",
       "category": "音乐平台 SDK",
       "description": "酷我曲库扩展，提供歌单广场、榜单、搜索与歌词（社区修复版：API 全链路 HTTPS）",
       "author": "Community",
-      "sha256": "a957f01a94b50cb59fea0341450eaf16611f171d8ee4a83d482dd4ccb838a993",
+      "sha256": "90e78fbe3347a24502263639506bdbd13e1169c4dc365864f94d7c5a105c187e",
       "minApiVersion": 1,
       "slpUrl": "platform-kw.slp"
     },
     {
       "id": "sollin.plugin.platform_kg",
       "name": "酷狗音乐 (KG)",
-      "version": "1.11.2",
+      "version": "1.11.3",
       "category": "音乐平台 SDK",
       "description": "酷狗曲库扩展，支持账号登录、推荐、歌单、榜单与歌词",
       "author": "Community",
-      "sha256": "6116da6e24e2136f35473e7a62c9c1a88733824c924f29f19f77e4f04ab76443",
+      "sha256": "a7621a9b8cc349cf813b3c22a40db1e7ccc0a8a52de01c5fca3e973ef81f9146",
       "minApiVersion": 1,
       "slpUrl": "platform-kg.slp"
     },
     {
       "id": "sollin.plugin.platform_mg",
       "name": "咪咕音乐 (MG)",
-      "version": "1.5.1",
+      "version": "1.5.2",
       "category": "音乐平台 SDK",
       "description": "咪咕曲库扩展，提供歌单广场、榜单、搜索与歌词（社区修复版：API 全链路 HTTPS）",
       "author": "Community",
-      "sha256": "8702b2dbeb8760ec62450c892e1330f9d365a55dccf7de0762cf2128fd6ad874",
+      "sha256": "61023c634c746cd684d7469433a30487dd9ea41eafe13214b872aded965f4832",
       "minApiVersion": 1,
       "slpUrl": "platform-mg.slp"
     },
     {
       "id": "sollin.plugin.platform_sd",
       "name": "汽水音乐 (SD)",
-      "version": "1.4.20",
+      "version": "1.4.21",
       "category": "音乐平台 SDK",
       "description": "汽水曲库扩展，支持扫码登录、推荐漫游、歌单、搜索与歌词",
       "author": "Community",
-      "sha256": "be528979b0ccf0d8b96a0683f30a99b0cd9ce79b7f3ee2338b8099f39eb594cf",
+      "sha256": "0c8cd1de105f80cab108a7cee59348a6dfa69a2fd1d2ccf47a1ed7a506595d77",
       "minApiVersion": 1,
       "slpUrl": "platform-sd.slp"
     },
     {
       "id": "sollin.plugin.platform_jo",
       "name": "JOOX 音乐 (JO)",
-      "version": "1.0.2",
+      "version": "1.0.3",
       "category": "音乐平台 SDK",
       "description": "JOOX 曲库扩展，支持多地区切换、榜单、歌单、搜索与歌词",
       "author": "Community",
-      "sha256": "d6b0563d64d9d7aa1849a1f2dd1285b40f4413f6c80de734b7fda3939adf2144",
+      "sha256": "6811e5e3391ec2de9316e78ced08b8ce73d3e3d2d547b4304ada05090259ac83",
       "minApiVersion": 1,
       "slpUrl": "platform-jo.slp"
     },
@@ -116,11 +116,11 @@
     {
       "id": "sollin.plugin.platform_sp",
       "name": "Spotify (SP)",
-      "version": "1.1.2",
+      "version": "1.1.3",
       "category": "音乐平台 SDK",
       "description": "Spotify 曲库与资料库扩展：支持 OAuth PKCE / Refresh Token 登录与自动续期、个人歌单与收藏专辑、每日推荐、关注歌手新碟、私人漫游 FM、搜索与同步歌词。",
       "author": "Community",
-      "sha256": "b752ddcf56d33146880aa5b9ce47c2880ad7826dc570e89d1782881a10b02e9f",
+      "sha256": "e0a54f42a8476831d0d77f7a57cced0a4f368b6d226ac19542d3a727e8878097",
       "minApiVersion": 1,
       "slpUrl": "platform-sp.slp"
     },
@@ -280,11 +280,11 @@
     {
       "id": "sollin.plugin.platform_bd",
       "name": "波点音乐 (BD)",
-      "version": "1.0.2",
+      "version": "1.0.3",
       "category": "音乐平台",
       "description": "波点音乐平台接入：支持扫码与凭证导入登录、个性化首页（潮趣日推/偶遇心动/宝藏歌单）、私人 FM 无限续播、官方排行榜与分类歌单广场、多类型搜索与热搜联想、个人音乐库、无损与标准音质播放、逐字歌词、播放历史回传与红心收藏同步。",
       "author": "Community",
-      "sha256": "af3bf5d542bcf66242aa95c06d1775c5a42db57879b34aa916353744f4aae664",
+      "sha256": "d825c5adea6437ce6b8c9c4846b2db56117c557bc79affba066dfe5fb847da26",
       "minApiVersion": 1,
       "slpUrl": "platform-bd.slp"
     },

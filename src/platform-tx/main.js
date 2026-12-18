@@ -1780,7 +1780,7 @@
         },
         {
           id: 'mode_kids',
-          label: '儿歌',
+          label: '儿童专区',
           selected: mode === 'kids',
           actionId: 'openKids',
           payload: { mode: 'hot' }
@@ -1823,7 +1823,7 @@
           id: 'tx_pub_rec_grid',
           type: 'dial_grid',
           title: '热门歌单推荐',
-          columns: 2,
+          columns: 3,
           items: sq.list.slice(0, 12).map(pl => ({
             id: 'pl_' + pl.id,
             title: pl.name,
@@ -1913,7 +1913,7 @@
           actionId: 'playDailyTrack',
           payload: { index: i },
           presentation: {
-            badges: [{ text: t.quality === 'flac24bit' ? 'Hi-Res' : t.quality.toUpperCase() }]
+            badges: t.quality ? [{ text: t.quality === 'flac24bit' ? 'Hi-Res' : t.quality.toUpperCase() }] : []
           }
         }))
       });
@@ -1951,7 +1951,7 @@
         id: 'tx_rec_playlists_grid',
         type: 'dial_grid',
         title: '为你推荐歌单（' + recPlaylists.length + '）',
-        columns: 2,
+        columns: 3,
         items: recPlaylists.slice(0, 12).map(pl => ({
           id: 'pl_' + pl.id,
           title: pl.name,
@@ -2088,7 +2088,7 @@
         id: 'tx_mine_created',
         type: 'dial_grid',
         title: '自建歌单（' + mine.created.length + '）',
-        columns: 2,
+        columns: 3,
         items: mine.created.map(pl => ({
           id: 'pl_' + pl.id,
           title: pl.name,
@@ -2105,7 +2105,7 @@
         id: 'tx_mine_collected',
         type: 'dial_grid',
         title: '收藏歌单（' + mine.collected.length + '）',
-        columns: 2,
+        columns: 3,
         items: mine.collected.map(pl => ({
           id: 'pl_' + pl.id,
           title: pl.name,
@@ -2167,7 +2167,7 @@
                 actionId: playActionId,
                 payload: Object.assign({}, playPayloadBase, { index: i }),
                 presentation: {
-                  badges: [{ text: t.quality === 'flac24bit' ? 'Hi-Res' : t.quality.toUpperCase() }]
+                  badges: t.quality ? [{ text: t.quality === 'flac24bit' ? 'Hi-Res' : t.quality.toUpperCase() }] : []
                 }
               }))
             }
@@ -2195,7 +2195,7 @@
               id: id + '_grid',
               type: 'dial_grid',
               title: title + '（共 ' + playlists.length + ' 个）',
-              columns: 2,
+              columns: 3,
               items: playlists.map(pl => ({
                 id: 'pl_' + pl.id,
                 title: pl.name,
@@ -2290,7 +2290,7 @@
         id: 'tx_square_grid',
         type: 'dial_grid',
         title: (squareState.tagName || activeSort.name) + ' · 歌单广场（第 ' + squareState.page + ' 页）',
-        columns: 2,
+        columns: 3,
         items: list.map(pl => ({
           id: 'pl_' + pl.id,
           title: pl.name,
@@ -2438,7 +2438,7 @@
               actionId: 'playPlaylistTrack',
               payload: { playlistId: info.id, index: startOffset + i },
               presentation: {
-                badges: [{ text: t.quality === 'flac24bit' ? 'Hi-Res' : t.quality.toUpperCase() }]
+                badges: t.quality ? [{ text: t.quality === 'flac24bit' ? 'Hi-Res' : t.quality.toUpperCase() }] : []
               }
             }))
           }
@@ -2542,7 +2542,7 @@
                 payload: { topId: active.id, index: i },
                 presentation: {
                   rank: i + 1,
-                  badges: [{ text: t.quality === 'flac24bit' ? 'Hi-Res' : t.quality.toUpperCase() }]
+                  badges: t.quality ? [{ text: t.quality === 'flac24bit' ? 'Hi-Res' : t.quality.toUpperCase() }] : []
                 }
               }))
             }
@@ -4443,7 +4443,7 @@
                     id: 'tx_col_albums_grid',
                     type: 'dial_grid',
                     title: '收藏的专辑（' + albums.length + '）',
-                    columns: 2,
+                    columns: 3,
                     items: albums.map(a => ({
                       id: 'alb_' + a.id,
                       title: a.name,
@@ -4474,7 +4474,7 @@
                     id: 'tx_fol_artists_grid',
                     type: 'dial_grid',
                     title: '关注的歌手（' + artists.length + '）',
-                    columns: 2,
+                    columns: 3,
                     items: artists.map(ar => ({
                       id: 'art_' + ar.id,
                       title: ar.name,
@@ -4560,7 +4560,7 @@
                     id: 'tx_radios_grid',
                     type: 'dial_grid',
                     title: '精选电台',
-                    columns: 2,
+                    columns: 3,
                     items: stations.slice(0, 40).map(st => ({
                       id: 'rad_' + st.id,
                       title: st.name,
@@ -4860,7 +4860,7 @@
           const rawList = (body.data && body.data.list) || [];
           const pls = rawList.map(x => ({
             id: String(x.dissid || ''),
-            name: decodeHtml(x.dissname || '儿歌歌单'),
+            name: decodeHtml(x.dissname || '儿童专区歌单'),
             author: decodeHtml((x.creator && x.creator.name) || ''),
             coverUrl: normalizeCover(x.imgurl || ''),
             playCount: x.listennum ? formatPlayCount(x.listennum) : ''
@@ -4886,7 +4886,7 @@
         kidsState = { mode: String(mode || 'hot'), page: Number(page || 1) };
         const list = (data && data.list) || [];
         const hasMore = !!(data && data.hasMore);
-        const modeLabel = kidsState.mode === 'hot' ? '官方最热' : (kidsState.mode === 'new' ? '官方最新' : '儿歌单曲');
+        const modeLabel = kidsState.mode === 'hot' ? '官方最热' : (kidsState.mode === 'new' ? '官方最新' : '儿童歌曲');
 
         const sortChips = {
           id: 'tx_kids_sort_chips',
@@ -4894,7 +4894,7 @@
           chips: [
             { id: 'kids_hot', label: '官方最热', selected: kidsState.mode === 'hot', actionId: 'openKids', payload: { mode: 'hot', page: 1 } },
             { id: 'kids_new', label: '官方最新', selected: kidsState.mode === 'new', actionId: 'openKids', payload: { mode: 'new', page: 1 } },
-            { id: 'kids_songs', label: '儿歌单曲', selected: kidsState.mode === 'songs', actionId: 'openKids', payload: { mode: 'songs', page: 1 } }
+            { id: 'kids_songs', label: '儿童歌曲', selected: kidsState.mode === 'songs', actionId: 'openKids', payload: { mode: 'songs', page: 1 } }
           ]
         };
 
@@ -4904,7 +4904,7 @@
             blocks.push({
               id: 'tx_kids_songs',
               type: 'media_list',
-              title: modeLabel + '儿歌（第 ' + kidsState.page + ' 页）',
+              title: modeLabel + '（第 ' + kidsState.page + ' 页）',
               items: list.map((t, i) => ({
                 id: t.id,
                 title: t.title,
@@ -4919,8 +4919,8 @@
             blocks.push({
               id: 'tx_kids_grid',
               type: 'dial_grid',
-              title: modeLabel + '儿歌歌单（第 ' + kidsState.page + ' 页）',
-              columns: 2,
+              title: modeLabel + '儿童歌单（第 ' + kidsState.page + ' 页）',
+              columns: 3,
               items: list.map(p => ({
                 id: 'kpl_' + p.id,
                 title: p.name,
@@ -4942,13 +4942,13 @@
           }
           blocks.push({ id: 'tx_kids_pager', type: 'chips_bar', chips: pagerChips });
         } else {
-          blocks.push({ id: 'tx_kids_empty', type: 'empty_state', title: '儿歌内容暂不可用', subtitle: '请检查网络后重试' });
+          blocks.push({ id: 'tx_kids_empty', type: 'empty_state', title: '儿童专区内容暂不可用', subtitle: '请检查网络后重试' });
         }
 
         return {
           id: 'tx_kids_' + kidsState.mode + '_' + kidsState.page,
-          title: 'QQ 音乐 · 儿歌',
-          subtitle: modeLabel + '儿歌',
+          title: 'QQ 音乐 · 儿童专区',
+          subtitle: modeLabel + '儿童歌曲',
           blocks: blocks
         };
       }

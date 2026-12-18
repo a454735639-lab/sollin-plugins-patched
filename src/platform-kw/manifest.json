@@ -1,7 +1,7 @@
 {
   "id": "sollin.plugin.platform_kw",
   "name": "酷我音乐 (KW)",
-  "version": "1.6.1",
+  "version": "1.6.2",
   "apiVersion": 1,
   "description": "酷我曲库扩展，支持扫码/短信/网页/Cookie登录、播放统计上报与登录失效检测、VIP状态、个人歌单、云盘、榜单、搜索与歌词",
   "author": "Community",

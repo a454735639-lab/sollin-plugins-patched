@@ -29,7 +29,7 @@
     { id: 'daily', label: '潮趣日推' },
     { id: 'fm', label: '私人 FM' },
     { id: 'charts', label: '排行榜' },
-    { id: 'kids', label: '儿歌' },
+    { id: 'kids', label: '儿童专区' },
     { id: 'explore', label: '歌单广场' },
     { id: 'mine', label: '我的音乐' }
   ];
@@ -1409,7 +1409,7 @@
         id: 'bd_mine_own',
         type: 'dial_grid',
         title: '我的歌单（' + ownLists.length + '）',
-        columns: 2,
+        columns: 3,
         items: ownLists.map(function (p) {
           return {
             id: p.id,
@@ -1428,7 +1428,7 @@
         id: 'bd_mine_sub',
         type: 'dial_grid',
         title: '收藏的歌单（' + collectedPlaylists.length + '）',
-        columns: 2,
+        columns: 3,
         items: collectedPlaylists.map(function (p) {
           return {
             id: p.id,
@@ -1562,7 +1562,7 @@
             id: 'bd_charts_grid',
             type: 'dial_grid',
             title: '官方排行榜（' + charts.length + ' 个）',
-            columns: 2,
+            columns: 3,
             items: charts.map(function (c) {
               return {
                 id: c.id,
@@ -1607,7 +1607,7 @@
             id: 'bd_explore_grid',
             type: 'dial_grid',
             title: '歌单广场（第 ' + nextPage + ' 页）',
-            columns: 2,
+            columns: 3,
             items: res.items.map(function (p) {
               return {
                 id: p.id,
@@ -1675,7 +1675,7 @@
           id: 'bd_disc_treasure',
           type: 'dial_grid',
           title: '宝藏歌单库',
-          columns: 2,
+          columns: 3,
           items: feed.treasurePlaylists.slice(0, 12).map(function (p) {
             return {
               id: p.id,
@@ -1781,15 +1781,15 @@
     const list = (data && data.list) || [];
     const hasMore = !!(data && data.hasMore);
     const isSong = kidsState.mode === 'songs';
-    const labels = { hot: '热门儿歌歌单', new: '最新儿歌歌单', songs: '儿歌单曲' };
+    const labels = { hot: '热门儿童歌单', new: '最新儿童歌单', songs: '儿童歌曲' };
     const modeLabel = labels[kidsState.mode] || labels.hot;
     const sortChips = {
       id: 'bd_kids_sort_chips',
       type: 'chips_bar',
       chips: [
-        { id: 'kids_hot', label: '热门儿歌', selected: kidsState.mode === 'hot', actionId: 'openKids', payload: { mode: 'hot', page: 1 } },
-        { id: 'kids_new', label: '最新儿歌', selected: kidsState.mode === 'new', actionId: 'openKids', payload: { mode: 'new', page: 1 } },
-        { id: 'kids_songs', label: '儿歌单曲', selected: kidsState.mode === 'songs', actionId: 'openKids', payload: { mode: 'songs', page: 1 } }
+        { id: 'kids_hot', label: '热门儿童歌曲', selected: kidsState.mode === 'hot', actionId: 'openKids', payload: { mode: 'hot', page: 1 } },
+        { id: 'kids_new', label: '最新儿童歌曲', selected: kidsState.mode === 'new', actionId: 'openKids', payload: { mode: 'new', page: 1 } },
+        { id: 'kids_songs', label: '儿童歌曲', selected: kidsState.mode === 'songs', actionId: 'openKids', payload: { mode: 'songs', page: 1 } }
       ]
     };
     const blocks = [
@@ -1798,7 +1798,7 @@
       type: 'chips_bar',
       chips: [
         { id: 'kids_home', label: '推荐首页', selected: false, actionId: 'libSelect', payload: { mode: 'discover', page: 1 } },
-        { id: 'kids_cur', label: '儿歌', selected: true, actionId: 'openKids', payload: { mode: kidsState.mode, page: kidsState.page } },
+        { id: 'kids_cur', label: '儿童专区', selected: true, actionId: 'openKids', payload: { mode: kidsState.mode, page: kidsState.page } },
         { id: 'kids_charts', label: '排行榜', selected: false, actionId: 'libSelect', payload: { mode: 'charts', page: 1 } }
       ]
     },
@@ -1825,7 +1825,7 @@
           id: 'bd_kids_grid',
           type: 'dial_grid',
           title: modeLabel + '（第 ' + kidsState.page + ' 页）',
-          columns: 2,
+          columns: 3,
           items: list.map((p) => ({
             id: 'kpl_' + p.id,
             title: p.title,
@@ -1847,11 +1847,11 @@
       }
       blocks.push({ id: 'bd_kids_pager', type: 'chips_bar', chips: pager });
     } else {
-      blocks.push({ id: 'bd_kids_empty', type: 'empty_state', title: '儿歌内容暂不可用', subtitle: '请检查网络后重试' });
+      blocks.push({ id: 'bd_kids_empty', type: 'empty_state', title: '儿童专区内容暂不可用', subtitle: '请检查网络后重试' });
     }
     return {
       id: 'bd_kids_' + kidsState.mode + '_' + kidsState.page,
-      title: '波点音乐 · 儿歌',
+      title: '波点音乐 · 儿童专区',
       subtitle: modeLabel,
       blocks: blocks
     };

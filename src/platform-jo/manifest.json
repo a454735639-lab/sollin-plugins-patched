@@ -1,7 +1,7 @@
 {
   "id": "sollin.plugin.platform_jo",
   "name": "JOOX 音乐 (JO)",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "apiVersion": 1,
   "description": "JOOX 曲库扩展，支持多地区切换、榜单、歌单、搜索与歌词",
   "author": "Community",
