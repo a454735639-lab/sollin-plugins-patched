@@ -1,9 +1,9 @@
 {
   "id": "sollin.plugin.platform_bili",
   "name": "哔哩哔哩音乐 (BILI)",
-  "version": "2.0.2",
+  "version": "2.0.3",
   "apiVersion": 1,
-  "description": "哔哩哔哩音乐（合并版）：保留 1.1.0 原版界面，并整合社区修订版 3.0.89 的增量能力——字幕歌词、视频评论页、收藏夹/订阅（宿主歌单）、热搜与搜索建议、视频流(MV)播放。设置与登录态沿用原 B 站插件，无需重新登录。",
+  "description": "哔哩哔哩音乐（合并版）：保留 1.1.0 原版界面，并整合社区修订版 3.0.89 的增量能力——字幕歌词、视频评论页、收藏夹/订阅（宿主歌单）、热搜与搜索建议（B 站官方 API 优先）、视频流(MV)播放；新增网页/短信登录（支持密码与扫码自动提 Cookie）、Cookie 验证增强（自动补全 DedeUserID 与 buvid3）。",
   "author": "Community",
   "icon": "icon.png",
   "entry": "main.js",
@@ -91,6 +91,7 @@
     "defaultRenewBeforeHours": 24,
     "loginMethods": [
       "qr",
+      "web",
       "cookie"
     ]
   }

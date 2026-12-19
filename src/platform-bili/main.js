@@ -2285,7 +2285,8 @@ async function playUrl(track, quality) {
 // ---------------------------------------------------------------------------
 
 const PASSPORT = 'https://passport.bilibili.com';
-const LOGIN_METHODS = ['qr', 'cookie'];
+const SUGGEST_URL = 'https://s.search.bilibili.com/main/suggest';
+const LOGIN_METHODS = ['qr', 'web', 'cookie'];
 const LOGIN_COOKIE_KEYS = ['SESSDATA', 'bili_jct', 'DedeUserID', 'DedeUserID__ckMd5', 'sid', 'b_nut'];
 const qrSessions = {};
 
@@ -2333,6 +2334,20 @@ function cookiePairsFromUrl(url) {
       const value = pair.slice(eq + 1).trim();
       if (LOGIN_COOKIE_KEYS.indexOf(key) !== -1 && value) map[key] = value;
     });
+  return map;
+}
+
+function parseCookieMap(raw) {
+  const map = {};
+  const parts = String(raw || '').split(';');
+  for (let i = 0; i < parts.length; i++) {
+    const seg = parts[i].trim();
+    const eq = seg.indexOf('=');
+    if (eq <= 0) continue;
+    const k = seg.slice(0, eq).trim();
+    const v = seg.slice(eq + 1).trim();
+    if (k && v && !/^(deleted|expired)$/i.test(v)) map[k] = v;
+  }
   return map;
 }
 
@@ -2413,6 +2428,26 @@ async function startLoginFlow(method) {
   const m = String(method || 'qr').toLowerCase();
   const sid = 'bili_' + Date.now() + '_' + Math.floor(Math.random() * 10000);
 
+  if (m === 'web') {
+    return {
+      webAuth: {
+        sessionId: sid,
+        title: '哔哩哔哩网页登录',
+        url: PASSPORT + '/login',
+        userAgent: UA,
+        desktopMode: true,
+        captureDomains: [
+          REFERER + '/',
+          PASSPORT + '/',
+          API + '/'
+        ],
+        requiredCookies: ['SESSDATA', 'bili_jct'],
+        completeActionId: 'completeWebLogin',
+        helperText: '支持短信验证码、密码与扫码登录，完成后点击右上角「完成登录」'
+      }
+    };
+  }
+
   if (m === 'cookie') {
     return {
       formAuth: {
@@ -2469,17 +2504,28 @@ async function startLoginFlow(method) {
   };
 }
 
-async function verifyLoginCookie(raw) {
-  let value = String(raw || '').trim();
-  if (!value) return { ok: false, message: '请先粘贴 Cookie' };
-  if (value.indexOf('=') === -1) value = 'SESSDATA=' + value;
+async function verifyLoginCookie(raw, cookieObj) {
+  const map = Object.assign(
+    {},
+    parseCookieMap(raw),
+    cookieObj && typeof cookieObj === 'object' ? cookieObj : {}
+  );
+  let value = serializeLoginCookies(map);
+  if (!value) {
+    const trimmed = String(raw || '').trim();
+    if (!trimmed) return { ok: false, message: '请先输入或获取有效 Cookie' };
+    value = trimmed.indexOf('=') === -1 ? 'SESSDATA=' + trimmed : trimmed;
+  }
   const buvid = await getBuvidCookie();
-  const nav = await fetchNav(buvid ? value + '; ' + buvid : value);
+  const nav = await fetchNav(buvid && value.indexOf('buvid3=') === -1 ? value + '; ' + buvid : value);
   const data = (nav && nav.data) || {};
   if (nav && nav.code === 0 && data.isLogin) {
+    if (data.mid && value.indexOf('DedeUserID=') === -1) {
+      value += '; DedeUserID=' + String(data.mid);
+    }
     await host.storage.secretSet('cookie', value);
     cookieCache = value;
-    return { ok: true, nickname: data.uname || '', nav: nav };
+    return { ok: true, nickname: data.uname || '哔哩哔哩用户', nav: nav };
   }
   return { ok: false, message: 'Cookie 无效或已过期' };
 }
@@ -2837,17 +2883,31 @@ globalThis.sollinPlugin = {
   async getSearchTips(args) {
     const q = String((args && args.query) || '').trim().toLowerCase();
     if (!q) return { tips: [] };
+    // 优先调 B 站官方搜索建议 API；失败则降级到本地热搜词匹配
+    let tips = [];
     try {
-      // 文档时间预算：联想 5s，热点请求钳制 4s 必返回
-      const hot = await globalThis.sollinPlugin.getHotSearch({ timeoutMs: 4000 });
-      const tips = (hot.words || [])
-        .map(function (w) { return w.keyword; })
-        .filter(function (word) { return word.toLowerCase().indexOf(q) !== -1; })
-        .slice(0, 8);
-      return { tips: tips };
+      const body = await requestJson(
+        SUGGEST_URL + '?' + toQuery({ term: q, main_ver: 'v1', func: 'suggest', suggest_type: 'accurate', sub_type: 'tag' }),
+        { skipCookie: true, timeoutMs: 8000 }
+      );
+      const tagList = (body && body.result && Array.isArray(body.result.tag))
+        ? body.result.tag
+        : (Array.isArray(body && body.tag) ? body.tag : []);
+      tips = tagList
+        .map(function (t) { return String((t && (t.value || t.term)) || '').trim(); })
+        .filter(Boolean)
+        .slice(0, 10);
     } catch (_) {
-      return { tips: [] };
+      // 官方 API 失败：降级本地热搜匹配
+      try {
+        const hot = await globalThis.sollinPlugin.getHotSearch({ timeoutMs: 4000 });
+        tips = (hot.words || [])
+          .map(function (w) { return w.keyword; })
+          .filter(function (word) { return word && word.toLowerCase().indexOf(q) !== -1; })
+          .slice(0, 8);
+      } catch (_2) { /* 热搜也不可用时返回空 */ }
     }
+    return { tips: tips };
   },
 
 
@@ -3113,13 +3173,17 @@ globalThis.sollinPlugin = {
       return startLoginFlow('qr');
     }
 
+    if (actionId === 'biliWebLogin') {
+      return startLoginFlow('web');
+    }
+
     if (actionId === 'biliCookieLogin') {
       return startLoginFlow('cookie');
     }
 
-    if (actionId === 'completeCookieLogin') {
+    if (actionId === 'completeCookieLogin' || actionId === 'completeWebLogin') {
       const raw = String(payload.cookie || '');
-      const result = await verifyLoginCookie(raw);
+      const result = await verifyLoginCookie(raw, payload.cookies || null);
       if (!result.ok) return { toast: result.message || 'Cookie 无效' };
       return {
         toast: '已登录：' + (result.nickname || '哔哩哔哩用户'),
