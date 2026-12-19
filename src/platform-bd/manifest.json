@@ -1,7 +1,7 @@
 {
   "id": "sollin.plugin.platform_bd",
   "name": "波点音乐 (BD)",
-  "version": "1.0.5",
+  "version": "1.0.6",
   "apiVersion": 1,
   "description": "波点音乐平台接入：支持扫码与凭证导入登录、个性化首页（潮趣日推/偶遇心动/宝藏歌单）、私人 FM 无限续播、官方排行榜与分类歌单广场、多类型搜索与热搜联想、个人音乐库、无损与标准音质播放、逐字歌词、播放历史回传与红心收藏同步。",
   "author": "Community",

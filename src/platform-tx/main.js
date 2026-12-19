@@ -4913,15 +4913,15 @@
         kidsState = { mode: String(mode || 'hot'), page: Number(page || 1) };
         const list = (data && data.list) || [];
         const hasMore = !!(data && data.hasMore);
-        const modeLabel = kidsState.mode === 'hot' ? '官方最热' : (kidsState.mode === 'new' ? '官方最新' : '儿童歌曲');
+        const modeLabel = kidsState.mode === 'hot' ? '最热专辑' : (kidsState.mode === 'new' ? '最新专辑' : '儿歌榜');
 
         const sortChips = {
           id: 'tx_kids_sort_chips',
           type: 'chips_bar',
           chips: [
-            { id: 'kids_hot', label: '官方最热', selected: kidsState.mode === 'hot', actionId: 'openKids', payload: { mode: 'hot', page: 1 } },
-            { id: 'kids_new', label: '官方最新', selected: kidsState.mode === 'new', actionId: 'openKids', payload: { mode: 'new', page: 1 } },
-            { id: 'kids_songs', label: '儿童歌曲', selected: kidsState.mode === 'songs', actionId: 'openKids', payload: { mode: 'songs', page: 1 } }
+            { id: 'kids_hot', label: '最热专辑', selected: kidsState.mode === 'hot', actionId: 'openKids', payload: { mode: 'hot', page: 1 } },
+            { id: 'kids_new', label: '最新专辑', selected: kidsState.mode === 'new', actionId: 'openKids', payload: { mode: 'new', page: 1 } },
+            { id: 'kids_songs', label: '儿歌榜', selected: kidsState.mode === 'songs', actionId: 'openKids', payload: { mode: 'songs', page: 1 } }
           ]
         };
 
@@ -4952,7 +4952,7 @@
             blocks.push({
               id: 'tx_kids_grid',
               type: 'dial_grid',
-              title: modeLabel + '儿童歌单（第 ' + kidsState.page + ' 页）',
+              title: modeLabel + '（第 ' + kidsState.page + ' 页）',
               columns: 3,
               items: list.map(p => ({
                 id: 'kpl_' + p.id,
@@ -4981,7 +4981,7 @@
         return {
           id: 'tx_kids_' + kidsState.mode + '_' + kidsState.page,
           title: 'QQ 音乐 · 儿童专区',
-          subtitle: modeLabel + '儿童歌曲',
+          subtitle: modeLabel,
           blocks: blocks
         };
       }

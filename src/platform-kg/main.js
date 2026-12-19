@@ -2766,15 +2766,15 @@
     const list = (data && data.list) || [];
     const hasMore = !!(data && data.hasMore);
     const isSong = kidsState.mode === 'songs';
-    const labels = { hot: '热门儿童歌单', new: '最新儿童歌单', songs: '儿歌热榜' };
+    const labels = { hot: '最热专辑', new: '最新专辑', songs: '儿歌榜' };
     const modeLabel = labels[kidsState.mode] || labels.hot;
     const sortChips = {
       id: 'kg_kids_sort_chips',
       type: 'chips_bar',
       chips: [
-        { id: 'kids_hot', label: '热门儿童歌曲', selected: kidsState.mode === 'hot', actionId: 'openKids', payload: { mode: 'hot', page: 1 } },
-        { id: 'kids_new', label: '最新儿童歌曲', selected: kidsState.mode === 'new', actionId: 'openKids', payload: { mode: 'new', page: 1 } },
-        { id: 'kids_songs', label: '儿歌热榜', selected: kidsState.mode === 'songs', actionId: 'openKids', payload: { mode: 'songs', page: 1 } }
+        { id: 'kids_hot', label: '最热专辑', selected: kidsState.mode === 'hot', actionId: 'openKids', payload: { mode: 'hot', page: 1 } },
+        { id: 'kids_new', label: '最新专辑', selected: kidsState.mode === 'new', actionId: 'openKids', payload: { mode: 'new', page: 1 } },
+        { id: 'kids_songs', label: '儿歌榜', selected: kidsState.mode === 'songs', actionId: 'openKids', payload: { mode: 'songs', page: 1 } }
       ]
     };
     const blocks = [buildModeChips('kids'), sortChips];
