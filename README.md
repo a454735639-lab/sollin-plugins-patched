@@ -889,3 +889,16 @@ https://raw.githubusercontent.com/<你的用户名>/<仓库名>/main/repo.json
   - 内置源逐个 curl 实测：境外 6 源 3/3 稳定且读到 MPEG frame sync（fffb/fff1）；大陆 qtfm/qingting 域名偶发超时（已在 resolveStream 做探测+兜底）。
 - **合规**：音源来自 radio-browser.info 公有领域目录，仅供学习交流，请支持正版。
 - **打包**：根目录平铺，slp 5961 B，sha256 `bc6020ef50ad5e3e…`；repo.json 条目版本 1.1.0、src/README 版本表同步。
+
+### 5.83 听新闻 1.2.0：改为播客点播，彻底消除「正在缓存」（2026-12-20）
+- **背景**：用户反馈播放一会就间歇性出现「正在缓存」。诊断结论：这是宿主播放器的缓冲提示，根因是 1.1.0 内置的 MP3/AAC **直播流**（chunked、无 Content-Length）——源站/网络抖动时缓冲区见底，宿主暂停等待回填。这是直播流的固有行为，插件的多源探测只在开始播放时选源，无法干预播放中途缓冲。用户选择方案 3：放弃直播、改点播。
+- **修复**（1.1.0→**1.2.0**）：全部改为**点播音频文件**（MP3/M4A，有固定 Content-Length，宿主可完整缓冲，不再间歇性「正在缓存」）。
+  - **数据源**：iTunes 公开播客目录（`itunes.apple.com/search?term=新闻&entity=podcast&country=cn`）登记的新闻播客 RSS，逐个实测筛出 3 个裸请求可达的源：联合国新闻（`audio/mpeg` 官方最稳）、新闻酸菜馆（`audio/mp4`）、新闻早餐（`audio/mp4`）。剔除 6 个返回 403 防盗链的喜马拉雅官方源。
+  - **双保险取流**：每个节目内置最近一期直链作兜底（离线可播）；`resolveStream` 时用正则（不依赖 XML 解析器）拉 RSS 取最新一期 enclosure，失败一律回退内置。无自定义 headers（避免宿主 loopback 代理），带 `mimeType`/`downloadUrl`/`fileExtension`。
+  - **模型重构**：station（电台）→ show（节目）+ episode（单期）；分类改为「华语新闻/新闻资讯/国际视角」；收藏/最近 KV key 升级 v1→v2；保留收藏/最近/搜索/首页 shelf。
+- **验证**：
+  - `test_news_vod.cjs`：38 项全过（3 节目/6 分类/搜索/点播解析/RSS刷新/失败回退/M4A mime/无 headers/pluginExtra 丢失兜底/源码无 m3u8 等）。
+  - `test_news_vod_real.cjs`：真实 RSS + 真实直链端到端 3/3 通过，均返回 `206 Partial Content` + `audio/mpeg`/`audio/mp4` + `Content-Range` 固定总长度（12MB/70MB/2.7MB）——点播文件可完整缓冲的硬证明。
+  - 注意坑：验证点播文件要用 GET Range（`curl -r 0-1023 -D -`），HEAD（`-I`）会被部分 CDN 返回 HTML 重定向页，误判为非音频。
+- **合规**：音源来自 iTunes 公开播客目录，仅供学习交流，请支持正版。
+- **打包**：根目录平铺，slp 6500 B，sha256 `328deae00509f5ea…`；repo.json 条目版本 1.2.0、src/README 版本表同步。
