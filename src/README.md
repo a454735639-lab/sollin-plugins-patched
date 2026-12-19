@@ -34,7 +34,6 @@
 | `platform-sp/` | `sollin.plugin.platform_sp` | 1.1.7 | Spotify (SP) | `platform-sp.slp` | `main.js`, `manifest.json` |
 | `platform-yt/` | `sollin.plugin.platform_yt` | 1.2.1 | YouTube Music (YT) | `platform-yt.slp` | `main.js`, `manifest.json` |
 | `platform-news/` | `sollin.plugin.platform_news` | 1.0.0 | 听新闻 (NEWS) | `platform-news.slp` | `icon.png`, `main.js`, `manifest.json` |
-| `platform-aggregate/` | `sollin.plugin.platform_aggregate` | 1.0.0 | 聚合音乐 · 内置音源 | `platform-aggregate.slp` | `icon.png`, `main.js`, `manifest.json` |
 | `creative-nature/` | `sollin.demo.nature` | 1.0.0 | 微观放映室 | `creative-nature.slp` | `main.js`, `manifest.json` |
 
 ## 与指纹的关系
