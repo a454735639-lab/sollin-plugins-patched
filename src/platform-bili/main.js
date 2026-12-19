@@ -3671,11 +3671,15 @@ globalThis.sollinPlugin = {
     write(key,result,life);
     return result;
   };
+  // FIX-BACK-CACHE: 返回类动作有副作用（会弹页面栈），且 actionId/payload 恒定
+  // → 缓存键完全相同。若缓存其结果，第二次点返回会命中缓存、页面原地不动。
+  function isNavAction(action){return /back|nav|goback/i.test(String(action||''));}
   if(typeof p.invokeAction==='function'){
     var originalAction=p.invokeAction.bind(p);
     p.invokeAction=async function(args){
       var action=String(args&&(args.actionId||args.id)||''), payload=(args&&args.payload)||{};
       if(isMutation(action))clear();
+      if(isNavAction(action))return await originalAction(args);
       var life=ttl(args,action), key='action:'+action+':'+stable(payload);
       if(life){var cached=read(key);if(cached)return cached;}
       var result=await originalAction(args);
