@@ -1,11 +1,11 @@
 {
   "id": "sollin.plugin.platform_news",
   "name": "听新闻",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "apiVersion": 1,
-  "description": "国内新闻广播直播：中国之声、经济之声、文艺之声、华夏之声，打开即听实时新闻播报",
+  "description": "新闻广播直播：大陆新闻财经 + 境外华语新闻台，内置 MP3/AAC 直连音源、安装即听（源自 radio-browser.info 官方目录）",
   "author": "Community",
-  "homepage": "https://www.radio.cn",
+  "homepage": "https://www.radio-browser.info",
   "entry": "main.js",
   "icon": "icon.png",
   "supportedSources": [

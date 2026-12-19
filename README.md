@@ -875,3 +875,17 @@ https://raw.githubusercontent.com/<你的用户名>/<仓库名>/main/repo.json
   5. 删除外层 deadline 补丁里的 diagAppendTimeout 函数与两处调用。
 - **保留**：1.4.18 全部稳定逻辑（lastGood 回退、onActivate 轻量预热、空态 section、快照/SWR、KV 分片、预取、外层 10s/20s deadline 超时兜底）。
 - 测试：重写 test_sd_empty_section.cjs（24 项，含 15 项"无诊断残留"静态断言）；全套 22 套门禁全绿。slp sha256=bf6990b2...，repo.json updatedAt=06:30:07Z，manifest/src README 版本 1.4.19。
+
+### 5.82 听新闻 1.1.0：内置直连音频源，修复「无可用音源」（2026-12-20）
+- **背景**：用户反馈播放提示「无可用音源」，要求新闻插件「内置可直接播放的音频源」；同时纠正方向——移除上一版误做的「聚合音乐内置音源」插件（platform-aggregate，本地+远端全删，见 commit e81baa1a）。
+- **根因**：1.0.0 用央广 `ngcdn001.cnr.cn/live/{code}/index.m3u8`（HLS）。据 5.17 已验证的教训——宿主播放器不支持 HLS，会把分片重写为 `127.0.0.1:xxxxx/stream/*.ts` 走本地代理打开失败，故必然提示无音源。另外 `resolveStream` 返回自定义 `headers: User-Agent` 会触发宿主 loopback 缓存代理（5.15 教训）。
+- **修复**（1.0.0→**1.1.0**）：
+  1. **源体系重建**：从 radio-browser.info 官方开放目录（`tag=news&language=chinese`）筛选并逐个实测，内置 10 个 MP3/AAC 直连新闻台——大陆 3（第一财经/北京新闻广播/上海新闻广播）+ 境外 7（中广新闻网/九八新闻台/美国中文电台×2/WKDM纽约/星岛/REPLAY中文新闻）。每源带 `mimeType` 与 `region`，分类新增「大陆新闻」「境外华语」。
+  2. **resolveStream 重写**：去掉自定义 headers（关键），补 `mimeType`/`downloadUrl`/`fileExtension`；多候选源用 `host.net.request` 探测首个可用（大陆台域名偶发超时，探测仅选源不下载）；`pluginExtra` 丢失时从 `track.id`(`news:<id>`) 反解 stationId 兜底；probe 全失败仍返回首源不返回 null。
+  3. 移除全部央广 m3u8/ngcdn 引用与 MediaClient headers。
+- **验证**：
+  - `test_news_plugin.cjs`：34 项全过（10 台/7 分类/无 headers/mimeType/AAC/兜底/源码无 m3u8 等）。
+  - `test_news_real.cjs`：真实 HTTP 探测端到端通过，返回可播放直连 descriptor（audio/mpeg，无 headers）。
+  - 内置源逐个 curl 实测：境外 6 源 3/3 稳定且读到 MPEG frame sync（fffb/fff1）；大陆 qtfm/qingting 域名偶发超时（已在 resolveStream 做探测+兜底）。
+- **合规**：音源来自 radio-browser.info 公有领域目录，仅供学习交流，请支持正版。
+- **打包**：根目录平铺，slp 5961 B，sha256 `bc6020ef50ad5e3e…`；repo.json 条目版本 1.1.0、src/README 版本表同步。

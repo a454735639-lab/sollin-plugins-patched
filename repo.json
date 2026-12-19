@@ -1,7 +1,7 @@
 {
   "name": "Extension Registry",
   "description": "Extension package index.",
-  "updatedAt": "2026-12-19T23:28:16.000Z",
+  "updatedAt": "2026-12-19T23:46:01.000Z",
   "plugins": [
     {
       "id": "sollin.plugin.lx_loader",
@@ -302,11 +302,11 @@
     {
       "id": "sollin.plugin.platform_news",
       "name": "听新闻",
-      "version": "1.0.0",
+      "version": "1.1.0",
       "category": "新闻广播直播",
-      "description": "央广新闻广播直播：中国之声/经济之声/文艺之声/华夏之声，打开即听实时新闻播报",
+      "description": "新闻广播直播：大陆新闻财经 + 境外华语新闻台，内置 MP3/AAC 直连音源、安装即听（源自 radio-browser.info 官方目录）",
       "author": "Community",
-      "sha256": "e8feb85161be227403c611ac76ab59030d6957ead0e179634f9133b94aae05d7",
+      "sha256": "bc6020ef50ad5e3e0b705842f2aa30e6ed7ace639e07f43578941215b89d7db8",
       "minApiVersion": 1,
       "slpUrl": "platform-news.slp"
     }
