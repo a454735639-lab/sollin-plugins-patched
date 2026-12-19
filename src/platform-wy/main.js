@@ -2241,6 +2241,32 @@
     songs: { type: 'song', query: '儿歌' }
   };
 
+  const WY_KIDS_TREND_INTERVAL_MS = 6 * 60 * 60 * 1000;
+  async function wy_kidsTrend(page, items) {
+    try {
+      if (!host.storage || !host.storage.kvGet || !host.storage.kvSet) return;
+      const now = Date.now();
+      const key = 'wy_kids_trend_' + page;
+      let prev = null;
+      try { prev = JSON.parse((await host.storage.kvGet(key)) || 'null'); } catch (_) {}
+      if (prev && Array.isArray(prev.ids) && now - Number(prev.ts || 0) >= WY_KIDS_TREND_INTERVAL_MS) {
+        const idx = Object.create(null);
+        for (let i = 0; i < prev.ids.length; i++) {
+          if (idx[prev.ids[i]] === undefined) idx[prev.ids[i]] = i;
+        }
+        for (let i = 0; i < items.length; i++) {
+          const old = idx[String(items[i].id)];
+          if (old === undefined) items[i].trend = '\u65b0';
+          else if (i < old) items[i].trend = '\u2191' + (old - i);
+          else if (i > old) items[i].trend = '\u2193' + (i - old);
+        }
+      }
+      try {
+        host.storage.kvSet(key, JSON.stringify({ ts: now, ids: items.map(t => String(t.id)).slice(0, 60) }));
+      } catch (_) {}
+    } catch (_) {}
+  }
+
   async function wy_kidsFetch(mode, page) {
     const spec = wy_KIDS_SPECS[mode] || wy_KIDS_SPECS.hot;
     const cacheKey = 'kids:' + mode + ':' + page;
@@ -2269,6 +2295,7 @@
         hasMore: !!(res && res.hasMore)
       };
     } catch (_) {}
+    if (out.list && out.list.length && out.rawTracks && out.rawTracks.length) await wy_kidsTrend(page, out.list);
     cachedKids[cacheKey] = out;
     return out;
   }
@@ -2305,7 +2332,10 @@
             payload: { page: kidsState.page, index: i },
             presentation: {
               rank: (kidsState.page - 1) * 20 + i + 1,
-              badges: t.quality ? [{ text: String(t.quality).toUpperCase() }] : []
+              badges: [].concat(
+                t.trend ? [{ text: t.trend }] : [],
+                t.quality ? [{ text: String(t.quality).toUpperCase() }] : []
+              )
             }
           }))
         });
