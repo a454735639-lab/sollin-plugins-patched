@@ -1,7 +1,7 @@
 {
   "name": "Extension Registry",
   "description": "Extension package index.",
-  "updatedAt": "2026-12-19T00:51:53.000Z",
+  "updatedAt": "2026-12-19T00:54:55.000Z",
   "plugins": [
     {
       "id": "sollin.plugin.lx_loader",
@@ -72,11 +72,11 @@
     {
       "id": "sollin.plugin.platform_sd",
       "name": "汽水音乐 (SD)",
-      "version": "1.4.23",
+      "version": "1.4.24",
       "category": "音乐平台 SDK",
       "description": "汽水曲库扩展，支持扫码登录、推荐漫游、歌单、搜索与歌词",
       "author": "Community",
-      "sha256": "fd4657b6cd682f88ffacfeae9416a0d218395a141745c98d3d1aeb64b790a688",
+      "sha256": "3f4e47f6bcb776fba30f729c4dcc93a497672a74d3a43d25e7705d676f08248a",
       "minApiVersion": 1,
       "slpUrl": "platform-sd.slp"
     },

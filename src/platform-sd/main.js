@@ -1400,7 +1400,20 @@
     const data = await pcDetailRequest('GET', PC_API + '/luna/pc/charts/' + encodeURIComponent(idStr) + '?' + PC_CHART_QUERY, null, null, PC_UA);
     const chart = (data && data.chart) || {};
     const ranks = Array.isArray(chart.track_ranks) ? chart.track_ranks : [];
-    const tracks = ranks.map(r => mapPcTrack(r && r.track)).filter(Boolean);
+    // SD-CHART-TREND: 官方接口自带 rank_type(up/down/new/equal) + rank_delta，接真实趋势
+    const tracks = [];
+    for (let ri = 0; ri < ranks.length; ri++) {
+      const r = ranks[ri];
+      const t = mapPcTrack(r && r.track);
+      if (!t) continue;
+      const rk = (r && r.rank) || {};
+      const typ = String(rk.rank_type || '');
+      const dlt = Number(rk.rank_delta || 0);
+      if (typ === 'new') t.trend = '\u65b0';
+      else if (typ === 'up' && dlt > 0) t.trend = '\u2191' + dlt;
+      else if (typ === 'down' && dlt > 0) t.trend = '\u2193' + dlt;
+      tracks.push(t);
+    }
     const out = {
       id: idStr,
       title: String(chart.title || '汽水排行榜'),
@@ -2366,7 +2379,10 @@
       payload: Object.assign({ index: idx }, basePayload || {}),
       presentation: {
         rank: idx + 1,
-        badges: [{ text: (t.pluginExtra && t.pluginExtra.qualityLabel) || '汽水' }]
+        badges: [].concat(
+          t.trend ? [{ text: t.trend }] : [],
+          [{ text: (t.pluginExtra && t.pluginExtra.qualityLabel) || '汽水' }]
+        )
       }
     }));
   }
@@ -2394,7 +2410,7 @@
     if (tracks && tracks.length) {
       blocks.push({
         id: id + '_list',
-        type: 'media_list',
+        type: (meta && meta.ranked) ? 'ranked_list' : 'media_list',
         title: '曲目列表（共 ' + tracks.length + ' 首）',
         items: mapTracksToSduiItems(tracks, playActionId, basePayload)
       });
@@ -4142,7 +4158,7 @@
           detail.tracks,
           'playChartTrack',
           { chartId: detail.id },
-          { coverUrl: detail.coverUrl }
+          { coverUrl: detail.coverUrl, ranked: true }
         );
         page.headerActions = page.headerActions.concat([{ id: 'openCharts', label: '返回榜单', iconName: 'back', payload: {} }]);
         return { page };
