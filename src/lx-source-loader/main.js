@@ -667,7 +667,17 @@
     return src.slice(0, insertAt) + LX_CHILD_COMPAT_SHIM + src.slice(insertAt);
   }
 
-  async function bootScript(entry) {
+  // Settings and playback can request the same cold script concurrently.
+  // 设置页与播放可能同时请求同一个冷脚本：按脚本 id 复用同一次加载，避免重复 boot 与状态互相覆盖。
+  const pendingBoots = new Map();
+  function bootScript(entry) {
+    if (!pendingBoots.has(entry.id)) {
+      pendingBoots.set(entry.id, loadScriptSandbox(entry).finally(() => pendingBoots.delete(entry.id)));
+    }
+    return pendingBoots.get(entry.id);
+  }
+
+  async function loadScriptSandbox(entry) {
     try {
       const res = await host.subSandbox.loadLxScript(entry.id, prepareExecutableLxScript(entry.rawScript));
       const rawSources = (res && res.inited && res.inited.sources) || {};
