@@ -127,11 +127,11 @@
     {
       "id": "sollin.plugin.platform_bili",
       "name": "哔哩哔哩音乐 (BILI)",
-      "version": "2.0.5",
+      "version": "2.0.6",
       "category": "音乐平台 SDK",
       "description": "B站音乐区扩展：排行榜/推荐流无限续播/最新投稿/分类搜索/UP主与合集浏览/评论/多分P播放/扫码与Cookie登录",
       "author": "Community",
-      "sha256": "353e394e2d552f640f2e0770149ea6a86c39b77955199552fd547cc55b8a23d0",
+      "sha256": "b7329964238893b63580c09d3efbee8ce95e6490e05630506ebdbfbd972dcdcb",
       "minApiVersion": 1,
       "slpUrl": "platform-bili.slp"
     },

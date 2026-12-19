@@ -3526,29 +3526,11 @@ globalThis.sollinPlugin = {
     return s.length > n ? s.slice(0, n) + '…' : s;
   }
   function decorate(page) {
+    // UI 返回条已移除（2.0.6）：宿主不渲染 headerActions 里的返回按钮，
+    // 但子页退出仍走本插件内部页面栈 + 系统返回手势，不在页内放 chips_bar。
+    // 仅保留 marked 去重，避免重复标记。
     if (!page || typeof page !== 'object' || !Array.isArray(page.blocks)) return page;
-    if (marked && marked.has(page)) return page;
-    if (isRootPage(page) || alreadyHasBack(page)) return page;
-    var label = '返回首页';
-    if (stack.length) {
-      var prev = stack[stack.length - 1];
-      var t = trimText(prev && (prev.title || prev.id), 10);
-      label = t ? ('返回 ' + t) : '返回上一页';
-    }
-    try {
-      page.blocks.unshift({
-        id: PREFIX + '_back_bar',
-        type: 'chips_bar',
-        chips: [{
-          id: PREFIX + '_back_chip',
-          label: '← ' + label,
-          selected: false,
-          actionId: BACK_ACTION,
-          payload: {}
-        }]
-      });
-      if (marked) marked.add(page);
-    } catch (_) {}
+    if (marked) { if (!marked.has(page)) marked.add(page); }
     return page;
   }
   async function homePage() {
