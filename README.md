@@ -875,3 +875,16 @@ https://raw.githubusercontent.com/<你的用户名>/<仓库名>/main/repo.json
   5. 删除外层 deadline 补丁里的 diagAppendTimeout 函数与两处调用。
 - **保留**：1.4.18 全部稳定逻辑（lastGood 回退、onActivate 轻量预热、空态 section、快照/SWR、KV 分片、预取、外层 10s/20s deadline 超时兜底）。
 - 测试：重写 test_sd_empty_section.cjs（24 项，含 15 项"无诊断残留"静态断言）；全套 22 套门禁全绿。slp sha256=bf6990b2...，repo.json updatedAt=06:30:07Z，manifest/src README 版本 1.4.19。
+
+### 5.81 新增「聚合音乐 · 内置音源」插件（2026-12-20）
+- **需求**：用户反馈播放提示「无可用音源」，希望像喜马拉雅插件一样做成一个自包含、安装即用的独立插件，聚合多平台内容且内置音源、无需导入外部脚本。
+- **形态**：新建 `platform-aggregate`（1.0.0），manifest 声明 `mediaResolver`/`runtime:subSandbox`，`supportedSources` 覆盖 tx/wy/kg/kw/mg/qs/*。
+- **解析内核**：把 `fixed-source/三音源融合-9.9.10-QuickJS修复版.js`（墨澜/HelloWorld/星海，436KB）作为字符串常量内嵌进 main.js；`onActivate` 经 `host.subSandbox.loadLxScript` 加载，`resolveStream` 经 `invokeLxRequest` 按音质阶梯（flac→320k→192k→128k）解析。注入时补 clearTimeout/setInterval/lx.request 回调式/resp.raw 兼容 shim。
+- **内容层**：酷狗 `songsearch.kugou.com/song_search_v2` 与网易云 `music.163.com/api/cloudsearch/pc` 公开搜索接口，聚合为 chips_bar（6 平台切换）+ media_list；搜索结果携带 hash/songmid 供解析。歌单/专辑/登录等重型 UI 未搬运，聚焦「搜索→播放」核心链路。
+- **验证**：
+  - `poc_tri_core.cjs`：内核在 mock 宿主握手成功、声明 6 平台音质档、musicUrl 调用链通（PASS）。
+  - 实测搜索接口：酷狗/网易云 HTTP 200 返回真实数据；咪咕 403、QQ 需签名、酷我参数受限，故内容搜索聚焦前两者（解析仍覆盖 6 平台）。
+  - `test_agg_plugin.cjs`：22 项全过（内核加载/搜索/页面/解析/音质降级/play_track/平台拦截）。
+  - `test_agg_real.cjs`：真实搜索拿 20 条结果 + 真实内核解析出真实播放地址（m701.music.126.net/...），端到端打通。
+- **合规**：音源仅供学习交流，插件描述与 README 均声明请支持正版。
+- **打包**：根目录平铺（manifest.json/main.js/icon.png），slp 220206 B，sha256 `1d222f7f3e969ba2d005…`；repo.json 第 29 个插件，src/README 版本表同步。

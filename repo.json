@@ -1,7 +1,7 @@
 {
   "name": "Extension Registry",
   "description": "Extension package index.",
-  "updatedAt": "2026-12-19T16:34:56.000Z",
+  "updatedAt": "2026-12-19T22:47:12.000Z",
   "plugins": [
     {
       "id": "sollin.plugin.lx_loader",
@@ -309,6 +309,17 @@
       "sha256": "e8feb85161be227403c611ac76ab59030d6957ead0e179634f9133b94aae05d7",
       "minApiVersion": 1,
       "slpUrl": "platform-news.slp"
+    },
+    {
+      "id": "sollin.plugin.platform_aggregate",
+      "name": "聚合音乐 · 内置音源",
+      "version": "1.0.0",
+      "category": "聚合音乐",
+      "description": "聚合搜索与榜单，内置墨澜/HelloWorld/星海三音源，安装即用、无需导入外部脚本。支持 QQ音乐/网易云/酷狗/酷我/咪咕/汽水 解析。",
+      "author": "Community",
+      "sha256": "1d222f7f3e969ba2d005d9d8430cd55796ccdc9a21e6623cf2126270551b880c",
+      "minApiVersion": 1,
+      "slpUrl": "platform-aggregate.slp"
     }
   ]
 }

@@ -1,0 +1,65 @@
+{
+  "id": "sollin.plugin.platform_aggregate",
+  "name": "聚合音乐 · 内置音源",
+  "version": "1.0.0",
+  "apiVersion": 1,
+  "description": "聚合搜索与榜单，内置墨澜/HelloWorld/星海三音源，安装即用、无需导入外部脚本。支持 QQ音乐/网易云/酷狗/酷我/咪咕/汽水 解析。音源仅供学习交流。",
+  "author": "Community",
+  "entry": "main.js",
+  "icon": "icon.png",
+  "supportedSources": [
+    "tx",
+    "wy",
+    "kg",
+    "kw",
+    "mg",
+    "qs",
+    "*"
+  ],
+  "capabilities": [
+    "catalog",
+    "search",
+    "mediaResolver",
+    "lyricProvider",
+    "librarySource",
+    "uiExtension"
+  ],
+  "permissions": [
+    "network:any",
+    "storage:kv",
+    "stream:proxy",
+    "ui:mount",
+    "runtime:subSandbox"
+  ],
+  "settingsSchema": [
+    {
+      "key": "preferredQuality",
+      "type": "segmented",
+      "label": "优先音质",
+      "helperText": "内置音源优先解析的音质档；不支持时自动降级",
+      "required": false,
+      "secret": false,
+      "options": ["flac24bit", "flac", "320k", "192k", "128k"],
+      "defaultValue": "flac"
+    },
+    {
+      "key": "defaultSearchSource",
+      "type": "segmented",
+      "label": "默认搜索平台",
+      "helperText": "聚合搜索默认展示的平台；可随时切换",
+      "required": false,
+      "secret": false,
+      "options": ["kg", "wy", "tx", "kw", "mg", "qs"],
+      "defaultValue": "kg"
+    }
+  ],
+  "ui": {
+    "libraryTab": {
+      "title": "聚合音乐",
+      "icon": "music_note"
+    },
+    "homeSections": [
+      "agg_charts"
+    ]
+  }
+}
