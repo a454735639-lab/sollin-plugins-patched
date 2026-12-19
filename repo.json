@@ -298,6 +298,17 @@
       "sha256": "b4e7d8a61e64129cee55bbf0533a5be98cd48edb1af3e7b2caaba72152f23ddc",
       "minApiVersion": 1,
       "slpUrl": "platform-podcast-rss.slp"
+    },
+    {
+      "id": "sollin.plugin.platform_news",
+      "name": "听新闻",
+      "version": "1.0.0",
+      "category": "新闻广播直播",
+      "description": "央广新闻广播直播：中国之声/经济之声/文艺之声/华夏之声，打开即听实时新闻播报",
+      "author": "Community",
+      "sha256": "e8feb85161be227403c611ac76ab59030d6957ead0e179634f9133b94aae05d7",
+      "minApiVersion": 1,
+      "slpUrl": "platform-news.slp"
     }
   ]
 }

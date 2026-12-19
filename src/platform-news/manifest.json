@@ -1,0 +1,50 @@
+{
+  "id": "sollin.plugin.platform_news",
+  "name": "听新闻",
+  "version": "1.0.0",
+  "apiVersion": 1,
+  "description": "国内新闻广播直播：中国之声、经济之声、文艺之声、华夏之声，打开即听实时新闻播报",
+  "author": "Community",
+  "homepage": "https://www.radio.cn",
+  "entry": "main.js",
+  "icon": "icon.png",
+  "supportedSources": [
+    "news"
+  ],
+  "capabilities": [
+    "catalog",
+    "search",
+    "mediaResolver",
+    "librarySource",
+    "uiExtension"
+  ],
+  "permissions": [
+    "network:any",
+    "storage:kv",
+    "ui:mount"
+  ],
+  "settingsSchema": [
+    {
+      "key": "preferredCategory",
+      "type": "segmented",
+      "label": "首页偏好",
+      "required": false,
+      "secret": false,
+      "options": [
+        "all",
+        "news",
+        "finance"
+      ],
+      "defaultValue": "all"
+    }
+  ],
+  "ui": {
+    "libraryTab": {
+      "title": "听新闻",
+      "icon": "newspaper"
+    },
+    "homeSections": [
+      "news_featured"
+    ]
+  }
+}
