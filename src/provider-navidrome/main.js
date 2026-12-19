@@ -1,6 +1,7 @@
 (function () {
   const API_VERSION = '1.16.1';
   const CLIENT_NAME = 'OpenClient';
+  const PLUGIN_VERSION = '1.3.2'; // 与 manifest.json 的 version 保持一致，由打包脚本同步
   const SONGS_PAGE_SIZE = 100;
   const albumTrackCache = {};
   const playlistTrackCache = {};
@@ -521,7 +522,7 @@
 
   globalThis.sollinPlugin = {
     async onActivate() {
-      host.log('info', 'Navidrome / OpenSubsonic plugin v1.0.2 activated');
+      host.log('info', 'Navidrome / OpenSubsonic plugin v' + PLUGIN_VERSION + ' activated');
     },
 
     async testConnection() {

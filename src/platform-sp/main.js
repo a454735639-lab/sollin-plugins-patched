@@ -1082,6 +1082,10 @@
     const isSong = true;
     const labels = { hot: '最热儿歌', new: '最新儿歌', songs: '儿歌榜' };
     const modeLabel = labels[kidsState.mode] || labels.hot;
+    // 快照趋势需间隔 6 小时以上的两次拉取才有基准：首次进入（无任何趋势徽章）时给出说明，避免误判为功能失效。
+    const trendHint = kidsState.mode === 'songs' && !list.some((t) => t && t.trend)
+      ? modeLabel + ' · 趋势徽章需隔 6 小时以上再次进入后显示'
+      : modeLabel;
     const sortChips = {
       id: 'sp_kids_sort_chips',
       type: 'chips_bar',
@@ -1155,7 +1159,7 @@
     return {
       id: 'sp_kids_' + kidsState.mode + '_' + kidsState.page,
       title: 'Spotify 音乐 · 儿童专区',
-      subtitle: modeLabel,
+      subtitle: trendHint,
       blocks: blocks
     };
   }

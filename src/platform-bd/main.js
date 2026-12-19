@@ -1,6 +1,7 @@
 /// <reference path="../sdk-types/index.d.ts" />
 (function () {
   const SOURCE = 'bd';
+  const PLUGIN_VERSION = '1.0.7'; // 与 manifest.json 的 version 保持一致，由打包脚本同步
   const API = 'https://bd-api.kuwo.cn';
   const LYRIC_API = 'https://mlyric.kuwo.cn';
   const UA = 'Dart/3.3 (dart:io)';
@@ -1810,6 +1811,10 @@
     const isSong = kidsState.mode === 'songs';
     const labels = { hot: '最热专辑', new: '最新专辑', songs: '儿歌榜' };
     const modeLabel = labels[kidsState.mode] || labels.hot;
+    // 快照趋势需间隔 6 小时以上的两次拉取才有基准：首次进入（无任何趋势徽章）时给出说明，避免误判为功能失效。
+    const trendHint = kidsState.mode === 'songs' && !list.some((t) => t && t.trend)
+      ? modeLabel + ' · 趋势徽章需隔 6 小时以上再次进入后显示'
+      : modeLabel;
     const sortChips = {
       id: 'bd_kids_sort_chips',
       type: 'chips_bar',
@@ -1885,7 +1890,7 @@
     return {
       id: 'bd_kids_' + kidsState.mode + '_' + kidsState.page,
       title: '波点音乐 · 儿童专区',
-      subtitle: modeLabel,
+      subtitle: trendHint,
       blocks: blocks
     };
   }
@@ -1894,7 +1899,7 @@
 
     async onActivate() {
       await getDeviceId();
-      log('info', '波点音乐插件 v1.0.0 已加载');
+      log('info', '波点音乐插件 v' + PLUGIN_VERSION + ' 已加载');
       return { ok: true };
     },
 

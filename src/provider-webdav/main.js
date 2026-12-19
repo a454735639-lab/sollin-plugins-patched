@@ -1,4 +1,5 @@
 (function () {
+  const PLUGIN_VERSION = '1.0.3'; // 与 manifest.json 的 version 保持一致，由打包脚本同步
   const PROPFIND_BODY =
     '<?xml version="1.0" encoding="utf-8"?>' +
     '<d:propfind xmlns:d="DAV:">' +
@@ -505,7 +506,7 @@
 
   globalThis.sollinPlugin = {
     async onActivate() {
-      host.log('info', 'WebDAV provider plugin v1.0.0 activated');
+      host.log('info', 'WebDAV provider plugin v' + PLUGIN_VERSION + ' activated');
     },
 
     async testConnection() {

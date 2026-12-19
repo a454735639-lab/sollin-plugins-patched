@@ -8,6 +8,7 @@
   const SKIP_LX_SENTINEL = '__skip_lx__';
   const MAX_SCRIPT_BYTES = 2 * 1024 * 1024;
   const MAX_URL_LENGTH = 2048;
+  const PLUGIN_VERSION = '2.2.5'; // 与 manifest.json 的 version 保持一致，由打包脚本同步
 
   // 宿主 KV 为异步：种子预读 + memo。同步代码一律读 memo，写走 lxKvSetMemo 同步更新。
   const LX_KV_KEYS = [STORE_KEY, ACTIVE_KEY, PLATFORM_PREFS_KEY, SCRIPT_PRIORITY_KEY, PLATFORM_ROUTES_KEY, LAST_SUCCESS_KEY,
@@ -2013,7 +2014,7 @@
       const enabledScripts = scripts.filter(isScriptEnabled);
       log(
         'info',
-        'LX 音源加载器 v2.0.2 启动：共 ' + scripts.length + ' 个脚本，开始加载 ' + enabledScripts.length + ' 个已启用脚本',
+        'LX 音源加载器 v' + PLUGIN_VERSION + ' 启动：共 ' + scripts.length + ' 个脚本，开始加载 ' + enabledScripts.length + ' 个已启用脚本',
         'lifecycle'
       );
       for (const entry of enabledScripts) {
