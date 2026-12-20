@@ -1,9 +1,9 @@
 {
   "id": "sollin.plugin.global_radio",
   "name": "全球电台（实验性）",
-  "version": "1.0.1",
+  "version": "1.2.1",
   "apiVersion": 1,
-  "description": "全球网络电台扩展，支持按地区与风格浏览、检索与收藏",
+  "description": "全球网络电台：内置实测稳定直连源、默认过滤失效流，减少直播缓冲；支持按地区风格浏览检索收藏",
   "author": "Community",
   "homepage": "https://www.radio-browser.info",
   "entry": "main.js",
@@ -49,6 +49,14 @@
       "key": "hideBroken",
       "type": "toggle",
       "label": "过滤离线失效电台",
+      "required": false,
+      "secret": false,
+      "defaultValue": true
+    },
+    {
+      "key": "playableOnly",
+      "type": "toggle",
+      "label": "仅显示可直接播放的稳定源（推荐开启，减少缓冲）",
       "required": false,
       "secret": false,
       "defaultValue": true

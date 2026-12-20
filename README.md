@@ -908,3 +908,13 @@ https://raw.githubusercontent.com/<你的用户名>/<仓库名>/main/repo.json
 - **修复**（1.2.0→**1.2.1**）：用「鹤洞每日新闻」替换停更的「新闻早餐」。该源每日更新（最新 2026-12-20 简报）、MP3 格式（`audio/mpeg` + ID3 头）、有固定长度，裸请求可达。同时实测淘汰一批停更的喜马拉雅候选（新闻早报停更于 2025-07、听中国周刊 2019、24小时新闻直播间 2023、魔都英语新闻 2024）。
 - **验证**：test_news_vod.cjs 38 项全过；test_news_vod_real.cjs 真实 RSS+直链 3/3 通过，均 206 + audio/* + 固定总长度（新源 41962382B）。
 - **打包**：根目录平铺，slp 6412 B，sha256 `aa4a078df3b729e9…`；repo.json 条目版本 1.2.1、src/README 版本表同步。
+
+### 5.85 全球电台 1.2.1：恢复稳定性修复，减少「正在缓存」（2026-12-20）
+- **背景**：用户反馈全球电台也经常「正在缓存」。诊断：全球电台是实时直播流（chunked 无 Content-Length），缓冲是直播固有行为、无法根治（不像新闻可改点播）。但当前仓库版本是 1.0.1——README 5.15-5.17 记录的 1.2.1 修复（去 headers/过滤失效源/内置稳定源）在 `d88545e`「对齐作者上游」回退时丢失，`resolveStream` 仍带自定义 headers（会触发宿主 127.0.0.1 本地 loopback 代理，加剧缓冲/失败）。用户选择恢复修复、由我重新实现并实测。
+- **修复**（1.0.1→**1.2.1**，按 5.15-5.17 设计重写）：
+  1. **resolveStream 去自定义 headers**（关键）+ 按 codec 补 `mimeType`（MP3→audio/mpeg、AAC/AAC+→audio/aac、OGG→audio/ogg）+ `downloadUrl`/`fileExtension`；点击遥测保留在后台但不带 headers；pluginExtra 丢失时从 track.id 反解、内置源找回。
+  2. **内置 13 个实测稳定直连源**（radio-browser 目录逐个 curl 实测 3/3 稳定，纯 MP3/AAC 直连、无 HLS/播放列表）：中广新闻网、Fox News、MSNBC、talkSPORT、Capital UK、Heart 80s、Bayern 3、1LIVE、Deutschlandfunk×2、SomaFM、KEXP、Radio Armisa。新增「稳定精选」分类 + 首页固定展示，离线也能列出。
+  3. **playableOnly 默认开**（新设置）：目录接口按地区/分类/搜索拉取后本地过滤 HLS/播放列表/HTTP 明文/非标端口/已知断流域名（qtfm/qingting/zeno）；关闭开关恢复完整目录。
+- **验证**：`test_radio_stable.cjs` 27 项全过（内置源/稳定精选/失效源过滤/搜索过滤/无 headers/mimeType/兜底/开关恢复）；13 个内置源端到端 curl 全部 200/206 + audio/*。
+- **打包**：根目录平铺（main.js/manifest.json），slp 9897 B，sha256 `d5ceb0264018b8c9…`；repo.json 版本 1.2.1、src/README 版本表同步。
+- **限制**：直播流固有缓冲无法 100% 消除，本次是显著降低频率；关闭 playableOnly 可看全量目录（含可能不稳定的源）。

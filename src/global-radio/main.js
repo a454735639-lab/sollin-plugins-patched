@@ -9,7 +9,52 @@ const RADIO_SERVERS = [
 const KV_FAVORITES = 'radio_favorites_v1';
 const KV_RECENT = 'radio_recent_v1';
 
+// 内置稳定直连源（2026-12-20 逐个实测 3/3 稳定，纯 MP3/AAC 直连，无 HLS/播放列表）。
+// 目的：默认首页/精选只展示这些经实测可连续播放的源，显著降低直播流「正在缓存」频率。
+const BUILTIN_STABLE = [
+  { uuid: 'builtin_15602', name: 'Radio Armisa', codec: 'MP3', country: 'Italy', url_resolved: 'https://onair.armisa.it/listen/armisa/radio.mp3', clickcount: 99999999 },
+  { uuid: 'builtin_35939', name: 'Heart 80s', codec: 'MP3', country: 'UK', url_resolved: 'https://media-ssl.musicradio.com/Heart80sMP3', clickcount: 99999999 },
+  { uuid: 'builtin_94189', name: 'Deutschlandfunk (MP3)', codec: 'MP3', country: 'Germany', url_resolved: 'https://st01.sslstream.dlf.de/dlf/01/128/mp3/stream.mp3?aggregator=web', clickcount: 99999999 },
+  { uuid: 'builtin_73159', name: 'Fox News Radio', codec: 'AAC+', country: 'USA', url_resolved: 'https://live.amperwave.net/direct/foxnewsradio-foxnewsradioaac-imc?source=fnr.web', clickcount: 99999999 },
+  { uuid: 'builtin_4626', name: 'Capital UK', codec: 'AAC', country: 'UK', url_resolved: 'https://media-ssl.musicradio.com/CapitalUK', clickcount: 99999999 },
+  { uuid: 'builtin_37338', name: 'Bayern 3', codec: 'MP3', country: 'Germany', url_resolved: 'https://dispatcher.rndfnk.com/br/br3/live/mp3/mid', clickcount: 99999999 },
+  { uuid: 'builtin_69906', name: '1LIVE', codec: 'MP3', country: 'Germany', url_resolved: 'https://wdr-1live-live.icecastssl.wdr.de/wdr/1live/live/mp3/128/stream.mp3', clickcount: 99999999 },
+  { uuid: 'builtin_7228', name: '中广新闻网', codec: 'AAC', country: 'Taiwan', url_resolved: 'https://n03.rcs.revma.com/78fm9wyy2tzuv', clickcount: 99999999 },
+  { uuid: 'builtin_92750', name: 'MSNBC', codec: 'MP3', country: 'USA', url_resolved: 'https://tunein.cdnstream1.com/3511_96.mp3', clickcount: 99999999 },
+  { uuid: 'builtin_30600', name: 'SomaFM Indie Pop', codec: 'AAC', country: 'USA', url_resolved: 'https://ice6.somafm.com/indiepop-128-aac', clickcount: 99999999 },
+  { uuid: 'builtin_70641', name: 'talkSPORT', codec: 'AAC', country: 'UK', url_resolved: 'https://radio.talksport.com/stream', clickcount: 99999999 },
+  { uuid: 'builtin_95199', name: 'Deutschlandfunk (AAC)', codec: 'AAC', country: 'Germany', url_resolved: 'https://st01.sslstream.dlf.de/dlf/01/high/aac/stream.aac?aggregator=web', clickcount: 99999999 },
+  { uuid: 'builtin_15865', name: 'KEXP', codec: 'AAC', country: 'USA', url_resolved: 'https://kexp.streamguys1.com/kexp160.aac?listenerid=f4bcb5c771d830fbdd4195088a946ea6&awparams=companionAds%3Atrue', clickcount: 99999999 },
+];
+
+// 已知易断流域名（README 5.16 实测：qtfm/qingting 连接超时或中途重置）。
+const UNSTABLE_DOMAINS = ['qtfm.cn', 'qingting.fm', 'stream.zeno.fm'];
+
+// 判断是否为「宿主可直接连续播放」的纯直连音频源。
+// 排除：HLS/播放列表、HTTP 明文、非标端口、已知断流域名、未知编码。
+function isDirectPlayable(st) {
+  if (!st || !st.streamUrl) return false;
+  const url = String(st.streamUrl).trim();
+  if (!/^https:\/\//i.test(url)) return false;
+  if (/\.(m3u8|pls|m3u)(\?|$)/i.test(url)) return false;
+  if (UNSTABLE_DOMAINS.some((d) => url.indexOf(d) !== -1)) return false;
+  const portMatch = url.match(/^https:\/\/[^/:]+:(\d+)/);
+  if (portMatch && !/^(80|443|8000|8080|8443)$/.test(portMatch[1])) return false;
+  const codec = String(st.codec || '').toUpperCase();
+  if (codec && !/^(MP3|AAC|AAC\+|OGG|OPUS)$/.test(codec)) return false;
+  return true;
+}
+
+// 由 codec 推断宿主所需 mimeType（直播流也需明确，补齐 descriptor）。
+function codecMime(codec) {
+  const c = String(codec || '').toUpperCase();
+  if (c === 'AAC' || c === 'AAC+') return 'audio/aac';
+  if (c === 'OGG' || c === 'OPUS') return 'audio/ogg';
+  return 'audio/mpeg';
+}
+
 const CATEGORIES = [
+  { id: 'stable', label: '稳定精选', local: true },
   { id: 'top', label: '热门全球', params: { order: 'clickcount', reverse: 'true' } },
   { id: 'cn', label: '华语电台', params: { language: 'chinese', order: 'clickcount', reverse: 'true' } },
   { id: 'pop', label: '欧美流行', params: { tag: 'pop', order: 'votes', reverse: 'true' } },
@@ -196,14 +241,24 @@ async function loadCategoryStations(chipId) {
   if (chipId === 'recent') {
     return (await ensureJsonList(KV_RECENT)).map(normalizeStation).filter(Boolean);
   }
+  if (chipId === 'stable') {
+    // 稳定精选完全用内置实测源，离线也能列出，不依赖目录接口。
+    return BUILTIN_STABLE.map(normalizeStation).filter(Boolean);
+  }
   const cat = CATEGORIES.find((c) => c.id === chipId) || CATEGORIES[0];
   const hideBroken = (await host.storage.kvGet('hideBroken')) !== 'false';
+  const playableOnly = (await host.storage.kvGet('playableOnly')) !== 'false';
   const params = Object.assign(
-    { limit: '36', hidebroken: hideBroken ? 'true' : 'false' },
+    { limit: playableOnly ? '120' : '36', hidebroken: hideBroken ? 'true' : 'false' },
     cat.params || {},
   );
-  const rows = await fetchRadioJson('/json/stations/search', params);
-  return rows.map(normalizeStation).filter(Boolean);
+  let stations = (await fetchRadioJson('/json/stations/search', params))
+    .map(normalizeStation)
+    .filter(Boolean);
+  if (playableOnly) {
+    stations = stations.filter(isDirectPlayable);
+  }
+  return stations.slice(0, 36);
 }
 
 globalThis.sollinPlugin = {
@@ -229,24 +284,35 @@ globalThis.sollinPlugin = {
     try {
       await ensureJsonList(KV_FAVORITES);
       const region = String((await host.storage.kvGet('defaultRegion')) || 'global');
-      const params = {
-        limit: '10',
-        hidebroken: 'true',
-        order: 'clickcount',
-        reverse: 'true',
-      };
-      if (region === 'cn') params.language = 'chinese';
-      if (region === 'jp') params.countrycode = 'JP';
-      if (region === 'us') params.countrycode = 'US';
-      const rows = await fetchRadioJson('/json/stations/search', params);
-      const stations = rows.map(normalizeStation).filter(Boolean);
+      let stations = [];
+      // 默认首页固定展示内置实测稳定源（华语优先），避免首页命中失效流导致频繁缓冲。
+      // 关闭 playableOnly 时回退到目录接口按地区取热门。
+      const playableOnly = (await host.storage.kvGet('playableOnly')) !== 'false';
+      if (playableOnly) {
+        stations = BUILTIN_STABLE.map(normalizeStation).filter(Boolean).slice(0, 9);
+      }
+      if (stations.length === 0) {
+        const params = {
+          limit: '60',
+          hidebroken: 'true',
+          order: 'clickcount',
+          reverse: 'true',
+        };
+        if (region === 'cn') params.language = 'chinese';
+        if (region === 'jp') params.countrycode = 'JP';
+        if (region === 'us') params.countrycode = 'US';
+        const rows = await fetchRadioJson('/json/stations/search', params);
+        stations = rows.map(normalizeStation).filter(Boolean);
+        if (playableOnly) stations = stations.filter(isDirectPlayable);
+        stations = stations.slice(0, 9);
+      }
       if (stations.length === 0) return [];
       return [
         {
           id: 'global_radio_featured',
           type: 'horizontal_shelf',
-          title: '全球直播电台',
-          subtitle: '实时收听世界各地 FM 与网络电台',
+          title: '稳定精选电台',
+          subtitle: '实测稳定直连 · 实时收听，减少缓冲',
           items: stations.map(stationToSduiItem),
         },
       ];
@@ -323,41 +389,58 @@ globalThis.sollinPlugin = {
     const q = String((args && args.query) || '').trim();
     if (!q) return { tracks: [] };
     const limit = Math.min(Number((args && args.limit) || 20), 40);
+    const playableOnly = (await host.storage.kvGet('playableOnly')) !== 'false';
     const rows = await fetchRadioJson('/json/stations/search', {
       name: q,
-      limit: String(limit),
+      limit: String(playableOnly ? limit * 3 : limit),
       hidebroken: 'true',
       order: 'clickcount',
       reverse: 'true',
     });
-    const tracks = rows
-      .map(normalizeStation)
-      .filter(Boolean)
-      .map(stationToTrack);
+    let stations = rows.map(normalizeStation).filter(Boolean);
+    if (playableOnly) stations = stations.filter(isDirectPlayable);
+    const tracks = stations.slice(0, limit).map(stationToTrack);
     return { tracks };
   },
 
   async resolveStream(args) {
     const track = args && args.track;
     const extra = (track && track.pluginExtra) || {};
-    const streamUrl = String(extra.streamUrl || '').trim();
-    if (!streamUrl) return null;
+    let streamUrl = String(extra.streamUrl || '').trim();
+    let codec = String(extra.codec || '').trim();
     const uuid = String(extra.stationUuid || '').trim();
-    if (uuid) {
-      // Best-effort click telemetry per Radio Browser API policy.
+
+    // pluginExtra 丢失时，从 track.id（radio:<uuid>）反解，并从内置源找回直链。
+    if (!streamUrl && track && typeof track.id === 'string' && track.id.indexOf('radio:') === 0) {
+      const id = track.id.slice(6);
+      const builtin = BUILTIN_STABLE.find((s) => s.uuid === id);
+      if (builtin) {
+        streamUrl = builtin.url_resolved;
+        codec = builtin.codec;
+      }
+    }
+    if (!streamUrl) return null;
+
+    // 关键：不返回自定义 headers（README 5.15 教训——headers 会触发宿主走
+    // 127.0.0.1 本地 loopback 缓存代理，chunked 直播流经代理打开失败/频繁缓冲）。
+    // 点击遥测保留在后台，但不带 headers、不影响取流结果。
+    if (uuid && uuid.indexOf('builtin_') !== 0) {
       host.net
         .request({
           url: RADIO_SERVERS[0] + '/json/url/' + encodeURIComponent(uuid),
           method: 'GET',
-          headers: { 'User-Agent': 'MediaClient/3.0' },
           timeoutMs: 4000,
         })
         .catch(() => {});
     }
+    const mime = codecMime(codec);
     return {
       url: streamUrl,
       quality: 'original',
-      headers: { 'User-Agent': 'MediaClient/3.0' },
+      mimeType: mime,
+      requestedQuality: 'original',
+      fileExtension: mime === 'audio/aac' ? 'aac' : mime === 'audio/ogg' ? 'ogg' : 'mp3',
+      downloadUrl: streamUrl,
     };
   },
 
