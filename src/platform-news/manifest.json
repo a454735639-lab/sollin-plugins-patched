@@ -1,9 +1,9 @@
 {
   "id": "sollin.plugin.platform_news",
   "name": "听新闻",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "apiVersion": 1,
-  "description": "新闻播客点播：联合国新闻/新闻酸菜馆/新闻早餐，内置 MP3/M4A 点播音频、可完整缓冲不卡顿（源自 iTunes 公开播客目录）",
+  "description": "新闻播客点播：联合国新闻/新闻酸菜馆/鹤洞每日新闻，内置 MP3/M4A 点播音频、可完整缓冲不卡顿（源自公开播客目录，均为近期活跃更新源）",
   "author": "Community",
   "homepage": "https://podcasts.apple.com",
   "entry": "main.js",

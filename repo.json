@@ -1,7 +1,7 @@
 {
   "name": "Extension Registry",
   "description": "Extension package index.",
-  "updatedAt": "2026-12-19T23:57:21.000Z",
+  "updatedAt": "2026-12-20T00:06:30.000Z",
   "plugins": [
     {
       "id": "sollin.plugin.lx_loader",
@@ -302,11 +302,11 @@
     {
       "id": "sollin.plugin.platform_news",
       "name": "听新闻",
-      "version": "1.2.0",
+      "version": "1.2.1",
       "category": "新闻播客点播",
-      "description": "新闻播客点播：联合国新闻/新闻酸菜馆/新闻早餐，内置 MP3/M4A 点播音频、可完整缓冲不卡顿（源自 iTunes 公开播客目录）",
+      "description": "新闻播客点播：联合国新闻/新闻酸菜馆/鹤洞每日新闻，内置 MP3/M4A 点播音频、可完整缓冲不卡顿（近期活跃更新源）",
       "author": "Community",
-      "sha256": "328deae00509f5eaf136377b0ce2a734bb7c5243452472e47ff155b096367c93",
+      "sha256": "aa4a078df3b729e93389d7b97360fad2e06d4533f5c27da92c4724c197e0afe6",
       "minApiVersion": 1,
       "slpUrl": "platform-news.slp"
     }

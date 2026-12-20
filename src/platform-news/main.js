@@ -6,7 +6,7 @@
 // 并且间歇性「正在缓存」），故 1.2.0 全部改为点播文件——有固定长度、可完整缓冲、播放稳定。
 // 每个节目内置最新一期直链作为兜底；resolveStream 时用正则拉 RSS 取最新一期，失败回退内置。
 
-const PLUGIN_VERSION = '1.2.0';
+const PLUGIN_VERSION = '1.2.1';
 
 // 内置新闻播客节目。每期音频为点播文件（MP3/M4A），带固定 Content-Length。
 // feed: RSS 地址（运行时正则取最新一期）；episodes: 内置兜底（离线可播），按日期新→旧。
@@ -41,17 +41,16 @@ const SHOWS = [
     ],
   },
   {
-    id: 'news_breakfast',
-    name: '新闻早餐',
-    desc: '喜马拉雅 · 每日新闻要点速览',
+    id: 'hedong_daily',
+    name: '鹤洞每日新闻',
+    desc: '每日简报 · 国内外新闻要点速览（每日更新）',
     category: 'news',
     region: 'cn',
-    mime: 'audio/mp4',
+    mime: 'audio/mpeg',
     accent: '#FF9F0A',
-    feed: 'http://www.ximalaya.com/album/4519297.xml',
+    feed: 'https://podcasts.adrianhor.men/feed.xml',
     episodes: [
-      { title: '2023年消费市场十大热词', date: '2023-12-29', url: 'https://jt.ximalaya.com//GKwRIDoJYt_0ADd5dwKTcaEA-aacv2-48K.m4a?channel=rss&album_id=4519297&track_id=696339424&uid=52622741&jt=https://aod.cos.tx.xmcdn.com/storages/58d3-audiofreehighqps/13/AA/GKwRIDoJYt_0ADd5dwKTcaEA-aacv2-48K.m4a' },
-      { title: '上海双节掀起反向消费', date: '2023-10-09', url: 'https://jt.ximalaya.com//GKwRIUEI-VtbABzOtgJooUI0-aacv2-48K.m4a?channel=rss&album_id=4519297&track_id=672017878&uid=52622741&jt=https://aod.cos.tx.xmcdn.com/storages/209e-audiofreehighqps/69/E7/GKwRIUEI-VtbABzOtgJooUI0-aacv2-48K.m4a' },
+      { title: '每日简报｜2026-12-20 09:00 BJT', date: '2026-12-20', url: 'https://podcasts.adrianhor.men/episodes/fa9293a62301b3adc030b12d4c2827bc8466bae8f8c90192951a4a2d7d057a7f.mp3' },
     ],
   },
 ];
