@@ -918,3 +918,16 @@ https://raw.githubusercontent.com/<你的用户名>/<仓库名>/main/repo.json
 - **验证**：`test_radio_stable.cjs` 27 项全过（内置源/稳定精选/失效源过滤/搜索过滤/无 headers/mimeType/兜底/开关恢复）；13 个内置源端到端 curl 全部 200/206 + audio/*。
 - **打包**：根目录平铺（main.js/manifest.json），slp 9897 B，sha256 `d5ceb0264018b8c9…`；repo.json 版本 1.2.1、src/README 版本表同步。
 - **限制**：直播流固有缓冲无法 100% 消除，本次是显著降低频率；关闭 playableOnly 可看全量目录（含可能不稳定的源）。
+
+### 5.86 Navidrome 1.4.2：新增 Emby 账户登录与播放（2026-12-21）
+- **需求**：用户在原 Navidrome 插件上叠加 Emby 原生模式，用**账户密码登录**（非 API Key），并要求不破坏既有 Navidrome 路径。
+- **实现**（1.3.2→**1.4.2**）：
+  1. **双模式**：新增 `serverType` 设置（`navidrome`/`emby`，默认 navidrome）；manifest `supportedSources` 增加 `emby`，名称改「Navidrome / Emby / OpenSubsonic」。
+  2. **Emby 登录**：`POST /Users/AuthenticateByName`，body `{ Username, Pw }` + `X-Emby-Authorization` 头，拿 `AccessToken`/`UserId` 缓存 secret；401 自动重登重试一次。API Key 可作备选。
+  3. **原生接口**：曲库/搜索/专辑/歌单/封面走 `/Users/{uid}/Items`、`/Playlists`、`/Items/{id}/Images/Primary`；认证用 `?api_key=` + `X-Emby-Token` 双通道（**请求头，不进播放 URL**，避开宿主 loopback 缓存代理）。
+  4. **播放**：`resolveStream` 返回 `/Audio/{id}/stream?api_key=...&Static=true`，按容器补 `mimeType`；**不带自定义 headers**。
+  5. **诊断增强**：`testConnection` 主动探测 `/Users/{uid}/Items`（Audio 曲目数）与 `/Library/MediaFolders`（列出媒体库及 CollectionType）；曲库失败时渲染 `emby_error` 空状态显示具体 HTTP 错误，不再静默空白。`parseResponseBody()` 兼容对象/字符串 body/`bodyText` 三种响应形态。
+  6. **保留**：Navidrome OpenSubsonic 路径、md5 token、歌词/scrobble 完全未动；Emby 模式歌词/收藏写回/播放上报安全跳过。
+- **验证**：`test_emby_adapter.cjs` 31 项全过（Navidrome 回归 + Emby 登录/令牌缓存/曲库/搜索/详情/封面/播放 URL/mimeType/401 重登/bodyText/错误页）。
+- **实测说明**：用户在 CC Play（ccemby.eu.org，Emby 4.8.10.0）登录成功，但诊断显示该站 `Audio=0 / MusicVideo=0 / Video=8626`，音乐实为普通视频文件、Emby 协议层无音频曲目可播——属服务器内容形态问题，非插件缺陷。用户决定停止深诊断、以 1.4.2 发布。对有标准音乐库的 Emby/Navidrome 服务器，本版适配可用。
+- **打包**：根目录平铺（main.js/manifest.json），slp 16576 B，sha256 `f09dbc318d62c8dfeb358abbf5bd858019a6bdc12b258f9b2d977efa7dd8e89e`；repo.json 条目版本 1.4.2、src/README 版本表同步。

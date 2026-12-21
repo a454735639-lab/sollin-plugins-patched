@@ -20,7 +20,7 @@
 | `platform-bili/` | `sollin.plugin.platform_bili` | 2.0.6 | 哔哩哔哩音乐 (BILI) | `platform-bili.slp` | `icon.png`, `main.js`, `manifest.json` |
 | `platform-bd/` | `sollin.plugin.platform_bd` | 1.0.7 | 波点音乐 (BD) | `platform-bd.slp` | `main.js`, `manifest.json` |
 | `provider-webdav/` | `sollin.plugin.provider_webdav` | 1.0.3 | WebDAV 云盘音乐 | `provider-webdav.slp` | `main.js`, `manifest.json` |
-| `provider-navidrome/` | `sollin.plugin.provider_navidrome` | 1.3.2 | Navidrome / OpenSubsonic | `provider-navidrome.slp` | `main.js`, `manifest.json` |
+| `provider-navidrome/` | `sollin.plugin.provider_navidrome` | 1.4.2 | Navidrome / Emby / OpenSubsonic | `provider-navidrome.slp` | `main.js`, `manifest.json` |
 | `global-radio/` | `sollin.plugin.global_radio` | 1.2.1 | 全球电台（实验性） | `global-radio.slp` | `main.js`, `manifest.json` |
 | `creative-autoeq/` | `sollin.plugin.autoeq_studio` | 1.0.1 | AutoEQ 耳机调音工坊（实验性） | `creative-autoeq.slp` | `main.js`, `manifest.json` |
 | `creative-music-quiz/` | `sollin.plugin.music_quiz` | 1.0.1 | 听歌识曲 & 音乐盲盒（实验性） | `creative-music-quiz.slp` | `main.js`, `manifest.json` |

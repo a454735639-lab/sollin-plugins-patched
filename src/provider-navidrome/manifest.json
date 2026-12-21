@@ -1,13 +1,14 @@
 {
   "id": "sollin.plugin.provider_navidrome",
-  "name": "Navidrome / OpenSubsonic",
-  "version": "1.3.2",
+  "name": "Navidrome / Emby / OpenSubsonic",
+  "version": "1.4.2",
   "apiVersion": 1,
-  "description": "Navidrome / OpenSubsonic 私有库扩展，支持同步与歌词",
+  "description": "Navidrome / Emby / OpenSubsonic 私有库扩展，支持账户登录、播放、同步与歌词",
   "author": "Community",
   "entry": "main.js",
   "supportedSources": [
-    "navidrome"
+    "navidrome",
+    "emby"
   ],
   "capabilities": [
     "catalog",
@@ -28,11 +29,24 @@
   ],
   "settingsSchema": [
     {
+      "key": "serverType",
+      "type": "segmented",
+      "label": "服务器类型",
+      "required": false,
+      "secret": false,
+      "options": [
+        "navidrome",
+        "emby"
+      ],
+      "defaultValue": "navidrome",
+      "helperText": "Navidrome 使用 OpenSubsonic 令牌；Emby 使用账户密码登录"
+    },
+    {
       "key": "serverUrl",
       "type": "url",
-      "label": "Navidrome 服务器地址",
+      "label": "服务器地址",
       "placeholder": "https://music.example.com",
-      "helperText": "支持 Navidrome / Gonic / OpenSubsonic v1.16.1",
+      "helperText": "支持 Navidrome / Emby / Gonic / OpenSubsonic v1.16.1",
       "required": true,
       "secret": false
     },
@@ -48,7 +62,7 @@
       "key": "password",
       "type": "password",
       "label": "密码",
-      "placeholder": "仅在本地计算 md5(password+salt) 令牌",
+      "placeholder": "Navidrome 本地计算 md5 令牌；Emby 用于账户登录",
       "required": true,
       "secret": true
     },
@@ -81,7 +95,7 @@
   ],
   "ui": {
     "libraryTab": {
-      "title": "Navidrome",
+      "title": "私人曲库",
       "icon": "music_albums"
     },
     "homeSections": [

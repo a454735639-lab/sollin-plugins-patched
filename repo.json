@@ -148,12 +148,12 @@
     },
     {
       "id": "sollin.plugin.provider_navidrome",
-      "name": "Navidrome / OpenSubsonic",
-      "version": "1.3.2",
+      "name": "Navidrome / Emby / OpenSubsonic",
+      "version": "1.4.2",
       "category": "自建音乐服务",
-      "description": "Navidrome / OpenSubsonic 私有库扩展，支持同步与歌词",
+      "description": "Navidrome / Emby / OpenSubsonic 私有库扩展，支持账户登录、播放、同步与歌词",
       "author": "Community",
-      "sha256": "44790317322089ea20493b0a7a4d2c6b17e88d4c5608bdd8a22ebf76c7b72948",
+      "sha256": "f09dbc318d62c8dfeb358abbf5bd858019a6bdc12b258f9b2d977efa7dd8e89e",
       "minApiVersion": 1,
       "slpUrl": "provider-navidrome.slp"
     },
