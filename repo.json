@@ -1,7 +1,7 @@
 {
   "name": "Extension Registry",
   "description": "Extension package index.",
-  "updatedAt": "2026-12-25T06:47:33.000Z",
+  "updatedAt": "2026-12-25T07:12:29.000Z",
   "plugins": [
     {
       "id": "sollin.plugin.lx_loader",
@@ -276,5 +276,6 @@
       "sha256": "b8c651a870134ecad63d930cdd6c4f0d125f23fd35b1ccefcd4d67571a825e0e",
       "minApiVersion": 1,
       "slpUrl": "platform-podcast-rss.slp"
-    }  ]
+    }
+  ]
 }
