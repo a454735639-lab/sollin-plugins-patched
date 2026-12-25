@@ -1,7 +1,7 @@
 {
   "id": "sollin.plugin.autoeq_studio",
   "name": "AutoEQ 耳机调音工坊（实验性）",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "apiVersion": 2,
   "description": "耳机均衡器预设扩展，支持型号检索与频响配置",
   "author": "Community",

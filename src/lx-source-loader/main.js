@@ -3512,3 +3512,44 @@
   }
   p.__v3UiPolish = true;
 })();
+
+// NAV-FLAT（通用版）：页面栈收敛 + 稳定 page.id
+// 追加到插件 main.js 末尾，业务代码零改动。
+// 1) invokeAction 返回 {page} 时统一补 replacePage: true（不覆盖显式值）——
+//    宿主不再累积页面栈，点小标题/切 tab/换页就地替换当前页（与酷我一致）。
+//    插件自带的页内返回条 / navigationStack / podGoBack 不受影响，仍可逐级返回。
+// 2) 稳定 page.id / currentPath：去掉尾部 10~13 位 Date.now 时间戳，
+//    使同一页面刷新/换页/重进时宿主按 id 复用当前页。
+// 3) getLibraryPage 返回页同样做 id 稳定化。
+(function () {
+  var p = globalThis.sollinPlugin;
+  if (!p || p.__navFlat) return;
+
+  function stabilize(page) {
+    if (!page || typeof page !== 'object') return page;
+    if (typeof page.id === 'string') page.id = page.id.replace(/_\d{10,13}$/, '');
+    if (typeof page.currentPath === 'string') {
+      page.currentPath = page.currentPath.replace(/\/\d{10,13}$/, '');
+    }
+    return page;
+  }
+
+  if (typeof p.getLibraryPage === 'function') {
+    var rawLib = p.getLibraryPage.bind(p);
+    p.getLibraryPage = async function () {
+      return stabilize(await rawLib.apply(p, arguments));
+    };
+  }
+  if (typeof p.invokeAction === 'function') {
+    var rawAct = p.invokeAction.bind(p);
+    p.invokeAction = async function () {
+      var res = await rawAct.apply(p, arguments);
+      if (res && res.page) {
+        stabilize(res.page);
+        if (res.replacePage === undefined) res.replacePage = true;
+      }
+      return res;
+    };
+  }
+  p.__navFlat = true;
+})();

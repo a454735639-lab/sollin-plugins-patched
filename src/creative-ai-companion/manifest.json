@@ -1,7 +1,7 @@
 {
   "id": "sollin.plugin.ai_companion",
   "name": "AI 音乐副驾驶 & 歌词工坊（实验性）",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "apiVersion": 2,
   "description": "AI 对话与歌词辅助扩展，支持自定义 OpenAI 兼容接口",
   "author": "Community",

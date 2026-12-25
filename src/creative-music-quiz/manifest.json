@@ -1,7 +1,7 @@
 {
   "id": "sollin.plugin.music_quiz",
   "name": "听歌识曲 & 音乐盲盒（实验性）",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "apiVersion": 2,
   "description": "曲库互动猜歌与随机推荐扩展",
   "author": "Community",

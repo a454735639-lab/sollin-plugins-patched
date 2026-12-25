@@ -1,7 +1,7 @@
 {
   "id": "sollin.plugin.lx_loader",
   "name": "LX 音源加载器",
-  "version": "2.2.6",
+  "version": "2.2.7",
   "apiVersion": 1,
   "description": "多脚本自定义解析源管理与加载扩展，支持脚本批量导入、平台路由映射与音质降级切换",
   "author": "Community",

@@ -1,7 +1,7 @@
 {
   "id": "sollin.plugin.platform_mg",
   "name": "咪咕音乐 (MG)",
-  "version": "1.5.6",
+  "version": "1.5.7",
   "apiVersion": 1,
   "description": "咪咕曲库扩展，支持扫码/短信/网页/Cookie登录、个人歌单、专辑详情、新碟推荐、榜单与歌词",
   "author": "Community",

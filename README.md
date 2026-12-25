@@ -1090,3 +1090,29 @@ https://raw.githubusercontent.com/<你的用户名>/<仓库名>/main/repo.json
   - 本地 CI 等价校验 + schema 闸门 **PASS（25 条目，0 问题）**。
 - **打包**：`platform-podcast-rss.slp` 按 `src/` 重打，sha256
   `b8c651a870134ecad63d930cdd6c4f0d125f23fd35b1ccefcd4d67571a825e0e`。
+
+### 5.94 NAV-FLAT 全库统一：页面栈收敛 + 稳定 page.id（2026-12-25）
+
+- **背景**：5.93 在声浪播客验证了 `NAV-FLAT` 的效果，用户要求把这套导航模型铺到全库。
+- **全库审计**：25 个插件里，原先 `replacePage` 覆盖情况很不一致 —— 12 个插件的 `invokeAction`
+  有 8~24 处 `return { page: ... }` 却一次 `replacePage` 都没写，点小标题/切 tab 会层层压栈；
+  `platform-sd` / `platform-tx` / `platform-podcast-rss` 的 `page.id` 还拼了 `Date.now()`。
+- **改动**：给 21 个有 `{page}` 返回的插件末尾追加**逐字节相同的通用 `NAV-FLAT` wrapper（1329 B）**，
+  业务代码零改动：
+  1. `invokeAction` 返回 `{page}` 时统一补 `replacePage: true`（不覆盖显式值），宿主不再累积页面栈；
+  2. 稳定 `page.id` / `currentPath`（去掉尾部 10~13 位 `Date.now` 时间戳），使同一页面刷新/换页/重进时
+     宿主按 id 复用当前页 —— 与酷我 `kw_pl_<id>_p<page>` 的稳定 id 模型一致；
+  3. `getLibraryPage` 返回页同样做 id 稳定化。
+  - 各插件自带的页内返回条（5.10 / 5.14 / 5.89）与内部 `navigationStack` / `podGoBack` 不受影响，仍可逐级返回。
+  - **跳过 3 个无 `{page}` 返回的插件**：`creative-ambient-bridge`、`creative-nature`、`global-radio`；
+    `platform-podcast-rss` 沿用 5.93 的专用版（另含 KV 同步镜像 + 首页持久快照）。
+- **版本**：21 个插件的 patch 版本号 +1，全部 `.slp` 按 `src/` 重打，`repo.json` 的 version / sha256 / updatedAt 同步。
+- **验证**：
+  - `node --check` 全库 25 个插件 PASS。
+  - 新增 `test-nav-generic.js`：21 个插件**各 7/7 PASS**（`replacePage` 补写、时间戳去除、显式 `replacePage:false`
+    不被覆盖、toast 不受影响、`getLibraryPage` id 稳定）。
+  - 新增 `test-load-all.js`：全库 25 个插件在 stub host 下加载无异常、`sollinPlugin` 导出齐全、
+    `__navFlat` 挂载符合预期，**PASS（0 问题）**。
+  - 回归：`test-pager-generic.js` 8 个插件各 11/11、`test-pod-nav.js` 23/23（async-kv / sync-kv）、
+    `test-xm-channel.js` 10/10、`test-xm-back.js` 12/12 全 PASS。
+  - 本地 CI 等价校验 + schema 闸门 **PASS（25 条目，0 问题）**。

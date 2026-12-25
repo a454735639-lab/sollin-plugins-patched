@@ -1,7 +1,7 @@
 {
   "id": "sollin.plugin.provider_navidrome",
   "name": "Navidrome / Emby / OpenSubsonic",
-  "version": "1.4.3",
+  "version": "1.4.4",
   "apiVersion": 1,
   "description": "Navidrome / Emby / OpenSubsonic 私有库扩展，支持账户登录、播放、同步与歌词",
   "author": "Community",
