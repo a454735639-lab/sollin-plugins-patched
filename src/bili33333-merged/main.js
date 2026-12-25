@@ -3265,9 +3265,26 @@ async function buildFavItemsPage(mediaId, page, fallbackInfo) {
     coverUrl: cover || undefined,
     currentPath: '/fav/' + id + '/' + sort + '/' + pn,
     headerActions: [
-      { id: 'openFavFolders', actionId: 'back', label: '返回', iconName: 'back', payload: { origin: origin } }
+      { id: 'openFavFolders', actionId: 'openFavFolders', label: '返回', iconName: 'back', payload: { origin: origin } }
     ],
-    blocks: blocks
+    // 页头 actions 在部分页面形态下不渲染（见 buildTrackPage 同名注释），
+    // 这里再放一条内容块返回条，保证「返回收藏夹列表」一定点得到。
+    blocks: [
+      {
+        id: 'fav_back_bar',
+        type: 'chips_bar',
+        chips: [
+          {
+            id: 'fav_back_chip',
+            label: '← 返回收藏夹',
+            selected: false,
+            actionId: 'openFavFolders',
+            iconName: 'back',
+            payload: { origin: origin }
+          }
+        ]
+      }
+    ].concat(blocks)
   };
 }
 
@@ -4166,9 +4183,9 @@ async function buildTrackPage(track, context, options) {
     // 顶部详情壳固定显示页面名和插件名；视频标题/UP 已由下方内容承担。
     title: '视频详情页',
     subtitle: 'bili33333',
-    headerActions: [
-      { id: 'track_back', actionId: 'back', label: '返回', iconName: 'back', payload: {} }
-    ],
+    // 返回统一由 blocks 里的 track_back_chip 承担（内容块宿主必定渲染）；
+    // 原先这里的 { id:'track_back', actionId:'back' } 插件从未实现，属于死按钮，已移除。
+    headerActions: [],
     blocks: blocks
   };
 }

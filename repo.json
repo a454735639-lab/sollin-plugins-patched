@@ -1,7 +1,7 @@
 {
   "name": "Extension Registry",
   "description": "Extension package index.",
-  "updatedAt": "2026-12-25T08:05:18.000Z",
+  "updatedAt": "2026-12-25T08:37:24.000Z",
   "plugins": [
     {
       "id": "sollin.plugin.lx_loader",
@@ -236,11 +236,11 @@
     {
       "id": "sollin.plugin.bili33333",
       "name": "哔哩哔哩音乐 (BILI) 合并版",
-      "version": "3.1.1",
+      "version": "3.1.2",
       "category": "音乐平台 SDK",
       "description": "哔哩哔哩音乐合并版：基于官方 1.1.0 界面，整合社区 3.4.79 修订能力（多P选P、软件收藏夹、收藏到指定收藏夹、内嵌评论区点赞、视频详情页 layout、WBI 限流退避）与 1.2.6 的多P连续播放队列（查看分P/选集 + 从所选集连播）。可与官方原版同时保留，登录 Cookie 由设置页管理。",
       "author": "Community",
-      "sha256": "102f379a8c2d89dae8d9ded82305bc034e982014047e2a3f99f2541876220811",
+      "sha256": "01be7bf25458f006abd564c7419f392b88aa93729cdef40c65425a3538000103",
       "minApiVersion": 2,
       "slpUrl": "bili33333-merged.slp"
     },

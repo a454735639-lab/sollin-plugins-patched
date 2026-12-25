@@ -1111,6 +1111,34 @@ https://raw.githubusercontent.com/<你的用户名>/<仓库名>/main/repo.json
 - **范围**：本次只改 B 站一个插件做验证。若真机确认有效，再把同样的单页模式推到其余 20 个插件。
 - **打包**：`bili33333-merged.slp` 按 `src/` 重打，sha256
   `102f379a8c2d89dae8d9ded82305bc034e982014047e2a3f99f2541876220811`。
+
+### 5.100 bili33333-merged 3.1.2：修掉 2 颗依赖宿主的死返回按钮（2026-12-25）
+
+- **背景**：单页模式（5.99）下宿主页面栈只剩 1 层，系统返回直接退出插件，
+  页内返回按钮成为唯一「退一级」入口，因此**不能删除**。但审计发现其中 2 颗是死按钮。
+- **问题**：`bili33333-merged` 全库共 2 处 `actionId: 'back'`，而插件内**没有任何**
+  `actionId === 'back'` 的处理分支 —— 完全依赖宿主的 `back` 动作。单页模式下宿主无栈可弹：
+  - `main.js` 收藏夹内条目页 `headerActions`：`{ id:'openFavFolders', actionId:'back', payload:{origin} }`
+    （id 与 payload 都指向 `openFavFolders`，只有 actionId 写错）
+  - `main.js` 视频详情页 `headerActions`：`{ id:'track_back', actionId:'back' }`
+    （该页 blocks 里已有作者标注「一定能显示」的 `track_back_chip`，属重复项）
+- **修复**：
+  1. 收藏夹内条目页：`actionId: 'back'` → `'openFavFolders'`（与该页 `id`/`payload.origin` 一致）；
+     并按作者「页头 actions 在部分页面形态下不渲染」的注释，额外在 blocks 顶部加一条
+     `fav_back_bar`（`← 返回收藏夹` → `openFavFolders`），保证一定点得到。
+  2. 视频详情页：删除重复且未实现的 `track_back` 页头项，`headerActions` 置空，
+     返回统一由 `track_back_chip`（`ctx.backAction || 'backToLibrary'`）承担。
+- **验证**：
+  - `node --check` PASS；代码内 `actionId:'back'` 残留 **0** 处（排除注释）。
+  - 新增 `test-bili-back.js` **10/10 PASS**：死按钮已清除、`fav_back_bar`/`fav_back_chip` 走 `openFavFolders`、
+    视频详情页 `headerActions` 已空且 `track_back_chip` 仍在、`openFavFolders` 运行时可执行、
+    返回页带 `replacePage:true` 且 `page.id = bili_single_page`。
+  - 回归：`test-bili-single-page.js` 8/8、`test-bili-web-login.js` 21/21、`verify-nav-all.js` 465 分支 0 异常、
+    `test-load-all.js` 25 插件 0 问题、`test-pod-nav.js` 23/23（async/sync 各一遍）、
+    `test-xm-channel.js` 10/10、`test-xm-back.js` 12/12、`test-pager-generic.js` 8 插件各 11/11；
+    CI 等价校验 + schema 闸门 **PASS（25 条目，0 问题）**。
+- **打包**：`bili33333-merged.slp` 按 `src/` 重打，sha256
+  `01be7bf25458f006abd564c7419f392b88aa93729cdef40c65425a3538000103`。
 - **打包**：`platform-ximalaya.slp` 按 `src/` 重打，sha256
   `ce3a8e05eb9e2cdc75dbecc6691e33a4a97e1fa956f165cefb16ca297ff90020`；`repo.json` 版本 3.1.1、`minApiVersion` 保持数字 `1`。
 
