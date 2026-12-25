@@ -1049,6 +1049,31 @@ https://raw.githubusercontent.com/<你的用户名>/<仓库名>/main/repo.json
 - **最终验证**：`verify-nav-all.js` **464 分支 / 163 个 page / 0 异常**；`test-load-all.js` 25 插件 0 问题；
   `test-pod-nav.js` 23/23、`test-xm-channel.js` 10/10、`test-xm-back.js` 12/12、
   `test-pager-generic.js` 8 插件各 11/11；CI 等价校验 + schema 闸门 **PASS（25 条目，0 问题）**。
+
+### 5.97 bili33333-merged 3.0.3→3.1.0：补回「手机号 / 网页登录」（2026-12-25）
+
+- **背景**：用户指出上游 `114514.goood.de5.net/repo.json` 的 `platform_bili` v2.1.0 支持
+  `["qr", "web", "cookie"]`，其中 `web` 是「手机号 / 网页登录」，而本镜像的 `bili33333-merged`
+  只有 `["qr", "cookie"]`（5.87 下架 `platform-bili` 时上游还是 2.0.6，尚无 web 登录，后来上游补上）。
+  - 同时确认：用户客户端读的是**上游地址**，因此本镜像的改动不会在客户端提示升级；要启用需切换仓库地址为 `ADDRESS.txt`。
+- **移植内容**（对照上游 v2.1.0 源码，6 处精准改动，不动合并版原有功能）：
+  1. `LOGIN_METHODS` 增加 `web`，新增 `MOBILE_UA`（iPhone H5 UA）；manifest `account.loginMethods` 同步为 `["qr","web","cookie"]`。
+  2. `startLoginFlow('web')` 返回 `webAuth`：官方 H5 登录页 `https://passport.bilibili.com/h5-app/passport/login`、
+     `desktopMode: false`、`captureDomains`（www/passport/api 三个域）、`requiredCookies: ['SESSDATA','bili_jct','DedeUserID']`、
+     `completeActionId: 'completeWebLogin'`，提示支持短信验证码、区号选择与密码登录。
+  3. 登录面板 `bili_login_actions` 增加「手机号 / 网页登录」chip（`biliWebLogin` → `startLoginFlow('web')`）。
+  4. `biliLogin` 支持透传 `payload.method`；新增 `completeWebLogin` 分支与 `completeCookieLogin` 共用 `verifyLoginCookie`。
+  5. `verifyLoginCookie(raw, cookieObj)` 增强：新增 `parseCookieMap`，合并字符串 Cookie 与 webview 捕获的
+     `payload.cookies` 对象，按 `LOGIN_COOKIE_KEYS` 序列化后经 `secretSet` 加密保存；验证成功时若缺 `DedeUserID` 自动用 `nav.data.mid` 补全。
+- **验证**：
+  - `node --check` PASS。
+  - 新增 `test-bili-web-login.js` **21/21 PASS**：`biliWebLogin` 与 `biliLogin{method:'web'}` 均返回合法 `webAuth`、
+    扫码/Cookie 回归、`completeWebLogin` 用 `payload.cookies` 对象完成登录并加密保存、登录面板 3 个 chip、manifest 一致。
+  - 回归：`verify-nav-all.js` **465 分支 / 163 个 page / 0 异常**、`test-load-all.js` 25 插件 0 问题、
+    `test-pod-nav.js` 23/23、`test-xm-channel.js` 10/10、`test-xm-back.js` 12/12；
+    CI 等价校验 + schema 闸门 **PASS（25 条目，0 问题）**。
+- **打包**：`bili33333-merged.slp` 按 `src/` 重打，sha256
+  `4e83118d28bac3cdb952c4e15170817ed3f1725ff8f54e518831bc40e8b938dd`。
 - **打包**：`platform-ximalaya.slp` 按 `src/` 重打，sha256
   `ce3a8e05eb9e2cdc75dbecc6691e33a4a97e1fa956f165cefb16ca297ff90020`；`repo.json` 版本 3.1.1、`minApiVersion` 保持数字 `1`。
 

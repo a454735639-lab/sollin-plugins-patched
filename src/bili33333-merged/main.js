@@ -2547,6 +2547,7 @@ function loginPromptBlocks(title, subtitle) {
       title: '登录方式',
       chips: [
         { id: 'login_qr', label: '扫码登录', selected: true, actionId: 'biliLogin', payload: {} },
+        { id: 'login_web', label: '手机号 / 网页登录', selected: false, actionId: 'biliWebLogin', payload: {} },
         { id: 'login_cookie', label: 'Cookie 登录', selected: false, actionId: 'biliCookieLogin', payload: {} }
       ]
     }
@@ -4702,11 +4703,14 @@ async function resolveMvStream(track, resolution) {
 // ---------------------------------------------------------------------------
 
 // ---------------------------------------------------------------------------
-// 账号登录（扫码 / Cookie）
+// 账号登录（扫码 / 手机号网页 / Cookie）
 // ---------------------------------------------------------------------------
 
 const PASSPORT = 'https://passport.bilibili.com';
-const LOGIN_METHODS = ['qr', 'cookie'];
+const LOGIN_METHODS = ['qr', 'web', 'cookie'];
+const MOBILE_UA =
+  'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 ' +
+  '(KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1';
 const LOGIN_COOKIE_KEYS = ['SESSDATA', 'bili_jct', 'DedeUserID', 'DedeUserID__ckMd5', 'sid', 'b_nut'];
 const qrSessions = {};
 
@@ -4763,6 +4767,20 @@ function serializeLoginCookies(map) {
     if (map[key]) out.push(key + '=' + map[key]);
   });
   return out.join('; ');
+}
+
+function parseCookieMap(raw) {
+  const map = {};
+  const text = String(raw || '');
+  if (!text) return map;
+  text.split(/;\s*/).forEach(function (part) {
+    const eq = part.indexOf('=');
+    if (eq <= 0) return;
+    const key = part.slice(0, eq).trim();
+    const value = part.slice(eq + 1).trim();
+    if (LOGIN_COOKIE_KEYS.indexOf(key) !== -1 && value) map[key] = value;
+  });
+  return map;
 }
 
 async function fetchNav(cookieOverride) {
@@ -4834,6 +4852,22 @@ async function startLoginFlow(method) {
   const m = String(method || 'qr').toLowerCase();
   const sid = 'bili_' + Date.now() + '_' + Math.floor(Math.random() * 10000);
 
+  if (m === 'web') {
+    return {
+      webAuth: {
+        sessionId: sid,
+        title: '哔哩哔哩 · 手机号登录与区号选择',
+        url: 'https://passport.bilibili.com/h5-app/passport/login',
+        userAgent: MOBILE_UA,
+        desktopMode: false,
+        captureDomains: ['https://www.bilibili.com/', 'https://passport.bilibili.com/', 'https://api.bilibili.com/'],
+        requiredCookies: ['SESSDATA', 'bili_jct', 'DedeUserID'],
+        completeActionId: 'completeWebLogin',
+        helperText: '支持短信验证码、区号选择与密码登录，完成后点击右上角「完成登录」'
+      }
+    };
+  }
+
   if (m === 'cookie') {
     return {
       formAuth: {
@@ -4890,14 +4924,25 @@ async function startLoginFlow(method) {
   };
 }
 
-async function verifyLoginCookie(raw) {
-  let value = String(raw || '').trim();
-  if (!value) return { ok: false, message: '请先粘贴 Cookie' };
-  if (value.indexOf('=') === -1) value = 'SESSDATA=' + value;
+async function verifyLoginCookie(raw, cookieObj) {
+  const map = Object.assign(
+    {},
+    parseCookieMap(raw),
+    cookieObj && typeof cookieObj === 'object' ? cookieObj : {}
+  );
+  let value = serializeLoginCookies(map);
+  if (!value) {
+    const trimmed = String(raw || '').trim();
+    if (!trimmed) return { ok: false, message: '请先输入或获取有效 Cookie' };
+    value = trimmed.indexOf('=') === -1 ? 'SESSDATA=' + trimmed : trimmed;
+  }
   const buvid = await getBuvidCookie();
   const nav = await fetchNav(buvid ? value + '; ' + buvid : value);
   const data = (nav && nav.data) || {};
   if (nav && nav.code === 0 && data.isLogin) {
+    if (data.mid && value.indexOf('DedeUserID=') === -1) {
+      value += '; DedeUserID=' + String(data.mid);
+    }
     await host.storage.secretSet('cookie', value);
     cookieCache = value;
     return { ok: true, nickname: data.uname || '', nav: nav };
@@ -5821,16 +5866,20 @@ globalThis.sollinPlugin = {
     }
 
     if (actionId === 'biliLogin') {
-      return startLoginFlow('qr');
+      return startLoginFlow(payload.method || 'qr');
     }
 
     if (actionId === 'biliCookieLogin') {
       return startLoginFlow('cookie');
     }
 
-    if (actionId === 'completeCookieLogin') {
+    if (actionId === 'biliWebLogin') {
+      return startLoginFlow('web');
+    }
+
+    if (actionId === 'completeCookieLogin' || actionId === 'completeWebLogin') {
       const raw = String(payload.cookie || '');
-      const result = await verifyLoginCookie(raw);
+      const result = await verifyLoginCookie(raw, payload.cookies || null);
       if (!result.ok) return { toast: result.message || 'Cookie 无效' };
       return {
         toast: '已登录：' + (result.nickname || '哔哩哔哩用户'),
