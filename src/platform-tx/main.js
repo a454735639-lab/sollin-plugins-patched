@@ -3695,13 +3695,13 @@
       if (searchType === 'playlist' || searchType === 'songlist') {
         try {
           const resp = await host.net.request({
-            url: 'http://c.y.qq.com/soso/fcgi-bin/client_music_search_songlist?page_no=' + (page - 1) +
+            url: 'https://c.y.qq.com/soso/fcgi-bin/client_music_search_songlist?page_no=' + (page - 1) +
               '&num_per_page=' + limit + '&format=json&query=' + encodeURIComponent(q) +
               '&remoteplace=txt.yqq.playlist&inCharset=utf8&outCharset=utf-8',
             method: 'GET',
             headers: {
               'User-Agent': 'Mozilla/5.0 (compatible; MSIE 9.0; Windows NT 6.1; WOW64; Trident/5.0)',
-              Referer: 'http://y.qq.com/portal/search.html'
+              Referer: 'https://y.qq.com/portal/search.html'
             }
           });
           const body = resp.body || {};

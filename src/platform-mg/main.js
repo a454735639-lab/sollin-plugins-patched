@@ -1762,7 +1762,7 @@
     async getHotSearch() {
       try {
         const resp = await host.net.request({
-          url: 'http://jadeite.migu.cn:7090/music_search/v3/search/hotword',
+          url: 'https://jadeite.migu.cn/music_search/v3/search/hotword',
           method: 'GET'
         });
         const hotwords = (resp.body && resp.body.data && Array.isArray(resp.body.data.hotwords))

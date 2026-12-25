@@ -1139,6 +1139,40 @@ https://raw.githubusercontent.com/<你的用户名>/<仓库名>/main/repo.json
     CI 等价校验 + schema 闸门 **PASS（25 条目，0 问题）**。
 - **打包**：`bili33333-merged.slp` 按 `src/` 重打，sha256
   `01be7bf25458f006abd564c7419f392b88aa93729cdef40c65425a3538000103`。
+
+### 5.101 全库收尾审计：补掉 3 个插件残留明文 HTTP + 审计基线固化（2026-12-25）
+
+- **收尾审计**：新增 `audit-final.js`，一次跑完静态风险面 + 三相一致性，并对「已确认可接受」项单独列出：
+  - 未实现的 `actionId:'back'` 死按钮
+  - `page.id` 含 `Date.now()`（有 NAV-FLAT 时由 wrapper 剥离，标为可接受）
+  - 明文 `http://`（回环地址 / 占位符 / 服务端证书不匹配标为可接受）
+  - `apiVersion` 合法性、有 `{page}` 返回但缺 NAV-FLAT
+  - `repo.json` ↔ `.slp` sha256 ↔ `src/manifest` 版本/id 三相一致、未登记 `.slp`
+- **查出并修掉 3 个插件共 5 处残留明文 HTTP**（同一文件里其他调用点早已是 https，属作者合并时漏改）：
+  | 插件 | 位置 | 改动 | 实测 |
+  |---|---|---|---|
+  | `platform-wy` | `eapiPost('http://interface.music.163.com/eapi/batch')` ×2（搜索/云搜索） | → `https://` | 该端点携带账号 Cookie，明文风险最高；同文件已有 3 处 https 调用 |
+  | `platform-tx` | `http://c.y.qq.com/soso/fcgi-bin/client_music_search_songlist` + `Referer: http://y.qq.com/...` | → `https://` | HTTPS 实测 200，返回 44479 条歌单 |
+  | `platform-mg` | `http://jadeite.migu.cn:7090/music_search/v3/search/hotword` | → `https://jadeite.migu.cn/...`（去掉 :7090） | HTTPS 实测 200，返回真实热词 |
+  - 版本：`wy` 1.10.8→**1.10.9**、`tx` 1.10.8→**1.10.9**、`mg` 1.5.7→**1.5.8**，三个 `.slp` 已重打。
+- **确认可接受、不改的 10 项**：
+  - `platform-kg` 4 个域名明文（`mobilecdnbj` / `www2.kugou.kugou.com` / `everydayrec.service` / `login.user.kugou.com`）——
+    服务端证书主机名不匹配，HTTPS 校验必然失败，5.87 已在源码注释固化。
+  - `platform-sp` 的 `http://127.0.0.1:5588/login` 是 Spotify OAuth 回环回调，必须明文；
+    `provider-navidrome` 的 `http://IP:8096` 与 `bili33333` 的 `http://127.0.0.1` 都是注释/占位文案。
+  - `podcast-rss` / `sd` / `tx` 源码里仍有 `page.id + Date.now()`，但均已被 NAV-FLAT 统一剥离。
+- **测试基建修正**：`test-pager-generic.js` 原先只认 `V3-UI-PAGER` 标记，导致 10 个用原版
+  `V3-UI-POLISH`（`PAGE_SIZE=50`）的平台插件被误判 FAIL。已改为自动识别两种标记并读取各自 `PAGE_SIZE`，
+  现在 **18 个含分页 wrapper 的插件各 11/11 PASS**。
+- **最终验收（全绿）**：
+  - `audit-final.js`：**PASS，无必须修问题，三相一致**（25 插件 / 25 条目 / 25 个 `.slp`）
+  - `verify-repo.js`：PASS（25 条目，0 问题）
+  - `verify-nav-all.js`：465 个 action 分支 / 163 个返回 page / **0 异常**
+  - `test-load-all.js`：25 插件 stub host 加载 **0 问题**
+  - `test-pager-generic.js`：18 插件各 11/11
+  - `test-bili-back.js` 10/10、`test-bili-single-page.js` 8/8、`test-bili-web-login.js` 21/21
+  - `test-pod-nav.js` 23/23（async-kv / sync-kv 各一遍）、`test-xm-channel.js` 10/10、`test-xm-back.js` 12/12
+  - `collision-audit.js`：无重复 id、无重叠 homeSections、无同名 libraryTab
 - **打包**：`platform-ximalaya.slp` 按 `src/` 重打，sha256
   `ce3a8e05eb9e2cdc75dbecc6691e33a4a97e1fa956f165cefb16ca297ff90020`；`repo.json` 版本 3.1.1、`minApiVersion` 保持数字 `1`。
 

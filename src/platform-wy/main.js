@@ -1601,7 +1601,7 @@
   async function cloudSearch(q, typeNum, page, limit) {
     try {
       const body = await eapiPost(
-        'http://interface.music.163.com/eapi/batch',
+        'https://interface.music.163.com/eapi/batch',
         '/api/cloudsearch/pc',
         {
           s: q,
@@ -3623,7 +3623,7 @@
 
       try {
         const body = await eapiPost(
-          'http://interface.music.163.com/eapi/batch',
+          'https://interface.music.163.com/eapi/batch',
           '/api/search/song/list/page',
           {
             keyword: q,
