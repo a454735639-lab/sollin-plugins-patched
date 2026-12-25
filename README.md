@@ -1011,3 +1011,29 @@ https://raw.githubusercontent.com/<你的用户名>/<仓库名>/main/repo.json
 - **防复发**：`sollin-review/verify-repo.js` 增加 schema 闸门 —— `minApiVersion` 必须是整数，
   `id` / `version` / `slpUrl` / `sha256` 必须是非空字符串，`sha256` 必须 64 位小写十六进制，
   `manifest.apiVersion` 必须是数字、`manifest.permissions` 必须是数组。校验 **PASS（25 条目，0 问题）**。
+
+### 5.91 ximalaya 3.1.0→3.1.1：频道接口主机兜底 + 去掉发现页重复搜索入口（2026-12-25）
+
+- **反馈 1：儿童板块提示「网络连接失败」**
+  - **实测**：分类接口本身正常 —— `m.ximalaya.com/m-revision/page/category/queryCategoryPage?categoryCode=ertong&pageSize=100`
+    匿名访问 HTTP 200 / `ret=0` / 100 条 / 约 0.6 s，与插件发出的请求头（UA + Referer）完全一致也通过。
+    说明不是接口失效，而是**该主机在部分网络下不可达**（`httpJson` 抛 `网络连接失败：`）。
+  - **发现可用兜底**：同一个 `/m-revision/page/category/queryCategoryPage` 路径在 `www.ximalaya.com` 上也返回
+    完全相同的 JSON（HTTP 200 / `ret=0` / 同样 100 条），而 `mobile.ximalaya.com` 是 403，不能用。
+  - **修复**：`fetchCategory()` 改为按主机顺序尝试 `[m.ximalaya.com, www.ximalaya.com]`，每个主机单次尝试
+    （`retry: false`，超时 12 s，最坏 24 s），任一返回 `ret=0` 即采用，两个都失败才抛错。
+  - **顺带**：频道失败页新增「重试」芯片（`xm_channel_retry` → `openChannel`，带回原 `categoryCode`），
+    偶发不可达时不必退出去重进。
+- **反馈 2：「发现」页下面已有搜索框，页头那个「搜索」重复了，去掉**
+  - `buildRootPage()`（返回 `title: '发现'`）原本 `headerActions` 里放了一个「搜索」按钮，
+    而本页首块就是内嵌搜索框 `xm_home_search`（`prompt_input`），确认重复。
+  - **修复**：`headerActions` 置空，只保留下方搜索框。首页 `getHomeSections()` 的 `xm.home.quick`
+    金刚区里也有一个「搜索」chip + 下方搜索框，属同一类重复，本次**未动**（如需要一并去掉，说一声即可）。
+- **验证**：
+  - `node --check` PASS。
+  - `test-xm-channel.js` **10/10 PASS**：A 主机兜底（先 `m` 后 `www`，兜底后渲染 3 张专辑、不显示失败页）；
+    B 两个主机都失败时出现 `xm_channel_retry` 重试芯片且带回原 `categoryCode`；C 发现页 `headerActions` 为 0 项、内嵌搜索框仍在。
+  - 回归：`test-xm-pager.js` 19/19、`test-xm-back.js` 12/12 全 PASS。
+  - 本地 CI 等价校验 + schema 闸门 **PASS（25 条目，0 问题）**。
+- **打包**：`platform-ximalaya.slp` 按 `src/` 重打，sha256
+  `ce3a8e05eb9e2cdc75dbecc6691e33a4a97e1fa956f165cefb16ca297ff90020`；`repo.json` 版本 3.1.1、`minApiVersion` 保持数字 `1`。

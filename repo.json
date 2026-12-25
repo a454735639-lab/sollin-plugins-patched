@@ -1,7 +1,7 @@
 {
   "name": "Extension Registry",
   "description": "Extension package index.",
-  "updatedAt": "2026-12-25T04:09:15.000Z",
+  "updatedAt": "2026-12-25T04:39:05.000Z",
   "plugins": [
     {
       "id": "sollin.plugin.lx_loader",
@@ -215,10 +215,10 @@
     {
       "id": "sollin.plugin.platform_ximalaya",
       "name": "喜马拉雅听书",
-      "version": "3.1.0",
+      "version": "3.1.1",
       "category": "有声书平台 SDK",
       "description": "喜马拉雅听书改版（基于 1.2.5）：账号信息置顶首页，已登录时收起为小图标按钮、点开再展开；首页「发现分类」提供最热/免费/付费/最近更新四类官方榜单；内嵌搜索、专辑 ID 直开、按集数范围跳转（一次铺 20 段）、章节列表逐集在醒目位置标注免费/付费与明确的返回上一级。VIP 权益由账号本身决定，插件不绕过付费。（已移除新闻专区，恢复 2.4.4 原版功能）",
-      "sha256": "aa363c919eb0c057383d6aa26b3b6618630831e8448ece378508eb2ab52e638e",
+      "sha256": "ce3a8e05eb9e2cdc75dbecc6691e33a4a97e1fa956f165cefb16ca297ff90020",
       "minApiVersion": 1,
       "slpUrl": "platform-ximalaya.slp"
     },

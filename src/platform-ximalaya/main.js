@@ -1239,15 +1239,28 @@ async function fetchCategory(code, pageSize) {
   const key = 'cat:' + code;
   const hit = cacheGet(key, ALBUM_CACHE_MS);
   if (hit) return hit;
-  const res = await httpJson(
-    buildUrl(HOST_M, '/m-revision/page/category/queryCategoryPage', {
-      categoryCode: code,
-      pageSize: pageSize || CAT_PAGE_SIZE
-    }),
-    { timeoutMs: 18000 }
-  );
-  const body = res.body || {};
-  if (Number(body.ret) !== 0 || !body.data) throw new Error(String(body.msg || '频道加载失败'));
+  // 频道（含「儿童」）走 m-revision 分类接口。实测 m.ximalaya.com 在部分网络下不可达，
+  // 而 www.ximalaya.com 的同路径接口返回完全相同的 JSON（HTTP 200 / ret=0 / 同样 100 条），
+  // 因此按主机顺序依次尝试，任一成功即用；两个主机都失败才报错。
+  const path = '/m-revision/page/category/queryCategoryPage';
+  const params = { categoryCode: code, pageSize: pageSize || CAT_PAGE_SIZE };
+  const hosts = [HOST_M, HOST_WEB];
+  let body = null;
+  let lastError = null;
+  for (let i = 0; i < hosts.length; i++) {
+    try {
+      const res = await httpJson(buildUrl(hosts[i], path, params), { timeoutMs: 12000, retry: false });
+      const b = res.body || {};
+      if (Number(b.ret) === 0 && b.data) {
+        body = b;
+        break;
+      }
+      lastError = new Error(String(b.msg || '频道加载失败'));
+    } catch (error) {
+      lastError = error;
+    }
+  }
+  if (!body) throw lastError || new Error('频道加载失败');
   const data = body.data;
   const box = data.firstPageCategoryAlbums || {};
   const list = Array.isArray(box.albumBriefDetailInfos) ? box.albumBriefDetailInfos : [];
@@ -2223,9 +2236,8 @@ async function buildRootPage() {
     title: '发现',
     subtitle: account.isVip ? 'VIP 权益已生效' : '有声书 · 评书 · 相声',
     currentPath: '/',
-    headerActions: [
-      { id: 'openSearch', actionId: 'openSearch', label: '搜索', iconName: 'search', payload: { from: loc } }
-    ],
+    // 不再放页头「搜索」按钮：本页首块已有内嵌搜索框（xm_home_search），重复入口已去掉。
+    headerActions: [],
     blocks: blocks
   };
 }
@@ -2544,7 +2556,21 @@ async function buildChannelPage(loc) {
       subtitle: '加载失败',
       currentPath: '/channel',
       headerActions: pageHead(current),
-      blocks: [backBar(current), emptyState('xm_channel_fail', '频道加载失败', errorMessage || '检查网络后重试')].filter(Boolean)
+      blocks: [
+        backBar(current),
+        // 失败态给一个「重试」入口：分类接口偶发不可达时不必退出去重进
+        chipsBar('xm_channel_retry', [
+          {
+            id: 'xm_channel_retry_chip',
+            label: '重试',
+            selected: false,
+            actionId: 'openChannel',
+            iconName: 'refresh',
+            payload: { code: code, title: title, channelId: loc.channelId, from: current.from }
+          }
+        ]),
+        emptyState('xm_channel_fail', '频道加载失败', errorMessage || '检查网络后重试')
+      ].filter(Boolean)
     };
   }
 
