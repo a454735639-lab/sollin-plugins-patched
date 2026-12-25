@@ -1087,6 +1087,30 @@ https://raw.githubusercontent.com/<你的用户名>/<仓库名>/main/repo.json
   - 只在上游：`sollin.plugin.platform_bili` v2.1.0 → 镜像不再提供，改由 `sollin.plugin.bili33333` v3.1.0 承接（**不同 id，需要重新登录一次 B 站**；若旧插件未卸载会两者抢 `bili` 源）
   - 只在镜像（新装 4 个）：`platform_ximalaya` 3.1.3、`platform_fanshu` 3.0.4、`bili33333` 3.1.0、`podcast_rss` 1.1.2
 - **验证**：本地 CI 等价校验 + schema 闸门 **PASS（25 条目，0 问题）**。
+
+### 5.99 bili33333-merged 3.1.1：单页模式，彻底消除返回层级累积（2026-12-25）
+
+- **反馈**：切到本镜像并升级到 3.1.0 后，用户反馈 B 站「按返回要退很多次」，层级仍在累积。
+- **原因定位**：5.94 的通用 `NAV-FLAT` 只做了两件事 —— 补 `replacePage: true`、去掉 `page.id` 尾部时间戳。
+  但真机验证说明宿主并没有完全执行 `replacePage`，而是按**页面 id** 判重：
+  README 5.14 记录的宿主规则是「同一页面 id 刷新不压栈」，反过来说**不同 id 就会压栈**。
+  B 站每次进视频/评论/收藏夹/合集都会返回不同的 `page.id`（`bili_track_BVxxx`、`bili_comments_...` 等），
+  所以栈继续累积，`replacePage` 没起作用。
+- **修复**：把 `bili33333-merged` 末尾的 `NAV-FLAT` 从「通用版」换成「单页模式」——
+  `invokeAction` 与 `getLibraryPage` 返回的所有页面统一改写为同一个 `page.id = 'bili_single_page'`。
+  宿主看到 id 不变即就地替换，不再新增层级；插件自带的页内返回条
+  （`backToLibrary` / `backToTrack` / `libSelect` 等）保持不变，返回体验由插件自己维护。
+  显式 `replacePage: false` 仍不被覆盖，`toast` 等非 page 返回不受影响。
+- **验证**：
+  - `node --check` PASS。
+  - 新增 `test-bili-single-page.js` **8/8 PASS**：两次不同原始 id 均改写为 `bili_single_page`、
+    `getLibraryPage` 同样固定、`replacePage=true` 补写、显式 `false` 不覆盖、toast 不受影响。
+  - 回归：`test-bili-web-login.js` 21/21、`verify-nav-all.js` 465 分支 0 异常、`test-load-all.js` 25 插件 0 问题、
+    `test-pod-nav.js` 23/23、`test-xm-channel.js` 10/10、`test-xm-back.js` 12/12、
+    `test-pager-generic.js` 8 插件各 11/11；CI 等价校验 + schema 闸门 **PASS（25 条目，0 问题）**。
+- **范围**：本次只改 B 站一个插件做验证。若真机确认有效，再把同样的单页模式推到其余 20 个插件。
+- **打包**：`bili33333-merged.slp` 按 `src/` 重打，sha256
+  `102f379a8c2d89dae8d9ded82305bc034e982014047e2a3f99f2541876220811`。
 - **打包**：`platform-ximalaya.slp` 按 `src/` 重打，sha256
   `ce3a8e05eb9e2cdc75dbecc6691e33a4a97e1fa956f165cefb16ca297ff90020`；`repo.json` 版本 3.1.1、`minApiVersion` 保持数字 `1`。
 

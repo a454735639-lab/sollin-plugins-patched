@@ -6798,17 +6798,17 @@ globalThis.sollinPlugin = {
   p.__v3UiPolish = true;
 })();
 
-// NAV-FLAT（通用版）：页面栈收敛 + 稳定 page.id
-// 追加到插件 main.js 末尾，业务代码零改动。
-// 1) invokeAction 返回 {page} 时统一补 replacePage: true（不覆盖显式值）——
-//    宿主不再累积页面栈，点小标题/切 tab/换页就地替换当前页（与酷我一致）。
-//    插件自带的页内返回条 / navigationStack / podGoBack 不受影响，仍可逐级返回。
-// 2) 稳定 page.id / currentPath：去掉尾部 10~13 位 Date.now 时间戳，
-//    使同一页面刷新/换页/重进时宿主按 id 复用当前页。
-// 3) getLibraryPage 返回页同样做 id 稳定化。
+// NAV-FLAT（B 站单页模式）：彻底消除宿主页面栈累积
+// 背景：5.94 的通用版只补 replacePage:true + 去时间戳，真机验证发现宿主仍会按
+//       不同 page.id 层层压栈。README 5.14 已实测的宿主规则是「同一页面 id 刷新不压栈」
+//       （replacePage 并非所有宿主都执行），因此这里把 invokeAction 返回的所有页面
+//       统一成同一个 page.id，让宿主始终当作当前页就地替换，不再新增层级。
+// 插件自带的页内返回条（backToLibrary / backToTrack / libSelect 等）保持不变，
+// 它们重建上一页时同样走单页 id，返回体验由插件自己维护。
 (function () {
   var p = globalThis.sollinPlugin;
   if (!p || p.__navFlat) return;
+  var SINGLE_PAGE_ID = 'bili_single_page';
 
   function stabilize(page) {
     if (!page || typeof page !== 'object') return page;
@@ -6822,7 +6822,9 @@ globalThis.sollinPlugin = {
   if (typeof p.getLibraryPage === 'function') {
     var rawLib = p.getLibraryPage.bind(p);
     p.getLibraryPage = async function () {
-      return stabilize(await rawLib.apply(p, arguments));
+      var page = stabilize(await rawLib.apply(p, arguments));
+      if (page && typeof page === 'object') page.id = SINGLE_PAGE_ID;
+      return page;
     };
   }
   if (typeof p.invokeAction === 'function') {
@@ -6831,6 +6833,7 @@ globalThis.sollinPlugin = {
       var res = await rawAct.apply(p, arguments);
       if (res && res.page) {
         stabilize(res.page);
+        res.page.id = SINGLE_PAGE_ID;
         if (res.replacePage === undefined) res.replacePage = true;
       }
       return res;
