@@ -2356,3 +2356,140 @@
   }
   p.__v3UiPolish = true;
 })();
+
+// NAV-FLAT + KV-MIRROR: 追加到 platform-podcast-rss/main.js 末尾
+// 1) 所有 invokeAction 返回的 page 统一 replacePage:true + 稳定 page.id（宿主不再累积页面栈）
+// 2) 首页/曲库内存快照（10 分钟 TTL，force 刷新跳过）
+// 3) 若宿主 kvGet 为异步，通过 onActivate 预热 + 同步镜像修复 kvRead 的同步调用
+(function () {
+  var p = globalThis.sollinPlugin;
+  if (!p || p.__navFlat) return;
+  var h = (typeof host !== 'undefined' && host) || globalThis.host;
+  var MEM_TTL = 10 * 60 * 1000;
+
+  // ---- (3) KV 同步镜像：兼容异步宿主 ----
+  var kvMirror = Object.create(null);
+  if (h && h.storage && typeof h.storage.kvGet === 'function') {
+    var rawGet = h.storage.kvGet.bind(h.storage);
+    var rawSet = h.storage.kvSet ? h.storage.kvSet.bind(h.storage) : null;
+    var rawDel = h.storage.kvDelete ? h.storage.kvDelete.bind(h.storage) : null;
+    h.storage.kvGet = function (key) {
+      if (Object.prototype.hasOwnProperty.call(kvMirror, key)) return kvMirror[key];
+      var r = rawGet(key);
+      if (r && typeof r.then === 'function') {
+        r.then(function (v) { kvMirror[key] = v === undefined ? null : v; },
+               function () { kvMirror[key] = null; });
+        return kvMirror[key];
+      }
+      kvMirror[key] = r;
+      return r;
+    };
+    if (rawSet) h.storage.kvSet = function (key, val) {
+      kvMirror[key] = typeof val === 'string' ? val : JSON.stringify(val);
+      // 订阅/历史/搜索历史变动时让首页持久快照失效
+      if (/^podcast\.(subs|history|search-history|region|picks-user|groups)\.v1$/.test(key)) {
+        delete kvMirror['podcast.home-sections-snapshot'];
+        Promise.resolve().then(function () { return rawSet('podcast.home-sections-snapshot', ''); }).catch(function () {});
+      }
+      return rawSet(key, val);
+    };
+    if (rawDel) h.storage.kvDelete = function (key) {
+      delete kvMirror[key];
+      return rawDel(key);
+    };
+    p.__kvMirrorPreheat = function (keys) {
+      return Promise.all(keys.map(function (k) {
+        return Promise.resolve().then(function () { return rawGet(k); })
+          .then(function (v) { kvMirror[k] = v === undefined ? null : v; })
+          .catch(function () { kvMirror[k] = null; });
+      }));
+    };
+  }
+
+  function stabilize(page) {
+    if (!page || typeof page !== 'object') return page;
+    if (typeof page.id === 'string') page.id = page.id.replace(/_\d{10,13}$/, '');
+    if (typeof page.currentPath === 'string') page.currentPath = page.currentPath.replace(/\/\d{10,13}$/, '');
+    return page;
+  }
+
+  var rawHome = p.getHomeSections ? p.getHomeSections.bind(p) : null;
+  var rawLib = p.getLibraryPage ? p.getLibraryPage.bind(p) : null;
+  var rawAct = p.invokeAction ? p.invokeAction.bind(p) : null;
+  var rawActivate = p.onActivate ? p.onActivate.bind(p) : null;
+  var memHome = null, memLib = null;
+
+  if (rawActivate) {
+    p.onActivate = async function () {
+      var res = await rawActivate.apply(p, arguments);
+      // 后台预热所有已知 KV key（不阻塞激活）
+      if (p.__kvMirrorPreheat) {
+        var regions = ['cn', 'us', 'tw', 'hk'];
+        var keys = [
+          'podcast.subs.v1', 'podcast.history.v1', 'podcast.search-history.v1',
+          'podcast.feed-cache.v1', 'podcast.picks-user.v1', 'podcast.groups.v1',
+          'podcast.region.v1', 'podcast.genres.v2', 'podcast.home-genre.v1',
+          'podcast.recent-genres.v1', 'podcast.now-playing.v1'
+        ];
+        regions.forEach(function (r) {
+          keys.push('podcast.home-snapshot25.' + r, 'podcast.homechart.' + r, 'podcast.picks.' + r);
+        });
+        Promise.resolve().then(function () { return p.__kvMirrorPreheat(keys); }).catch(function () {});
+      }
+      return res;
+    };
+  }
+
+  if (rawHome) {
+    var SECTIONS_KEY = 'podcast.home-sections-snapshot';
+    p.getHomeSections = async function () {
+      if (memHome && Date.now() - memHome.at < MEM_TTL) return memHome.data;
+      // 冷启动 / VM 重建后仍可从持久化快照秒回，避免每次重拉 8 个 Apple 接口
+      if (h && h.storage && typeof h.storage.kvGet === 'function') {
+        try {
+          var snap = await h.storage.kvGet(SECTIONS_KEY);
+          if (typeof snap === 'string' && snap) snap = JSON.parse(snap);
+          if (snap && snap.at && Date.now() - snap.at < MEM_TTL && Array.isArray(snap.blocks) && snap.blocks.length) {
+            memHome = { at: snap.at, data: snap.blocks };
+            return snap.blocks;
+          }
+        } catch (_) {}
+      }
+      var data = await rawHome.apply(p, arguments);
+      if (Array.isArray(data) && data.length) {
+        var now = Date.now();
+        memHome = { at: now, data: data };
+        if (h && h.storage && typeof h.storage.kvSet === 'function') {
+          try { await h.storage.kvSet(SECTIONS_KEY, JSON.stringify({ at: now, blocks: data })); } catch (_) {}
+        }
+      }
+      return data;
+    };
+  }
+  if (rawLib) {
+    p.getLibraryPage = async function (args) {
+      if (!(args && args.force) && memLib && Date.now() - memLib.at < MEM_TTL) return memLib.data;
+      var data = await rawLib.apply(p, arguments);
+      if (data && typeof data === 'object') {
+        stabilize(data);
+        memLib = { at: Date.now(), data: data };
+      }
+      return data;
+    };
+  }
+  if (rawAct) {
+    p.invokeAction = async function (args) {
+      if (args && args.actionId === 'podGoHome' && args.payload && args.payload.force) {
+        memHome = null; memLib = null;
+      }
+      var res = await rawAct.apply(p, arguments);
+      if (res && res.page) {
+        stabilize(res.page);
+        // 所有页面切换就地替换，不再累积宿主页面栈（与酷我一致）
+        if (res.replacePage === undefined) res.replacePage = true;
+      }
+      return res;
+    };
+  }
+  p.__navFlat = true;
+})();

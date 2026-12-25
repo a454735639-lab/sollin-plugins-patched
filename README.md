@@ -1059,3 +1059,34 @@ https://raw.githubusercontent.com/<你的用户名>/<仓库名>/main/repo.json
     token 失效回落 toast）：8 个插件**各 11/11 PASS**。
   - 回归：`test-xm-channel.js` 10/10、`test-xm-back.js` 12/12。
   - 本地 CI 等价校验 + schema 闸门 **PASS（25 条目，0 问题）**；8 个 `.slp` 已重打、`repo.json` 的 version 与 sha256 已刷新。
+
+### 5.93 声浪播客 1.1.1→1.1.2：页面栈收敛 + 稳定 page.id + 修复 KV 缓存失效（2026-12-25）
+
+- **反馈**：①有几个地方一直在增加新页面；②加载很慢，像没缓存；③没有像酷我那样点小标题就在原页面切换。
+- **根因（逐条查证）**：
+  1. **页面栈**：`invokeAction` 里 24 处 `return { page: ... }` 没有 `replacePage: true`（前面几处手工加了，其余没加），
+     宿主每点一次就压一页；且 `buildShowPage` 的 `page.id` 拼了 `Date.now()`
+     （`main.js:1003`：`'pod_show_' + hashId(feedUrl) + '_' + PAGE_REV + '_' + Date.now()`），
+     同一节目页每次换页/刷新都是全新 id，宿主必然当新页面压栈。对比酷我：页面 id 是
+     `kw_pl_<id>_p<page>` / `kw_square_<sort>_<tag>_<page>` 这类**稳定 id**，宿主按 id 复用当前页。
+  2. **缓存**：全库 12 个用 `kvGet` 的插件中，**只有声浪播客是同步调用**（`main.js:90-95` 的 `kvRead`），
+     其余 11 个全部 `await host.storage.kvGet`。若宿主返回 Promise，`JSON.parse(Promise)` 抛错被静默吞掉，
+     **首页 10 分钟快照、feed 1 小时缓存、订阅/历史/搜索记录全部永远 miss**，每次都重拉 8 个 Apple 接口。
+     且 `getHomeSections()` 直接调 `buildHomeBlocks()`（不走 `buildHomePage()` 的快照），本来就要打 8 个并发网络请求。
+- **修复**：在文件末尾追加 `NAV-FLAT` wrapper（业务代码零改动，与 `V3-UI-PAGER` 同风格）：
+  1. **导航收敛**：`invokeAction` 返回 `{page}` 时统一补 `replacePage: true`（不覆盖显式值）；
+     稳定 `page.id` / `currentPath`（去掉尾部 10~13 位时间戳）。插件内部 `navigationStack` + `podGoBack`
+     保持不变，仍可逐级返回，但宿主页面栈不再累积；点小标题/换 tab 就地替换，与酷我一致。
+  2. **KV 同步镜像**：包一层 `host.storage.kvGet/kvSet/kvDelete`，异步宿主下由 `onActivate`
+     后台预热 15 个已知 key 写入同步镜像，`kvRead` 即可正常读到；同步宿主行为完全不变。
+  3. **首页持久快照**：`getHomeSections` 成功后把 blocks 以 10 分钟 TTL 写入 `podcast.home-sections-snapshot`，
+     冷启动 / VM 重建直接读快照 0 网络请求；订阅/历史/地区/分组变动时自动失效该快照。
+- **验证**：
+  - `node --check` PASS。
+  - 新增 `test-pod-nav.js`：**23/23 PASS**（`async-kv` / `sync-kv` 两种宿主各跑一遍），覆盖
+    首页内存快照二次命中、KV 首页快照命中、5 个 action 的 `replacePage:true` 与 `page.id`/`currentPath` 无时间戳、
+    **冷启动新 VM 命中持久快照 0 网络请求**。
+  - 回归：`test-pager-generic.js` 8 个插件各 11/11、`test-xm-channel.js` 10/10、`test-xm-back.js` 12/12。
+  - 本地 CI 等价校验 + schema 闸门 **PASS（25 条目，0 问题）**。
+- **打包**：`platform-podcast-rss.slp` 按 `src/` 重打，sha256
+  `b8c651a870134ecad63d930cdd6c4f0d125f23fd35b1ccefcd4d67571a825e0e`。

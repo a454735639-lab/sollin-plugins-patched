@@ -1,7 +1,7 @@
 {
   "name": "Extension Registry",
   "description": "Extension package index.",
-  "updatedAt": "2026-12-25T05:04:04.000Z",
+  "updatedAt": "2026-12-25T05:21:24.000Z",
   "plugins": [
     {
       "id": "sollin.plugin.lx_loader",
@@ -269,11 +269,11 @@
     {
       "id": "sollin.plugin.podcast_rss",
       "name": "声浪播客",
-      "version": "1.1.1",
+      "version": "1.1.2",
       "category": "播客平台 SDK",
       "description": "个人电台风首页 + Apple 分类同步、订阅库、收藏单集、稍后听、已听标记、断点续播、节目内搜索、直链播放。",
       "author": "Sollin Community",
-      "sha256": "f922e80fd2b901980ee088c24410950831a927af33678b92e6e8a89e129661d1",
+      "sha256": "b8c651a870134ecad63d930cdd6c4f0d125f23fd35b1ccefcd4d67571a825e0e",
       "minApiVersion": 1,
       "slpUrl": "platform-podcast-rss.slp"
     }  ]
