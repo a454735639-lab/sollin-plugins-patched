@@ -943,7 +943,9 @@ https://raw.githubusercontent.com/<你的用户名>/<仓库名>/main/repo.json
 - **platform-podcast-rss 源码补齐**：从 `platform-podcast-rss.slp` 还原 `main.js`/`manifest.json`/`icon.png`/`README.md` 到 `src/`，消除「有包无源码」，恢复其可补丁性。
 - **下架 platform-bili 2.0.6**：与 `bili33333-merged` 3.0.1 重复——两者 `supportedSources` 均为 `bili`，且 `homeSections` 有 4 个同名 ID（`bili.home.hero`/`quick`/`rank`/`latest`）会互相覆盖。逐项 diff 确认 `platform-bili` 在 `capabilities`、`permissions`、`settingsSchema` 上**无任何独有项**（3738 行 ⊆ 6629 行），属纯重复。删除 `platform-bili.slp` + `src/platform-bili/` + `repo.json` 条目，git 历史可恢复。
   - **影响**：`bili33333-merged` 的 `minApiVersion` 为 2，API v1 宿主将不再有 B 站插件可选；如需恢复，从 git 取回该提交前的版本即可。
-- **platform-ximalaya**：`repo.json` 的 `minApiVersion` 1→2，与 manifest 内 `apiVersion: 2` 对齐（原两处声明矛盾）。
+- ~~**platform-ximalaya**：`repo.json` 的 `minApiVersion` 1→2，与 manifest 内 `apiVersion: 2` 对齐（原两处声明矛盾）。~~
+  **⚠ 该改动是错的，已在 5.90 回滚**：`manifest.apiVersion` 表示插件按哪版 API 契约编写，不是"宿主最低要求"；
+  把注册表的 `minApiVersion` 抬到 2 会让 API v1 宿主拒装。且当时的改写脚本把数字写成了字符串 `"2"`，直接导致宿主下架该插件。
 - **验证**：
   - `node --check` 全部改动文件 PASS。
   - 本地 CI 等价校验（`repo.json` ↔ `.slp` sha256 ↔ `src/manifest` 三相一致 + 无缺失包 + 无未登记 `.slp`）：**PASS（27 条目，0 问题）**。
@@ -993,3 +995,19 @@ https://raw.githubusercontent.com/<你的用户名>/<仓库名>/main/repo.json
   若某些宿主不渲染 `headerActions`，把设置项 `backInHeader` 关掉即可一键回到页内芯片方案。
 - **打包**：`platform-ximalaya.slp` 按 `src/` 重打（保持原条目顺序与时间戳），sha256
   `aa363c919eb0c057383d6aa26b3b6618630831e8448ece378508eb2ab52e638e`。
+
+### 5.90 修复：喜马拉雅插件在宿主列表里消失（2026-12-25）
+
+- **现象**：用户更新到 ximalaya 3.1.0 后，插件在宿主里彻底不见。
+- **排查**：`.slp` 完整（4 个文件，`main.js` / `manifest.json` 与 `src/` 逐字节一致）；`manifest` 合法；
+  `main.js` 在 stub host 下加载无异常、17 个钩子齐全；sha256 与 CI 均通过 —— **包本身没问题，问题在注册表元数据**。
+- **根因**：5.87 那次「对齐 `apiVersion`」把 `repo.json` 里 ximalaya 的 `minApiVersion` 从**数字 `1`** 改写成了**字符串 `"2"`**：
+  - **类型错**：全库 25 个条目里只有它是字符串，宿主对 `minApiVersion` 做严格校验时整条被拒；
+  - **取值也错**：`manifest.apiVersion` 表示「插件按哪版 API 契约编写」，不等于「宿主最低要求」；抬到 `2` 会连带挡掉 API v1 宿主。
+  - 5.87 时 ximalaya 版本号没动（仍是 3.0.2），宿主不会重新拉包，问题潜伏；5.89 升到 3.1.0 触发重新下载，立刻暴露。
+- **修复**：`"minApiVersion": "2"` → `"minApiVersion": 1`，恢复 5.87 之前的原始值与原始类型。
+  `.slp` 无需重打、版本号无需变更 —— 客户端重读 `repo.json` 即可恢复。
+- **顺带修**：5.88 删除条目时留下的两处 `},    {` 粘行（`provider_webdav`、`platform_fanshu` 之前）已还原为独立行，本次 diff 仅 5 增 3 删。
+- **防复发**：`sollin-review/verify-repo.js` 增加 schema 闸门 —— `minApiVersion` 必须是整数，
+  `id` / `version` / `slpUrl` / `sha256` 必须是非空字符串，`sha256` 必须 64 位小写十六进制，
+  `manifest.apiVersion` 必须是数字、`manifest.permissions` 必须是数组。校验 **PASS（25 条目，0 问题）**。
