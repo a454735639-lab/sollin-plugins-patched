@@ -1,7 +1,7 @@
 {
   "name": "Extension Registry",
   "description": "Extension package index.",
-  "updatedAt": "2026-12-25T01:05:29.000Z",
+  "updatedAt": "2026-12-25T01:37:47.000Z",
   "plugins": [
     {
       "id": "sollin.plugin.lx_loader",
@@ -220,19 +220,7 @@
       "sha256": "679bce60654d3ed889b0695652435d12f5614497c9ec93971addae01663fd130",
       "minApiVersion": "2",
       "slpUrl": "platform-ximalaya.slp"
-    },
-    {
-      "id": "sollin.plugin.applepodcast",
-      "name": "Apple Podcasts",
-      "version": "3.0.1",
-      "category": "播客平台 SDK",
-      "description": "Apple Podcasts 官方公开源：iTunes 搜索/查询取 feed，RSS enclosure 取公开音频直链；发现页接入 Apple 公开榜单与编辑板块（逐块隔离降级）。",
-      "author": "Sollin Community",
-      "sha256": "ed247f1625011c51b993732ae741b5ebf3a8ac40dd91e811889ee8750f8ff291",
-      "minApiVersion": 1,
-      "slpUrl": "platform-applepodcast.slp"
-    },
-    {
+    },    {
       "id": "sollin.plugin.platform_fanshu",
       "name": "帆书（樊登读书）",
       "version": "3.0.2",
@@ -286,17 +274,5 @@
       "sha256": "b4e7d8a61e64129cee55bbf0533a5be98cd48edb1af3e7b2caaba72152f23ddc",
       "minApiVersion": 1,
       "slpUrl": "platform-podcast-rss.slp"
-    },
-    {
-      "id": "sollin.plugin.platform_news",
-      "name": "听新闻",
-      "version": "1.2.1",
-      "category": "新闻播客点播",
-      "description": "新闻播客点播：联合国新闻/新闻酸菜馆/鹤洞每日新闻，内置 MP3/M4A 点播音频、可完整缓冲不卡顿（近期活跃更新源）",
-      "author": "Community",
-      "sha256": "aa4a078df3b729e93389d7b97360fad2e06d4533f5c27da92c4724c197e0afe6",
-      "minApiVersion": 1,
-      "slpUrl": "platform-news.slp"
-    }
-  ]
+    }  ]
 }

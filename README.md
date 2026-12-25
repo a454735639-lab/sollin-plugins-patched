@@ -949,3 +949,15 @@ https://raw.githubusercontent.com/<你的用户名>/<仓库名>/main/repo.json
   - 本地 CI 等价校验（`repo.json` ↔ `.slp` sha256 ↔ `src/manifest` 三相一致 + 无缺失包 + 无未登记 `.slp`）：**PASS（27 条目，0 问题）**。
   - 重复性审计：剩余 27 个插件无重复 `id`、无重叠 `homeSections`、无同名 `libraryTab`；`supportedSources` 仅 `lx_loader` 与 kw/kg/tx/wy/mg 五个平台插件共享，而 `lx_loader` 未声明 `catalog`/`search`、无 `homeSections`，属音源解析角色，非重复。
 - **打包**：`platform-kw.slp`、`platform-kg.slp`、`creative-nature.slp` 按 `src/` 重打（保持原条目顺序与时间戳），sha256 已刷新；`repo.json` 的 `updatedAt` 同步。
+
+### 5.88 按用户要求下架「听新闻」与「Apple Podcasts」（2026-12-25）
+
+- **需求**：用户不再需要这两个插件，要求从注册表与源码中彻底清理。
+- **下架清单**：
+  - `platform-news`（`sollin.plugin.platform_news` v1.2.1，源 `news`，名称「听新闻」）
+  - `platform-applepodcast`（`sollin.plugin.applepodcast` v3.0.1，源 `applepodcast`）
+  - 三者同步删除：`repo.json` 条目、根目录 `.slp`、`src/<plugin>/`。
+- **交叉引用核查**：全量扫描 25 个剩余 manifest 的 `supportedSources`，无任何插件引用 `news` 或 `applepodcast`，删除不会造成源解析断链。
+- **保留**：同属播客/电台方向的 `platform-podcast-rss`（`sollin.plugin.podcast_rss` v1.1.0，源 `podcast`，名称「声浪播客」）与 `global-radio`（源 `radio`）未在本次范围内，保持原样。
+- **验证**：本地 CI 等价校验 **PASS（25 条目，0 问题）**；根目录 `.slp` 25 个、`src/` 25 个目录、`repo.json` 25 个条目三相一致；重复性审计无重复 `id`、无重叠 `homeSections`、无同名 `libraryTab`。
+- **恢复方式**：如需取回，从本次提交之前的 git 版本检出即可。
