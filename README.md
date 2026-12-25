@@ -1173,6 +1173,58 @@ https://raw.githubusercontent.com/<你的用户名>/<仓库名>/main/repo.json
   - `test-bili-back.js` 10/10、`test-bili-single-page.js` 8/8、`test-bili-web-login.js` 21/21
   - `test-pod-nav.js` 23/23（async-kv / sync-kv 各一遍）、`test-xm-channel.js` 10/10、`test-xm-back.js` 12/12
   - `collision-audit.js`：无重复 id、无重叠 homeSections、无同名 libraryTab
+
+### 5.102 新增 source-musicfree-bridge 1.0.0：把 MusicFree 音源接进 Sollin（2026-12-26）
+
+- **背景**：用户想用 `https://hebijunge.github.io/musicfree-plugins/sub/padao/radio.json` 里的
+  FM / 有声书 / 电台音源，但导入失败。查明是**格式不符**：该文件是 **MusicFree 插件订阅**
+  （`{desc, plugins:[{name,url,version}]}`，脚本为 `*.plugin.js`，API 是 `getMediaSource` / `getTopLists`），
+  而 `lx-source-loader` 只认洛雪 LX 脚本（`lx.on('request')` + `inited.sources`）。
+- **可行性验证**（`sollin-review/mf-*.js`）：把 11 个脚本全抓下来在 Node 里跑，发现它们是**标准 CommonJS 模块**，
+  依赖面极窄 —— 9 个只要 `axios`，1 个要 `axios+cheerio`，1 个要 `axios+crypto-js+qs+big-integer`。
+  只要提供 `axios` 垫片，搜索 10/11 可用、取流 4 个可直接出链。
+- **新增插件** `sollin.plugin.musicfree_bridge`（`source-musicfree-bridge` 1.0.0）：
+  1. **`axios` / `fetch` 垫片**：全部映射到 `host.net.request`，支持 `params` / `baseURL` /
+     `Content-Type: application/x-www-form-urlencoded` / `validateStatus` / `interceptors` 空实现。
+  2. **二进制视图**：`responseType: 'arraybuffer'` 返回 `Uint8Array`，满足 MusicFree 取流脚本的音频头校验
+     （此前返回字符串导致「响应体过短(0B)」）。
+  3. **`AbortController` / `AbortSignal.timeout` 垫片**：宿主缺这两个全局时给最小实现，
+     避免「AbortSignal is not defined」。
+  4. **脚本加载**：`new Function('module','exports','require','console','axios','fetch','process',...)`
+     直接执行，`require('axios')` 返回垫片；`cheerio` / `crypto-js` / `qs` / `big-integer` 返回宽容 Proxy
+     并在导入时**标记 `unsupportedDeps`**（这类脚本导入会成功但取流会失败，UI 上会写明）。
+  5. **导入**：贴订阅 JSON（`plugins` / `sources` / `list` 三种键都认）可一次导入全部；贴单个 `*.plugin.js` 只导一个。
+     已导入脚本存 KV，可逐条启停 / 全部更新 / 全部清空。
+  6. **钩子映射**：`search`（跨所有启用音源聚合，`type` 按各脚本 `supportedSearchType` 自动降级）→
+     `tracks` / `albums`；`getHomeSections` → 各音源 `getTopLists` 转 chips；`invokeAction`
+     的 `mfOpenAlbum` → `getAlbumInfo` 展开成 media_list；`resolveStream` → `getMediaSource`
+     按音质档位逐个回退；`getLyrics` → `getLyric`。
+  7. **原始条目透传**：MusicFree 的 `getMediaSource` 常依赖条目完整字段，因此把原始 item 存进
+     `pluginExtra.mfItem` 并在取流时原样回传（这是荔枝FM / 蜻蜓FM 能取到链的关键）。
+  8. 末尾同样带 `NAV-FLAT`（补 `replacePage` + 稳定 page.id）。
+- **实测结果**（真实网络，`mf-stream-check.js` / `mf-album-check.js`）：
+  | 音源 | 平台 id | 搜索 | 取流 |
+  |---|---|---|---|
+  | CCTV听音 | `cctv` | 20 | **4/4** m3u8 |
+  | 荔枝FM | `lizhi` | 12 | **4/4** mp3 |
+  | 蜻蜓FM | `qingting` | 29 | **4/4** mp3 |
+  | 番茄畅听 | `fanqie` | 20 | **4/4** |
+  | 懒人听书 | `lrts` | 20（专辑） | **专辑 50 集 → OK** |
+  | 博看听书 | `bookan` | 20（专辑） | **专辑 26 集 → OK** |
+  | 猫耳FM | `猫耳FM` | 30 | 1/4（其余会员限定） |
+  | 番茄畅听·有声书 | `fanqie-audio` | 20（专辑） | 1 集 / 取流失败（付费） |
+  | 喜马拉雅 | `ximalaya` | 10 | 1/4（已有原生 `platform-ximalaya`） |
+  | 相声评书 | — | 0 | 需 cheerio，**不支持** |
+  | 网易云电台 | — | — | 需 crypto-js/qs/big-integer；已有 `platform-wy` 覆盖 |
+- **验证**：
+  - `node --check` PASS。
+  - 新增 `test-mf-bridge.js` **15/15 PASS**：订阅导入 11/11、正确标记 unsupportedDeps、管理页渲染、
+    首页榜单 chips、跨音源搜索（110 首 / 100 专辑）、取流、专辑页、未知 action 不崩。
+  - 回归：`audit-final` PASS（26 插件三相一致）、`verify-repo` PASS（26 条目 0 问题）、
+    `verify-nav-all` 473 分支 / 169 page / **0 异常**、`test-load-all` 26 插件 0 问题、
+    其余 6 套 + `test-pager-generic` 18 插件全 PASS。
+- **打包**：`source-musicfree-bridge.slp` 12329 B，sha256
+  `1e25f4863df334a190d507875e4545d661dd5d23294265138ac1a13d33158e8f`，`repo.json` 已登记（第 26 条）。
 - **打包**：`platform-ximalaya.slp` 按 `src/` 重打，sha256
   `ce3a8e05eb9e2cdc75dbecc6691e33a4a97e1fa956f165cefb16ca297ff90020`；`repo.json` 版本 3.1.1、`minApiVersion` 保持数字 `1`。
 

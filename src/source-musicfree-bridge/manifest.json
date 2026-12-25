@@ -1,0 +1,59 @@
+{
+  "id": "sollin.plugin.musicfree_bridge",
+  "name": "MusicFree 音源桥接",
+  "version": "1.0.0",
+  "apiVersion": 1,
+  "description": "把 MusicFree 插件（*.plugin.js）跑在 Sollin 里：内置 axios / fetch 垫片，支持按订阅地址或单脚本直链批量导入，映射搜索、榜单、专辑、取流与歌词。适用于番茄畅听、懒人听书、蜻蜓FM、猫耳FM、荔枝FM、CCTV听音等只依赖 axios 的音源。",
+  "author": "Community",
+  "entry": "main.js",
+  "supportedSources": [
+    "mf"
+  ],
+  "capabilities": [
+    "catalog",
+    "search",
+    "mediaResolver",
+    "lyricProvider",
+    "librarySource",
+    "uiExtension"
+  ],
+  "permissions": [
+    "network:any",
+    "storage:kv",
+    "stream:proxy",
+    "ui:mount",
+    "ui:sheet"
+  ],
+  "settingsSchema": [
+    {
+      "key": "scriptImportUrl",
+      "type": "url",
+      "label": "MusicFree 订阅 / 脚本直链",
+      "placeholder": "https://example.com/radio.json 或 https://example.com/xxx.plugin.js",
+      "helperText": "填订阅 JSON 可一次导入其中全部音源；填单个 *.plugin.js 直链只导入一个。",
+      "required": false,
+      "secret": false
+    },
+    {
+      "key": "defaultQuality",
+      "type": "segmented",
+      "label": "默认音质",
+      "helperText": "取流时优先尝试的档位；脚本不支持的档位会自动回退。",
+      "required": false,
+      "secret": false,
+      "options": [
+        "highest",
+        "64k",
+        "128k",
+        "320k"
+      ],
+      "defaultValue": "highest"
+    }
+  ],
+  "ui": {
+    "libraryTab": {
+      "title": "MF 音源",
+      "icon": "bolt"
+    }
+  }
+}
