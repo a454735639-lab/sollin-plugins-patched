@@ -1074,6 +1074,19 @@ https://raw.githubusercontent.com/<你的用户名>/<仓库名>/main/repo.json
     CI 等价校验 + schema 闸门 **PASS（25 条目，0 问题）**。
 - **打包**：`bili33333-merged.slp` 按 `src/` 重打，sha256
   `4e83118d28bac3cdb952c4e15170817ed3f1725ff8f54e518831bc40e8b938dd`。
+
+### 5.98 lx_loader 2.2.7→2.3.1：避免切源后版本倒挂（2026-12-25）
+
+- **背景**：核对上游 `114514.goood.de5.net/repo.json`（22 条目，updatedAt 2026-12-19）与本镜像（25 条目）时发现，
+  其余 20 个共有插件本镜像版本均高于上游，**唯独 `sollin.plugin.lx_loader` 上游 2.3.0 > 镜像 2.2.7**。
+  若客户端把仓库地址切到本镜像，该插件会被判定为降级而不更新。
+- **处理**：仅把版本号抬至 `2.3.1`（高于上游 2.3.0）并重打 `.slp`、刷新 `repo.json` sha256。
+  注：代码内容仍为 2.2.5 基线 + 本镜像补丁，**未合并上游 2.3.0 的新功能**；若后续需要，可单独对上游 2.3.0 做一次代码合并。
+- **切换地址完整影响**（上游 → 镜像）：
+  - 共有 21 个插件：20 个升级，lx_loader 按 2.3.1 升级（不再倒挂）
+  - 只在上游：`sollin.plugin.platform_bili` v2.1.0 → 镜像不再提供，改由 `sollin.plugin.bili33333` v3.1.0 承接（**不同 id，需要重新登录一次 B 站**；若旧插件未卸载会两者抢 `bili` 源）
+  - 只在镜像（新装 4 个）：`platform_ximalaya` 3.1.3、`platform_fanshu` 3.0.4、`bili33333` 3.1.0、`podcast_rss` 1.1.2
+- **验证**：本地 CI 等价校验 + schema 闸门 **PASS（25 条目，0 问题）**。
 - **打包**：`platform-ximalaya.slp` 按 `src/` 重打，sha256
   `ce3a8e05eb9e2cdc75dbecc6691e33a4a97e1fa956f165cefb16ca297ff90020`；`repo.json` 版本 3.1.1、`minApiVersion` 保持数字 `1`。
 
