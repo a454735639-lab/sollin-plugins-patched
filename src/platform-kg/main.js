@@ -7,6 +7,10 @@
   const KG_TOKEN_IV = 'f063102053fd75b8';
   const KG_UA = 'Android15-1070-11083-46-0-DiscoveryDRADProtocol-wifi';
   const KG_RENEW_TTL_SEC = 7 * 24 * 3600;
+  /* 明文 HTTP 保留清单（服务端证书主机名不匹配，HTTPS 校验必然失败，非插件可修）：
+     mobilecdnbj.kugou.com / www2.kugou.kugou.com（返回 CDN 默认证书 default.chinanetcenter.com）、
+     everydayrec.service.kugou.com / login.user.kugou.com（证书仅 *.kugou.com，不覆盖三级域名）。
+     其余 endpoint 已全部走 HTTPS；如需变更请先用真实请求验证证书链。 */
 
   const KG_LOGIN_PUBLIC_KEY =
     '-----BEGIN PUBLIC KEY-----\n' +
@@ -1515,7 +1519,7 @@
       chunks.map(async slice => {
         try {
           const resp = await host.net.request({
-            url: 'http://gateway.kugou.com/v2/album_audio/audio',
+            url: 'https://gateway.kugou.com/v2/album_audio/audio',
             method: 'POST',
             headers: {
               'Content-Type': 'application/json',
@@ -3754,7 +3758,7 @@
 
   async function fetchKgArtistInfo(singerId) {
     const resp = await host.net.request({
-      url: 'http://mobiles.kugou.com/api/v5/singer/info?singerid=' + encodeURIComponent(String(singerId)),
+      url: 'https://mobiles.kugou.com/api/v5/singer/info?singerid=' + encodeURIComponent(String(singerId)),
       method: 'GET'
     });
     const d = (resp.body && resp.body.data) || null;
@@ -3782,7 +3786,7 @@
       return cachedKgArtistSongs[idStr];
     }
     const resp = await host.net.request({
-      url: 'http://mobiles.kugou.com/api/v5/singer/song?singerid=' + encodeURIComponent(idStr) + '&page=1&pagesize=50',
+      url: 'https://mobiles.kugou.com/api/v5/singer/song?singerid=' + encodeURIComponent(idStr) + '&page=1&pagesize=50',
       method: 'GET'
     });
     const info = (resp.body && resp.body.data && resp.body.data.info) || [];
@@ -3796,7 +3800,7 @@
     if (!idStr) return [];
     try {
       const resp = await host.net.request({
-        url: 'http://mobiles.kugou.com/api/v5/singer/album?singerid=' + encodeURIComponent(idStr) + '&page=1&pagesize=12',
+        url: 'https://mobiles.kugou.com/api/v5/singer/album?singerid=' + encodeURIComponent(idStr) + '&page=1&pagesize=12',
         method: 'GET'
       });
       const info = (resp.body && resp.body.data && resp.body.data.info) || [];
@@ -3819,7 +3823,7 @@
       return cachedKgAlbumDetail[idStr];
     }
     const resp = await host.net.request({
-      url: 'http://mobiles.kugou.com/api/v3/album/song?version=9108&albumid=' + encodeURIComponent(idStr) + '&plat=0&pagesize=100&area_code=0&page=1&with_res_tag=0',
+      url: 'https://mobiles.kugou.com/api/v3/album/song?version=9108&albumid=' + encodeURIComponent(idStr) + '&plat=0&pagesize=100&area_code=0&page=1&with_res_tag=0',
       method: 'GET'
     });
     const info = (resp.body && resp.body.data && resp.body.data.info) || [];
@@ -4017,7 +4021,7 @@
       } else {
         try {
           const resp = await host.net.request({
-            url: 'http://gateway.kugou.com/v2/album_audio/audio',
+            url: 'https://gateway.kugou.com/v2/album_audio/audio',
             method: 'POST',
             timeoutMs: 10000,
             headers: {
@@ -4416,7 +4420,7 @@
 
       if (searchType === 'playlist' || searchType === 'songlist') {
         const resp = await host.net.request({
-          url: 'http://msearchretry.kugou.com/api/v3/search/special?keyword=' + encodeURIComponent(q) + '&page=' + page + '&pagesize=' + limit + '&showtype=10&filter=0&version=7910&sver=2',
+          url: 'https://msearchretry.kugou.com/api/v3/search/special?keyword=' + encodeURIComponent(q) + '&page=' + page + '&pagesize=' + limit + '&showtype=10&filter=0&version=7910&sver=2',
           method: 'GET'
         });
         const data = (resp.body && resp.body.data) || {};
@@ -4511,7 +4515,7 @@
       }
 
       const resp = await host.net.request({
-        url: 'http://songsearch.kugou.com/song_search_v2?platform=AndroidFilter&iscorrection=1&keyword=' + encodeURIComponent(q) + '&hifiquality=0&pagesize=' + limit + '&PrivilegeFilter=0&page=' + page,
+        url: 'https://songsearch.kugou.com/song_search_v2?platform=AndroidFilter&iscorrection=1&keyword=' + encodeURIComponent(q) + '&hifiquality=0&pagesize=' + limit + '&PrivilegeFilter=0&page=' + page,
         method: 'GET'
       });
       const data = (resp.body && resp.body.data) || {};
@@ -4919,7 +4923,7 @@
             .map(k => encodeURIComponent(k) + '=' + encodeURIComponent(dlParams[k]))
             .join('&');
           const dlResp = await host.net.request({
-            url: 'http://lyrics.kugou.com/download?' + dlQs,
+            url: 'https://lyrics.kugou.com/download?' + dlQs,
             method: 'GET',
             headers: commonHeaders
           });
@@ -4951,13 +4955,13 @@
 
       // 2. Fallback: legacy krcs.kugou.com LRC search
       const searchResp = await host.net.request({
-        url: 'http://krcs.kugou.com/search?ver=1&man=yes&client=mobi&keyword=' + encodeURIComponent(track.title || '') + '&hash=' + encodeURIComponent(hash),
+        url: 'https://krcs.kugou.com/search?ver=1&man=yes&client=mobi&keyword=' + encodeURIComponent(track.title || '') + '&hash=' + encodeURIComponent(hash),
         method: 'GET'
       });
       const cand = (searchResp.body && searchResp.body.candidates && searchResp.body.candidates[0]) || null;
       if (!cand) return null;
       const dlResp = await host.net.request({
-        url: 'http://lyrics.kugou.com/download?ver=1&client=pc&id=' + encodeURIComponent(cand.id) + '&accesskey=' + encodeURIComponent(cand.accesskey) + '&fmt=lrc&charset=utf8',
+        url: 'https://lyrics.kugou.com/download?ver=1&client=pc&id=' + encodeURIComponent(cand.id) + '&accesskey=' + encodeURIComponent(cand.accesskey) + '&fmt=lrc&charset=utf8',
         method: 'GET'
       });
       const content = dlResp.body && dlResp.body.content;

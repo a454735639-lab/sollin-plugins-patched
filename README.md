@@ -931,3 +931,21 @@ https://raw.githubusercontent.com/<你的用户名>/<仓库名>/main/repo.json
 - **验证**：`test_emby_adapter.cjs` 31 项全过（Navidrome 回归 + Emby 登录/令牌缓存/曲库/搜索/详情/封面/播放 URL/mimeType/401 重登/bodyText/错误页）。
 - **实测说明**：用户在 CC Play（ccemby.eu.org，Emby 4.8.10.0）登录成功，但诊断显示该站 `Audio=0 / MusicVideo=0 / Video=8626`，音乐实为普通视频文件、Emby 协议层无音频曲目可播——属服务器内容形态问题，非插件缺陷。用户决定停止深诊断、以 1.4.2 发布。对有标准音乐库的 Emby/Navidrome 服务器，本版适配可用。
 - **打包**：根目录平铺（main.js/manifest.json），slp 16576 B，sha256 `f09dbc318d62c8dfeb358abbf5bd858019a6bdc12b258f9b2d977efa7dd8e89e`；repo.json 条目版本 1.4.2、src/README 版本表同步。
+
+### 5.87 清理明文 HTTP、多余权限与重复插件（2026-12-25）
+
+- **背景**：对 27 个插件做全量静态审查 + 真网端点实测，发现三类系统性欠账：①kw/kg 明文 HTTP 未清干净，且与本文档 5.3 的 HTTPS 补丁宣称矛盾；②`platform-bili` 与 `bili33333-merged` 重复上架、抢同一个 `bili` 源；③注册表收录 `platform-podcast-rss` 但 `src/` 下无源码。
+- **platform_kw 1.6.6→1.6.7**：21 处 `http://` 全部升 `https://`（19 个请求 URL + 2 个 Referer），文件内已零明文。该补丁在后续合并作者上游代码时被覆盖回退，本次重新落实。
+  - **实测依据**：`kbangserver` / `wapi` / `mobileinterfaces` / `qukudata` / `search` / `nplserver` / `hotword` / `m.kuwo.cn` / `kuwo.cn` 共 14 个端点走 HTTPS 全部 200 且返回真实数据（榜单、标签、分类、热词、歌单详情、歌词）。
+- **platform_kg 1.11.7→1.11.8**：11 处 `http://` 升 `https://`（`gateway`×2、`mobiles`×4、`msearchretry`、`songsearch`、`lyrics`×2、`krcs`）。
+  - **保留明文 12 处**（服务端证书主机名不匹配，HTTPS 校验必然失败，插件层无解，已在源码顶部加「明文 HTTP 保留清单」注释固化）：`mobilecdnbj.kugou.com`、`www2.kugou.kugou.com`（返回 CDN 默认证书 `CN=default.chinanetcenter.com`）、`everydayrec.service.kugou.com`、`login.user.kugou.com`（证书仅 `*.kugou.com`，不覆盖三级域名）。
+- **creative-nature 1.0.0→1.0.1**：删除未使用的 `network:any`。该插件 73 行、零 `host.net.request`，仅渲染静态图片/视频 URL，权限收窄为 `ui:mount, ui:layout, ui:sheet, media:video`。
+- **platform-podcast-rss 源码补齐**：从 `platform-podcast-rss.slp` 还原 `main.js`/`manifest.json`/`icon.png`/`README.md` 到 `src/`，消除「有包无源码」，恢复其可补丁性。
+- **下架 platform-bili 2.0.6**：与 `bili33333-merged` 3.0.1 重复——两者 `supportedSources` 均为 `bili`，且 `homeSections` 有 4 个同名 ID（`bili.home.hero`/`quick`/`rank`/`latest`）会互相覆盖。逐项 diff 确认 `platform-bili` 在 `capabilities`、`permissions`、`settingsSchema` 上**无任何独有项**（3738 行 ⊆ 6629 行），属纯重复。删除 `platform-bili.slp` + `src/platform-bili/` + `repo.json` 条目，git 历史可恢复。
+  - **影响**：`bili33333-merged` 的 `minApiVersion` 为 2，API v1 宿主将不再有 B 站插件可选；如需恢复，从 git 取回该提交前的版本即可。
+- **platform-ximalaya**：`repo.json` 的 `minApiVersion` 1→2，与 manifest 内 `apiVersion: 2` 对齐（原两处声明矛盾）。
+- **验证**：
+  - `node --check` 全部改动文件 PASS。
+  - 本地 CI 等价校验（`repo.json` ↔ `.slp` sha256 ↔ `src/manifest` 三相一致 + 无缺失包 + 无未登记 `.slp`）：**PASS（27 条目，0 问题）**。
+  - 重复性审计：剩余 27 个插件无重复 `id`、无重叠 `homeSections`、无同名 `libraryTab`；`supportedSources` 仅 `lx_loader` 与 kw/kg/tx/wy/mg 五个平台插件共享，而 `lx_loader` 未声明 `catalog`/`search`、无 `homeSections`，属音源解析角色，非重复。
+- **打包**：`platform-kw.slp`、`platform-kg.slp`、`creative-nature.slp` 按 `src/` 重打（保持原条目顺序与时间戳），sha256 已刷新；`repo.json` 的 `updatedAt` 同步。

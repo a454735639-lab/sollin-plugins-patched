@@ -927,7 +927,7 @@
 
     // Fallback: legacy kbangserver
     const resp = await host.net.request({
-      url: 'http://kbangserver.kuwo.cn/ksong.s?from=pc&fmt=json&pn=' + (pg - 1) + '&rn=200&type=bang&data=content&id=' + encodeURIComponent(idStr) + '&show_copyright_off=0&pcmp4=1&isbang=1',
+      url: 'https://kbangserver.kuwo.cn/ksong.s?from=pc&fmt=json&pn=' + (pg - 1) + '&rn=200&type=bang&data=content&id=' + encodeURIComponent(idStr) + '&show_copyright_off=0&pcmp4=1&isbang=1',
       method: 'GET'
     });
     const list = (resp.body && resp.body.musiclist) || [];
@@ -951,11 +951,11 @@
     try {
       const [hotResp, allResp] = await Promise.all([
         host.net.request({
-          url: 'http://wapi.kuwo.cn/api/pc/classify/playlist/getRcmTagList?loginUid=0&loginSid=0&appUid=76039576',
+          url: 'https://wapi.kuwo.cn/api/pc/classify/playlist/getRcmTagList?loginUid=0&loginSid=0&appUid=76039576',
           method: 'GET'
         }).catch(() => null),
         host.net.request({
-          url: 'http://wapi.kuwo.cn/api/pc/classify/playlist/getTagList?cmd=rcm_keyword_playlist&user=0&prod=kwplayer_pc_9.0.5.0&vipver=9.0.5.0&source=kwplayer_pc_9.0.5.0&loginUid=0&loginSid=0&appUid=76039576',
+          url: 'https://wapi.kuwo.cn/api/pc/classify/playlist/getTagList?cmd=rcm_keyword_playlist&user=0&prod=kwplayer_pc_9.0.5.0&vipver=9.0.5.0&source=kwplayer_pc_9.0.5.0&loginUid=0&loginSid=0&appUid=76039576',
           method: 'GET'
         }).catch(() => null)
       ]);
@@ -999,11 +999,11 @@
 
     let url;
     if (!id) {
-      url = 'http://wapi.kuwo.cn/api/pc/classify/playlist/getRcmPlayList?loginUid=0&loginSid=0&appUid=76039576&pn=' + pg + '&rn=' + limit + '&order=' + encodeURIComponent(sId);
+      url = 'https://wapi.kuwo.cn/api/pc/classify/playlist/getRcmPlayList?loginUid=0&loginSid=0&appUid=76039576&pn=' + pg + '&rn=' + limit + '&order=' + encodeURIComponent(sId);
     } else if (type === '10000') {
-      url = 'http://wapi.kuwo.cn/api/pc/classify/playlist/getTagPlayList?loginUid=0&loginSid=0&appUid=76039576&pn=' + pg + '&id=' + encodeURIComponent(id) + '&rn=' + limit;
+      url = 'https://wapi.kuwo.cn/api/pc/classify/playlist/getTagPlayList?loginUid=0&loginSid=0&appUid=76039576&pn=' + pg + '&id=' + encodeURIComponent(id) + '&rn=' + limit;
     } else {
-      url = 'http://mobileinterfaces.kuwo.cn/er.s?type=get_pc_qz_data&f=web&id=' + encodeURIComponent(id) + '&prod=pc';
+      url = 'https://mobileinterfaces.kuwo.cn/er.s?type=get_pc_qz_data&f=web&id=' + encodeURIComponent(id) + '&prod=pc';
     }
 
     const resp = await host.net.request({ url, method: 'GET' });
@@ -1076,7 +1076,7 @@
     if (digest === '5') {
       try {
         const nodeResp = await host.net.request({
-          url: 'http://qukudata.kuwo.cn/q.k?op=query&cont=ninfo&node=' + encodeURIComponent(id) + '&pn=0&rn=1&fmt=json&src=mbox&level=2',
+          url: 'https://qukudata.kuwo.cn/q.k?op=query&cont=ninfo&node=' + encodeURIComponent(id) + '&pn=0&rn=1&fmt=json&src=mbox&level=2',
           method: 'GET'
         });
         const child = nodeResp.body && nodeResp.body.child && nodeResp.body.child[0];
@@ -1086,7 +1086,7 @@
 
     if (digest === '13') {
       const resp = await host.net.request({
-        url: 'http://search.kuwo.cn/r.s?pn=' + (pg - 1) + '&rn=' + PLAYLIST_PAGE_SIZE + '&albumid=' + encodeURIComponent(id) + '&stype=albuminfo&show_copyright_off=0&alflac=1&pcmp4=1&encoding=utf8&plat=pc&vipver=MUSIC_9.1.0.0_BCS2&devid=38668888&newver=1&pcjson=1',
+        url: 'https://search.kuwo.cn/r.s?pn=' + (pg - 1) + '&rn=' + PLAYLIST_PAGE_SIZE + '&albumid=' + encodeURIComponent(id) + '&stype=albuminfo&show_copyright_off=0&alflac=1&pcmp4=1&encoding=utf8&plat=pc&vipver=MUSIC_9.1.0.0_BCS2&devid=38668888&newver=1&pcjson=1',
         method: 'GET'
       });
       const body = resp.body || {};
@@ -1121,7 +1121,7 @@
         }
       }
       const resp = await host.net.request({
-        url: 'http://nplserver.kuwo.cn/pl.svc?op=getlistinfo&pid=' + encodeURIComponent(id) + '&pn=' + (pg - 1) + '&rn=' + PLAYLIST_PAGE_SIZE + '&encode=utf8&keyset=pl2012&identity=kuwo&pcmp4=1&vipver=MUSIC_9.0.5.0_W1&newver=1',
+        url: 'https://nplserver.kuwo.cn/pl.svc?op=getlistinfo&pid=' + encodeURIComponent(id) + '&pn=' + (pg - 1) + '&rn=' + PLAYLIST_PAGE_SIZE + '&encode=utf8&keyset=pl2012&identity=kuwo&pcmp4=1&vipver=MUSIC_9.0.5.0_W1&newver=1',
         method: 'GET'
       });
       const body = resp.body || {};
@@ -1872,7 +1872,7 @@
       return cachedKwAlbumDetail[idStr];
     }
     const resp = await host.net.request({
-      url: 'http://search.kuwo.cn/r.s?pn=0&rn=200&stype=albuminfo&albumid=' + encodeURIComponent(idStr) + '&show_copyright_off=0&encoding=utf8&vipver=MUSIC_9.1.0',
+      url: 'https://search.kuwo.cn/r.s?pn=0&rn=200&stype=albuminfo&albumid=' + encodeURIComponent(idStr) + '&show_copyright_off=0&encoding=utf8&vipver=MUSIC_9.1.0',
       method: 'GET'
     });
     const body = parseLooseKuwoJson(resp);
@@ -1909,7 +1909,7 @@
     if (artistId) {
       try {
         const resp = await host.net.request({
-          url: 'http://search.kuwo.cn/r.s?stype=artist2music&artistid=' + encodeURIComponent(String(artistId)) + '&pn=0&rn=50&encoding=utf8&rformat=json',
+          url: 'https://search.kuwo.cn/r.s?stype=artist2music&artistid=' + encodeURIComponent(String(artistId)) + '&pn=0&rn=50&encoding=utf8&rformat=json',
           method: 'GET'
         });
         const body = parseLooseKuwoJson(resp);
@@ -1928,7 +1928,7 @@
     }
     if (!list.length && artistName) {
       const resp = await host.net.request({
-        url: 'http://search.kuwo.cn/r.s?client=kt&all=' + encodeURIComponent(String(artistName)) + '&pn=0&rn=30&uid=794762570&ver=kwplayer_ar_9.2.2.1&vipver=1&show_copyright_off=1&newver=1&ft=music&cluster=0&strategy=2012&encoding=utf8&rformat=json&vermerge=1&mobi=1&issubtitle=1',
+        url: 'https://search.kuwo.cn/r.s?client=kt&all=' + encodeURIComponent(String(artistName)) + '&pn=0&rn=30&uid=794762570&ver=kwplayer_ar_9.2.2.1&vipver=1&show_copyright_off=1&newver=1&ft=music&cluster=0&strategy=2012&encoding=utf8&rformat=json&vermerge=1&mobi=1&issubtitle=1',
         method: 'GET'
       });
       const body = parseLooseKuwoJson(resp);
@@ -2038,7 +2038,7 @@
 
       if (searchType === 'playlist' || searchType === 'songlist') {
         const resp = await host.net.request({
-          url: 'http://search.kuwo.cn/r.s?all=' + encodeURIComponent(q) + '&pn=' + (page - 1) + '&rn=' + limit + '&rformat=json&encoding=utf8&ver=mbox&vipver=MUSIC_8.7.7.0_BCS37&plat=pc&devid=28156413&ft=playlist&pay=0&needliveshow=0',
+          url: 'https://search.kuwo.cn/r.s?all=' + encodeURIComponent(q) + '&pn=' + (page - 1) + '&rn=' + limit + '&rformat=json&encoding=utf8&ver=mbox&vipver=MUSIC_8.7.7.0_BCS37&plat=pc&devid=28156413&ft=playlist&pay=0&needliveshow=0',
           method: 'GET'
         });
         const body = parseLooseKuwoJson(resp);
@@ -2067,7 +2067,7 @@
 
       if (searchType === 'album') {
         const resp = await host.net.request({
-          url: 'http://search.kuwo.cn/r.s?all=' + encodeURIComponent(q) + '&pn=' + (page - 1) + '&rn=' + limit + '&rformat=json&encoding=utf8&ft=album&cluster=0&strategy=2012&vipver=1',
+          url: 'https://search.kuwo.cn/r.s?all=' + encodeURIComponent(q) + '&pn=' + (page - 1) + '&rn=' + limit + '&rformat=json&encoding=utf8&ft=album&cluster=0&strategy=2012&vipver=1',
           method: 'GET'
         });
         const body = parseLooseKuwoJson(resp);
@@ -2100,7 +2100,7 @@
 
       if (searchType === 'artist' || searchType === 'singer') {
         const resp = await host.net.request({
-          url: 'http://search.kuwo.cn/r.s?all=' + encodeURIComponent(q) + '&pn=' + (page - 1) + '&rn=' + limit + '&rformat=json&encoding=utf8&ft=artist&cluster=0&strategy=2012&vipver=1',
+          url: 'https://search.kuwo.cn/r.s?all=' + encodeURIComponent(q) + '&pn=' + (page - 1) + '&rn=' + limit + '&rformat=json&encoding=utf8&ft=artist&cluster=0&strategy=2012&vipver=1',
           method: 'GET'
         });
         const body = parseLooseKuwoJson(resp);
@@ -2135,7 +2135,7 @@
       }
 
       const resp = await host.net.request({
-        url: 'http://search.kuwo.cn/r.s?client=kt&all=' + encodeURIComponent(q) + '&pn=' + (page - 1) + '&rn=' + limit + '&uid=794762570&ver=kwplayer_ar_9.2.2.1&vipver=1&show_copyright_off=1&newver=1&ft=music&cluster=0&strategy=2012&encoding=utf8&rformat=json&vermerge=1&mobi=1&issubtitle=1',
+        url: 'https://search.kuwo.cn/r.s?client=kt&all=' + encodeURIComponent(q) + '&pn=' + (page - 1) + '&rn=' + limit + '&uid=794762570&ver=kwplayer_ar_9.2.2.1&vipver=1&show_copyright_off=1&newver=1&ft=music&cluster=0&strategy=2012&encoding=utf8&rformat=json&vermerge=1&mobi=1&issubtitle=1',
         method: 'GET'
       });
       const body = parseLooseKuwoJson(resp);
@@ -2148,7 +2148,7 @@
     async getHotSearch() {
       try {
         const resp = await host.net.request({
-          url: 'http://hotword.kuwo.cn/hotword.s?prod=kwplayer_ar_9.3.0.1&corp=kuwo&newver=2&vipver=9.3.0.1&source=kwplayer_ar_9.3.0.1_40.apk&p2p=1&notrace=0&uid=0&plat=kwplayer_ar&rformat=json&encoding=utf8&tabid=1',
+          url: 'https://hotword.kuwo.cn/hotword.s?prod=kwplayer_ar_9.3.0.1&corp=kuwo&newver=2&vipver=9.3.0.1&source=kwplayer_ar_9.3.0.1_40.apk&p2p=1&notrace=0&uid=0&plat=kwplayer_ar&rformat=json&encoding=utf8&tabid=1',
           method: 'GET',
           headers: { 'User-Agent': 'Dalvik/2.1.0 (Linux; U; Android 9;)' }
         });
@@ -2171,7 +2171,7 @@
           url: 'https://tips.kuwo.cn/t.s?corp=kuwo&newver=3&p2p=1&notrace=0&c=mbox&w=' +
             encodeURIComponent(q) + '&encoding=utf8&rformat=json',
           method: 'GET',
-          headers: { Referer: 'http://www.kuwo.cn/' }
+          headers: { Referer: 'https://www.kuwo.cn/' }
         });
         const body = parseLooseKuwoJson(resp);
         const raw = Array.isArray(body.WORDITEMS) ? body.WORDITEMS : [];
@@ -2280,7 +2280,7 @@
 
       try {
         const resp = await host.net.request({
-          url: 'http://m.kuwo.cn/newh5/singles/songinfoandlrc?musicId=' + encodeURIComponent(rid) + '&t=' + Date.now(),
+          url: 'https://m.kuwo.cn/newh5/singles/songinfoandlrc?musicId=' + encodeURIComponent(rid) + '&t=' + Date.now(),
           method: 'GET',
           headers: { Referer: 'https://m.kuwo.cn/' }
         });
@@ -2290,9 +2290,9 @@
 
       try {
         const resp = await host.net.request({
-          url: 'http://kuwo.cn/openapi/v1/www/lyric/getlyric?musicId=' + encodeURIComponent(rid) + '&httpsStatus=1&plat=web_www&from=',
+          url: 'https://kuwo.cn/openapi/v1/www/lyric/getlyric?musicId=' + encodeURIComponent(rid) + '&httpsStatus=1&plat=web_www&from=',
           method: 'GET',
-          headers: { Referer: 'http://www.kuwo.cn/' }
+          headers: { Referer: 'https://www.kuwo.cn/' }
         });
         const lyric = parseKuwoLrcList(resp.body);
         if (lyric) return { lyric };

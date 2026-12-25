@@ -1,7 +1,7 @@
 {
   "name": "Extension Registry",
   "description": "Extension package index.",
-  "updatedAt": "2026-12-20T01:06:38.000Z",
+  "updatedAt": "2026-12-25T01:05:29.000Z",
   "plugins": [
     {
       "id": "sollin.plugin.lx_loader",
@@ -39,22 +39,22 @@
     {
       "id": "sollin.plugin.platform_kw",
       "name": "酷我音乐 (KW)",
-      "version": "1.6.6",
+      "version": "1.6.7",
       "category": "音乐平台 SDK",
       "description": "酷我曲库扩展，提供歌单广场、榜单、搜索与歌词（社区修复版：API 全链路 HTTPS）",
       "author": "Community",
-      "sha256": "10f097e45302530d276fe0ff6694efc87de876b61ee099a164b093291ca5d95c",
+      "sha256": "e2ead67cefe0ee4e1cab194c2f91670a8fdc0c6f3f508be7b684513ce2d5e795",
       "minApiVersion": 1,
       "slpUrl": "platform-kw.slp"
     },
     {
       "id": "sollin.plugin.platform_kg",
       "name": "酷狗音乐 (KG)",
-      "version": "1.11.7",
+      "version": "1.11.8",
       "category": "音乐平台 SDK",
       "description": "酷狗曲库扩展，支持账号登录、推荐、歌单、榜单与歌词",
       "author": "Community",
-      "sha256": "2151819079b2d8c2355f4e403aa9699636e168edfaa7ace533fdba8593f23d72",
+      "sha256": "ea6d9fab135ec596a5949755ca3e4a0368f5bc661a46b50158a946ab318304c1",
       "minApiVersion": 1,
       "slpUrl": "platform-kg.slp"
     },
@@ -123,19 +123,7 @@
       "sha256": "b7a01635cad885b5051a175c4590ca7b16699bc3b8cc3ee4fd007e02d89d89e0",
       "minApiVersion": 1,
       "slpUrl": "platform-sp.slp"
-    },
-    {
-      "id": "sollin.plugin.platform_bili",
-      "name": "哔哩哔哩音乐 (BILI)",
-      "version": "2.0.6",
-      "category": "音乐平台 SDK",
-      "description": "B站音乐区扩展：排行榜/推荐流无限续播/最新投稿/分类搜索/UP主与合集浏览/评论/多分P播放/扫码与Cookie登录",
-      "author": "Community",
-      "sha256": "b7329964238893b63580c09d3efbee8ce95e6490e05630506ebdbfbd972dcdcb",
-      "minApiVersion": 1,
-      "slpUrl": "platform-bili.slp"
-    },
-    {
+    },    {
       "id": "sollin.plugin.provider_webdav",
       "name": "WebDAV 云盘音乐",
       "version": "1.0.3",
@@ -230,7 +218,7 @@
       "category": "有声书平台 SDK",
       "description": "喜马拉雅听书改版（基于 1.2.5）：账号信息置顶首页，已登录时收起为小图标按钮、点开再展开；首页「发现分类」提供最热/免费/付费/最近更新四类官方榜单；内嵌搜索、专辑 ID 直开、按集数范围跳转（一次铺 20 段）、章节列表逐集在醒目位置标注免费/付费与明确的返回上一级。VIP 权益由账号本身决定，插件不绕过付费。（已移除新闻专区，恢复 2.4.4 原版功能）",
       "sha256": "679bce60654d3ed889b0695652435d12f5614497c9ec93971addae01663fd130",
-      "minApiVersion": 1,
+      "minApiVersion": "2",
       "slpUrl": "platform-ximalaya.slp"
     },
     {
@@ -269,11 +257,11 @@
     {
       "id": "sollin.demo.nature",
       "name": "微观放映室",
-      "version": "1.0.0",
+      "version": "1.0.1",
       "category": "视频与互动",
       "description": "点击封面打开自然短片选集，体验可交互的图文网格、列表和视频面板。",
       "author": "Community",
-      "sha256": "6deae84bae7f28087a40a2ede9dd5ded78f6d57ea3dffa32ce5aa566e509b66d",
+      "sha256": "660f46adf056ed881157b6804ac89f4107e42dafa11be537d131781ed17c9677",
       "minApiVersion": 2,
       "slpUrl": "creative-nature.slp"
     },
