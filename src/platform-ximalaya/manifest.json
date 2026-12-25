@@ -1,7 +1,7 @@
 {
   "id": "sollin.plugin.platform_ximalaya",
   "name": "喜马拉雅听书",
-  "version": "3.0.2",
+  "version": "3.1.0",
   "apiVersion": 2,
   "description": "喜马拉雅听书改版（基于 1.2.5）：账号信息置顶首页，已登录时收起为小图标按钮、点开再展开；首页「发现分类」提供最热/免费/付费/最近更新四类官方榜单；内嵌搜索、专辑 ID 直开、按集数范围跳转（一次铺 20 段）、章节列表逐集在醒目位置标注免费/付费与明确的返回上一级。VIP 权益由账号本身决定，插件不绕过付费。",
   "author": "Community",
@@ -56,6 +56,15 @@
           "label": "24K 省流"
         }
       ]
+    },
+    {
+      "key": "backInHeader",
+      "type": "toggle",
+      "label": "返回按钮放在页头（推荐）",
+      "helperText": "开启后子页只在顶部标题栏放一个返回按钮，长列表改为就地翻页。若你的宿主不显示标题栏返回按钮，关闭此开关即可改成页内「← 返回…」芯片。",
+      "defaultValue": true,
+      "required": false,
+      "secret": false
     }
   ],
   "ui": {

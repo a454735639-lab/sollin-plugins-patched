@@ -961,3 +961,35 @@ https://raw.githubusercontent.com/<你的用户名>/<仓库名>/main/repo.json
 - **保留**：同属播客/电台方向的 `platform-podcast-rss`（`sollin.plugin.podcast_rss` v1.1.0，源 `podcast`，名称「声浪播客」）与 `global-radio`（源 `radio`）未在本次范围内，保持原样。
 - **验证**：本地 CI 等价校验 **PASS（25 条目，0 问题）**；根目录 `.slp` 25 个、`src/` 25 个目录、`repo.json` 25 个条目三相一致；重复性审计无重复 `id`、无重叠 `homeSections`、无同名 `libraryTab`。
 - **恢复方式**：如需取回，从本次提交之前的 git 版本检出即可。
+
+### 5.89 ximalaya 3.0.2→3.1.0：换页统一成网易云模型，返回入口收敛为 1 个（2026-12-25）
+
+- **需求**：把换页方式统一成 `platform_wy`（网易云）那一套，这样就不必为每一页新增返回按钮。
+- **网易云模型是什么**：`platform_wy` 文件末尾的 `V3-UI-POLISH` wrapper（约 5.9 KB）——
+  任何 block 的 `items` 超过 `PAGE_SIZE` 就切片，其后插入 `chips_bar` 翻页条
+  （`← 上一页` / `第 n / m 页（共 X 首）` / `下一页 →`）；翻页走内置动作 `v3uiPage`
+  （`payload: { token, key, page }`），直接从 `pageCache` 重渲染同一页（`page.id` 带 `_v3p<n>` 后缀），
+  **不发网络请求、不压新页面栈**——所以不需要为每一页新增返回按钮。该 wrapper 在
+  am/jo/kg/kw/mg/sd/sp/tx/wy/yt 共 10 个插件里逐字节相同（5944 B，sha1 `06ce50f2be`）。
+- **本次试点（ximalaya）**：
+  1. **追加 `V3-UI-PAGER` wrapper**：与 wy 同源，两处按本插件调整——`PAGE_SIZE` 取 30
+     （对齐本插件既有 `PAGE_SIZE`），并**关闭「封面 3 列网格」改写**（播客卡片版式保持作者原样）。
+     随之失效的 `isCoverItem` / `isCoverBlock` 已删除，避免死代码。
+  2. **返回入口收敛**：新增设置项 `backInHeader`（`toggle`，默认开，可在宿主设置页直接切换，无需重打包）。
+     - 开：子页只在页头 `headerActions` 放**一个**原生返回按钮；`backBar()` 直接返回 `null`，
+       12 处页内「← 返回…」芯片调用点靠既有的 `.filter(Boolean)` / `if (x) blocks.push(x)` **自动跳过，零改动**。
+     - 关：回到旧行为（页内芯片 + 页头不放返回），用于适配不渲染 `headerActions` 的宿主。
+     - 两种模式互斥，任一种都只有 1 个返回入口，不会再出现 5.14 时代的 `FIX-DOUBLE-BACK`（页头+页内两个返回）。
+- **验证**：
+  - `node --check` PASS。
+  - `test-xm-pager.js` **19/19 PASS**：65 条列表切成 3 页（30/30/5）、第 1 页无「上一页」、第 3 页无「下一页」、
+    页码与总数文案、`v3uiPage` 翻页不触发作者业务代码、`page.id` 带 `_v3p2`、token 失效回落 toast、短页面不重复插条。
+  - `test-xm-back.js` **12/12 PASS**：两种模式下返回入口总数都恰为 1，`goBack` 动作与文案不变。
+  - 本地 CI 等价校验 **PASS（25 条目，0 问题）**；`.slp` 已重打、`repo.json` sha256 与版本已刷新。
+  - `actionId` 字面量集合未变（21 个，`goBack` 保留）；新增的 `v3uiPage` 只以变量 `PAGE_ACTION` 形式出现在 wrapper 内，与 wy 一致。
+- **未做（等真机确认后再铺开）**：其余 14 个缺 pager 的插件（`bili33333-merged`、`platform-bd`、`platform-fanshu`、
+  `platform-podcast-rss`、`provider-navidrome`、`provider-webdav`、`global-radio`、`lx-source-loader`、`creative-*` 6 个）
+  暂未追加 wrapper。先看 ximalaya 在宿主上的实际表现：若页头原生返回能稳定渲染，再按同一模式铺开；
+  若某些宿主不渲染 `headerActions`，把设置项 `backInHeader` 关掉即可一键回到页内芯片方案。
+- **打包**：`platform-ximalaya.slp` 按 `src/` 重打（保持原条目顺序与时间戳），sha256
+  `aa363c919eb0c057383d6aa26b3b6618630831e8448ece378508eb2ab52e638e`。
