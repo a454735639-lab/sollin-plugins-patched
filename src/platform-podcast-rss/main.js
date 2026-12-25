@@ -2234,3 +2234,125 @@
 
   globalThis.sollinPlugin = plugin;
 })();
+
+;/* V3-UI-PAGER: 长列表就地换页（与 platform-wy 同一实现，逐字节同源）。
+   任何 block 的 items 超过 PAGE_SIZE 时自动切片，并在其后插入 chips_bar 翻页条
+   （← 上一页 / 第 n / m 页 / 下一页 →）；翻页走内置动作 v3uiPage，直接从 pageCache
+   重渲染同一页（page.id 带 _v3p<n> 后缀），不发网络请求、不压新页面栈——
+   因此不需要为每一页新增返回按钮。作者业务代码零改动。 */
+(function () {
+  var p = globalThis.sollinPlugin;
+  if (!p || p.__v3UiPolish) return;
+  var PAGE_SIZE = 30;
+  var PAGE_ACTION = 'v3uiPage';
+  var MAX_ENTRIES = 24;
+  var pageCache = new Map();
+  var pageSeq = 0;
+
+  // 本插件不改写既有版式（网易云的「封面 3 列网格」只在音乐平台启用）
+  function normalizeBlock(b) {
+    return b;
+  }
+  function cloneBlock(b) {
+    var c = {};
+    for (var k in b) if (Object.prototype.hasOwnProperty.call(b, k)) c[k] = b[k];
+    return c;
+  }
+  function unitOf(b) {
+    var t = String(b.type || '');
+    if (t === 'media_list' || t === 'ranked_list') return ' 首';
+    if (t === 'dial_grid') return ' 个';
+    return ' 项';
+  }
+  function buildPager(key, cur, totalPages, total, unit, token) {
+    var chips = [];
+    if (cur > 1) chips.push({ id: key + '_prev', label: '← 上一页', selected: false, actionId: PAGE_ACTION, payload: { token: token, key: key, page: cur - 1 } });
+    chips.push({ id: key + '_cur', label: '第 ' + cur + ' / ' + totalPages + ' 页（共 ' + total + unit + '）', selected: true, actionId: PAGE_ACTION, payload: { token: token, key: key, page: cur } });
+    if (cur < totalPages) chips.push({ id: key + '_next', label: '下一页 →', selected: false, actionId: PAGE_ACTION, payload: { token: token, key: key, page: cur + 1 } });
+    return { id: key + '_v3pager', type: 'chips_bar', chips: chips };
+  }
+  function renderPage(entry, token, target) {
+    if (target && target.key) entry.pages[target.key] = Math.max(1, Number(target.page) || 1);
+    var base = entry.base || {};
+    var page = {};
+    for (var k in base) if (Object.prototype.hasOwnProperty.call(base, k)) page[k] = base[k];
+    var blocks = Array.isArray(base.blocks) ? base.blocks : [];
+    var out = [];
+    for (var i = 0; i < blocks.length; i++) {
+      var b = blocks[i];
+      if (!b || typeof b !== 'object') { out.push(b); continue; }
+      var nb = normalizeBlock(cloneBlock(b));
+      if (Array.isArray(nb.items) && nb.items.length > PAGE_SIZE) {
+        var key = String(b.id || ('block' + i));
+        var total = nb.items.length;
+        var totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+        var cur = Math.min(Math.max(1, Number(entry.pages[key]) || 1), totalPages);
+        entry.pages[key] = cur;
+        var start = (cur - 1) * PAGE_SIZE;
+        nb.items = nb.items.slice(start, start + PAGE_SIZE);
+        out.push(nb);
+        out.push(buildPager(key, cur, totalPages, total, unitOf(b), token));
+      } else {
+        out.push(nb);
+      }
+    }
+    page.blocks = out;
+    if (target) {
+      page.id = String(page.id || 'page') + '_v3p' + (Number(target.page) || 1);
+    }
+    return page;
+  }
+  function decoratePage(page) {
+    if (!page || !Array.isArray(page.blocks)) return page;
+    var token = 'v3p' + (++pageSeq) + '_' + Date.now();
+    var entry = { base: page, pages: {} };
+    pageCache.set(token, entry);
+    while (pageCache.size > MAX_ENTRIES) {
+      var first = pageCache.keys().next().value;
+      if (first === undefined) break;
+      pageCache.delete(first);
+    }
+    return renderPage(entry, token, null);
+  }
+  function decorateHome(sections) {
+    if (!Array.isArray(sections)) return sections;
+    var out = [];
+    for (var i = 0; i < sections.length; i++) {
+      var b = sections[i];
+      out.push(b && typeof b === 'object' ? normalizeBlock(cloneBlock(b)) : b);
+    }
+    return out;
+  }
+
+  if (typeof p.getHomeSections === 'function' && !p.__v3PolishHome) {
+    var rawHome = p.getHomeSections.bind(p);
+    p.getHomeSections = async function () {
+      return decorateHome(await rawHome.apply(p, arguments));
+    };
+    p.__v3PolishHome = true;
+  }
+  if (typeof p.getLibraryPage === 'function' && !p.__v3PolishLib) {
+    var rawLib = p.getLibraryPage.bind(p);
+    p.getLibraryPage = async function (args) {
+      return decoratePage(await rawLib(args));
+    };
+    p.__v3PolishLib = true;
+  }
+  if (typeof p.invokeAction === 'function' && !p.__v3PolishAct) {
+    var rawAct = p.invokeAction.bind(p);
+    p.invokeAction = async function (args) {
+      if (args && args.actionId === PAGE_ACTION) {
+        var pl = args.payload || {};
+        var token = String(pl.token || '');
+        var entry = pageCache.get(token);
+        if (!entry) return { toast: '列表已刷新，请重新打开页面' };
+        return { page: renderPage(entry, token, { key: String(pl.key || ''), page: Number(pl.page) || 1 }) };
+      }
+      var result = await rawAct(args);
+      if (result && result.page) result.page = decoratePage(result.page);
+      return result;
+    };
+    p.__v3PolishAct = true;
+  }
+  p.__v3UiPolish = true;
+})();

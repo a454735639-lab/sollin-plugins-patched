@@ -1037,3 +1037,25 @@ https://raw.githubusercontent.com/<你的用户名>/<仓库名>/main/repo.json
   - 本地 CI 等价校验 + schema 闸门 **PASS（25 条目，0 问题）**。
 - **打包**：`platform-ximalaya.slp` 按 `src/` 重打，sha256
   `ce3a8e05eb9e2cdc75dbecc6691e33a4a97e1fa956f165cefb16ca297ff90020`；`repo.json` 版本 3.1.1、`minApiVersion` 保持数字 `1`。
+
+### 5.92 换页铺开到其余 7 个插件 + ximalaya 首页金刚区去重（2026-12-25）
+
+试点（5.89）在宿主上确认可用后，按同一模式铺开。
+
+- **追加 `V3-UI-PAGER` wrapper（7 个插件）**：`bili33333-merged`、`platform-bd`、`platform-fanshu`、
+  `platform-podcast-rss`、`provider-navidrome`、`provider-webdav`、`lx-source-loader`。
+  - 与 `platform-wy` 的 `V3-UI-POLISH` **逐字节同源**，只改两处：`PAGE_SIZE = 30`、关闭「封面 3 列网格」改写
+    （各平台既有卡片版式保持作者原样），随之失效的 `isCoverItem` / `isCoverBlock` 已删。
+  - 8 个插件（含 ximalaya）末尾的追加块完全一致：**4791 B，sha1 `cf73c74864`**。
+  - **未铺的插件**：`creative-*` 6 个（列表很短，无收益）、`global-radio`（无 `{page}` 返回，走 media_list）。
+- **ximalaya 首页金刚区去重**：`getHomeSections()` 的 `xm.home.quick` 里原有的「搜索」chip 删除
+  （与发现页同一个问题：下方就有 `xm.home.search` 内嵌搜索框）。金刚区现为「我的书架 / 收听历史 / 我的账号」。
+- **版本**：bili33333 3.0.2、bd 1.0.8、fanshu 3.0.3、podcast-rss 1.1.1、navidrome 1.4.3、
+  webdav 1.0.4、lx-source-loader 2.2.6、ximalaya 3.1.2。
+- **验证**：
+  - `node --check` 8 个插件全 PASS。
+  - 新增通用用例 `test-pager-generic.js`（喂 65 条列表的假页面，断言切片 30/30/5、页码与总数文案、
+    第 1 页无「上一页」、第 3 页无「下一页」、翻页走 `v3uiPage` 且不触发作者业务代码、`page.id` 带 `_v3p2`、
+    token 失效回落 toast）：8 个插件**各 11/11 PASS**。
+  - 回归：`test-xm-channel.js` 10/10、`test-xm-back.js` 12/12。
+  - 本地 CI 等价校验 + schema 闸门 **PASS（25 条目，0 问题）**；8 个 `.slp` 已重打、`repo.json` 的 version 与 sha256 已刷新。

@@ -3823,7 +3823,6 @@ globalThis.sollinPlugin = {
     // 官方首页金刚区：常用入口一行直达，actionId 全部沿用现有能力。
     blocks.push(
       chipsBar('xm.home.quick', [
-        { id: 'xm_q_search', label: '搜索', selected: false, actionId: 'openSearch', payload: { from: loc } },
         { id: 'xm_q_shelf', label: '我的书架', selected: false, actionId: 'openShelf', payload: { from: loc } },
         { id: 'xm_q_history', label: '收听历史', selected: false, actionId: 'openHistory', payload: { from: loc } },
         { id: 'xm_q_mine', label: '我的账号', selected: false, actionId: 'openMine', payload: { from: loc } }

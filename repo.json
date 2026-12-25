@@ -1,16 +1,16 @@
 {
   "name": "Extension Registry",
   "description": "Extension package index.",
-  "updatedAt": "2026-12-25T04:39:05.000Z",
+  "updatedAt": "2026-12-25T05:04:04.000Z",
   "plugins": [
     {
       "id": "sollin.plugin.lx_loader",
       "name": "LX 音源加载器",
-      "version": "2.2.5",
+      "version": "2.2.6",
       "category": "音源加载器",
       "description": "多脚本自定义解析源管理与加载扩展，支持脚本批量导入、平台路由映射与音质降级切换",
       "author": "Community",
-      "sha256": "cd0fad89390c6b759b45172cf858d7f1d86a314c2c969e1ec69f0eea6c16ff0a",
+      "sha256": "7a038ead6d86ad5267ad212b4d516b23734141fb668293b2d6069af54b638235",
       "minApiVersion": 1,
       "slpUrl": "lx-source-loader.slp"
     },
@@ -127,22 +127,22 @@
     {
       "id": "sollin.plugin.provider_webdav",
       "name": "WebDAV 云盘音乐",
-      "version": "1.0.3",
+      "version": "1.0.4",
       "category": "私有云 / WebDAV",
       "description": "WebDAV 云盘扩展，支持目录浏览、同步与同目录歌词",
       "author": "Community",
-      "sha256": "404cd519cd7fbd53d1b20f64490e95beea92753c49a6f366eace84b645e081dc",
+      "sha256": "057c16b4df0e67db91efe2d7c3b032bf9cb606845a9b2f166b5c2acbb4239a80",
       "minApiVersion": 1,
       "slpUrl": "provider-webdav.slp"
     },
     {
       "id": "sollin.plugin.provider_navidrome",
       "name": "Navidrome / Emby / OpenSubsonic",
-      "version": "1.4.2",
+      "version": "1.4.3",
       "category": "自建音乐服务",
       "description": "Navidrome / Emby / OpenSubsonic 私有库扩展，支持账户登录、播放、同步与歌词",
       "author": "Community",
-      "sha256": "f09dbc318d62c8dfeb358abbf5bd858019a6bdc12b258f9b2d977efa7dd8e89e",
+      "sha256": "4c39203d7984f30d1d5ded44325e1d0d74533f4fdf0c600fa6a036df027f6ac2",
       "minApiVersion": 1,
       "slpUrl": "provider-navidrome.slp"
     },
@@ -215,32 +215,32 @@
     {
       "id": "sollin.plugin.platform_ximalaya",
       "name": "喜马拉雅听书",
-      "version": "3.1.1",
+      "version": "3.1.2",
       "category": "有声书平台 SDK",
       "description": "喜马拉雅听书改版（基于 1.2.5）：账号信息置顶首页，已登录时收起为小图标按钮、点开再展开；首页「发现分类」提供最热/免费/付费/最近更新四类官方榜单；内嵌搜索、专辑 ID 直开、按集数范围跳转（一次铺 20 段）、章节列表逐集在醒目位置标注免费/付费与明确的返回上一级。VIP 权益由账号本身决定，插件不绕过付费。（已移除新闻专区，恢复 2.4.4 原版功能）",
-      "sha256": "ce3a8e05eb9e2cdc75dbecc6691e33a4a97e1fa956f165cefb16ca297ff90020",
+      "sha256": "d31759bedd60bf40303e4554a433ee34265758fc15f5ba24929103c82cfce451",
       "minApiVersion": 1,
       "slpUrl": "platform-ximalaya.slp"
     },
     {
       "id": "sollin.plugin.platform_fanshu",
       "name": "帆书（樊登读书）",
-      "version": "3.0.2",
+      "version": "3.0.3",
       "category": "有声书平台 SDK",
       "description": "帆书（樊登读书）插件：官方 App 风格首页（频道 tab / 今日推荐 / 快捷入口 / 新书三列网格 / 分类 / TOP10 榜单），书目与课程列表自动补查并标注「免费」；支持手机号短信验证码登录、手机号密码登录与网页 Token 备用登录；浏览樊登讲书 / 非凡精读馆 / 李蕾讲经典 / 课程，权益逐项标注免费 / 试听 / 完整版 / 需购买；音频直连播放，不返回自定义请求头、不绕过付费；暂不支持全局搜索。",
       "author": "Community",
-      "sha256": "310bd54191b10ae5e34405db8b8c82173b10a92cf512c958bd62f913c6cb3163",
+      "sha256": "3bda0ec87719ff93650efeb11755fd4635bd24013b02d61ef4d3aa359ed94ae2",
       "minApiVersion": 2,
       "slpUrl": "platform-fanshu.slp"
     },
     {
       "id": "sollin.plugin.bili33333",
       "name": "哔哩哔哩音乐 (BILI) 合并版",
-      "version": "3.0.1",
+      "version": "3.0.2",
       "category": "音乐平台 SDK",
       "description": "哔哩哔哩音乐合并版：基于官方 1.1.0 界面，整合社区 3.4.79 修订能力（多P选P、软件收藏夹、收藏到指定收藏夹、内嵌评论区点赞、视频详情页 layout、WBI 限流退避）与 1.2.6 的多P连续播放队列（查看分P/选集 + 从所选集连播）。可与官方原版同时保留，登录 Cookie 由设置页管理。",
       "author": "Community",
-      "sha256": "388c3d5d3f93fdc31f28568ecf9c2b3ea5ef8542c169c1c4ccb0889f0e394684",
+      "sha256": "7b46f81e7e5ec160cfd2240e624d12c982534e0758659b6e36c15ca5c93df1ce",
       "minApiVersion": 2,
       "slpUrl": "bili33333-merged.slp"
     },
@@ -258,22 +258,22 @@
     {
       "id": "sollin.plugin.platform_bd",
       "name": "波点音乐 (BD)",
-      "version": "1.0.7",
+      "version": "1.0.8",
       "category": "音乐平台",
       "description": "波点音乐平台接入：支持扫码与凭证导入登录、个性化首页（潮趣日推/偶遇心动/宝藏歌单）、私人 FM 无限续播、官方排行榜与分类歌单广场、多类型搜索与热搜联想、个人音乐库、无损与标准音质播放、逐字歌词、播放历史回传与红心收藏同步。",
       "author": "Community",
-      "sha256": "ad245654821da5cf279fb1ba884fc6a9d18e71b31d5b43c40f79fb731f8f8fee",
+      "sha256": "c313d011ff38f4c0a49d355bef347385e7993d9d8e4447f9f3a2f5ec049ee42d",
       "minApiVersion": 1,
       "slpUrl": "platform-bd.slp"
     },
     {
       "id": "sollin.plugin.podcast_rss",
       "name": "声浪播客",
-      "version": "1.1.0",
+      "version": "1.1.1",
       "category": "播客平台 SDK",
       "description": "个人电台风首页 + Apple 分类同步、订阅库、收藏单集、稍后听、已听标记、断点续播、节目内搜索、直链播放。",
       "author": "Sollin Community",
-      "sha256": "b4e7d8a61e64129cee55bbf0533a5be98cd48edb1af3e7b2caaba72152f23ddc",
+      "sha256": "f922e80fd2b901980ee088c24410950831a927af33678b92e6e8a89e129661d1",
       "minApiVersion": 1,
       "slpUrl": "platform-podcast-rss.slp"
     }  ]
