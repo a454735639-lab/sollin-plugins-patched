@@ -1,7 +1,7 @@
 {
   "id": "sollin.plugin.global_radio",
   "name": "全球电台（实验性）",
-  "version": "1.2.1",
+  "version": "1.2.2",
   "apiVersion": 1,
   "description": "全球网络电台：内置实测稳定直连源、默认过滤失效流，减少直播缓冲；支持按地区风格浏览检索收藏",
   "author": "Community",

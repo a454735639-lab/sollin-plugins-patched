@@ -1,7 +1,7 @@
 {
   "name": "Extension Registry",
   "description": "Extension package index.",
-  "updatedAt": "2026-12-25T06:00:06.000Z",
+  "updatedAt": "2026-12-25T06:47:33.000Z",
   "plugins": [
     {
       "id": "sollin.plugin.lx_loader",
@@ -149,11 +149,11 @@
     {
       "id": "sollin.plugin.global_radio",
       "name": "全球电台（实验性）",
-      "version": "1.2.1",
+      "version": "1.2.2",
       "category": "全球直播电台",
       "description": "全球网络电台：内置实测稳定直连源、默认过滤失效流，减少直播缓冲；支持按地区风格浏览检索收藏",
       "author": "Community",
-      "sha256": "d5ceb0264018b8c97799753ba8aff4d4df10df4f95775d137968cf1312dd40c9",
+      "sha256": "4ee560d782197c4c13fc8409af844c2d8a705cbb8f04530cdab4a8c533078a1f",
       "minApiVersion": 1,
       "slpUrl": "global-radio.slp"
     },

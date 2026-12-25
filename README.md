@@ -1035,6 +1035,20 @@ https://raw.githubusercontent.com/<你的用户名>/<仓库名>/main/repo.json
     B 两个主机都失败时出现 `xm_channel_retry` 重试芯片且带回原 `categoryCode`；C 发现页 `headerActions` 为 0 项、内嵌搜索框仍在。
   - 回归：`test-xm-pager.js` 19/19、`test-xm-back.js` 12/12 全 PASS。
   - 本地 CI 等价校验 + schema 闸门 **PASS（25 条目，0 问题）**。
+
+### 5.95 全库导航核验：补齐 global-radio 漏网点（2026-12-25）
+
+- **核验方式**：新增 `verify-nav-all.js` / `probe-nav-real.js`，在 stub host 下加载全部 25 个插件，
+  遍历 `invokeAction` 的**每一个 `actionId` 分支**（共 464 个），对其中 163 个返回 `{page}` 的分支断言
+  `replacePage === true` 且 `page.id` 无 `Date.now` 时间戳。
+- **结果**：发现 1 处漏网 —— `global-radio` 的 `select_category` 用了简写 `return { page };`
+  （`main.js:455`），5.94 的静态正则没匹配到，导致点分类仍会压新页。
+- **修复**：追加通用 `NAV-FLAT` wrapper（1329 B），版本 `1.2.1 → 1.2.2`，重打 `.slp`、刷新 `repo.json`。
+- **代表性插件实测**（`probe-nav-real.js`）：QQ 音乐 tx 8 个、酷狗 kg 6 个、汽水 sd 7 个、Navidrome 6 个，
+  返回 page 的 15 个分支全部 `replacePage=true` 且 id 稳定（如 `tx_square_-1_all_1`、`kg_kids_hot_1`、`sd_kids_hot_1`）。
+- **最终验证**：`verify-nav-all.js` **464 分支 / 163 个 page / 0 异常**；`test-load-all.js` 25 插件 0 问题；
+  `test-pod-nav.js` 23/23、`test-xm-channel.js` 10/10、`test-xm-back.js` 12/12、
+  `test-pager-generic.js` 8 插件各 11/11；CI 等价校验 + schema 闸门 **PASS（25 条目，0 问题）**。
 - **打包**：`platform-ximalaya.slp` 按 `src/` 重打，sha256
   `ce3a8e05eb9e2cdc75dbecc6691e33a4a97e1fa956f165cefb16ca297ff90020`；`repo.json` 版本 3.1.1、`minApiVersion` 保持数字 `1`。
 
