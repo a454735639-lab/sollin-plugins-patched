@@ -41,7 +41,8 @@ const KV_LAST_TRACK = 'bili_last_track_v1';
 
 let cookieCache = null;
 let buvidCache = null;
-let libState = { mode: 'fav', keyword: '', page: 1 };
+// 打开插件默认进「排行榜」（不需要登录就能看）；收藏夹 / 订阅需要登录，改成点进去再进。
+let libState = { mode: 'rank', keyword: '', page: 1 };
 // 详情页是异步加载的：第一次还没返回时再点一次，会把同一个页面压两次。
 // 用一个简单的在途锁，第二次点击只提示，不再重复跳转。
 let trackPageOpening = false;
@@ -2138,9 +2139,10 @@ function resolveChip(value) {
 }
 
 function accountHeaderActions() {
-  return [
-    { id: 'openAccountPanel', label: '账号管理', iconName: 'person' }
-  ];
+  // 页头不再放「账号管理」：未登录时收藏夹 / 订阅页会直接给出扫码·网页·Cookie 三种登录入口，
+  // 已登录时首页也有账号区块，这个按钮只是重复入口。
+  // openAccountPanel 动作本身保留（宿主账号面板仍可由其它入口触发）。
+  return [];
 }
 
 
@@ -2165,6 +2167,21 @@ function chipsBar(activeMode, keyword, withPartFav) {
     });
   }
   return { id: 'bili_lib_chips', type: 'chips_bar', chips: chips };
+}
+
+// 栏目栏拆成两行：收藏夹 / 收藏 / 订阅 单独一行，其余（排行榜 / 最新投稿 / 关键词）放第二行。
+function libRowBlocks(activeMode, keyword, withPartFav, selectChipId) {
+  const all = chipsBar(activeMode, keyword, withPartFav).chips;
+  if (selectChipId) {
+    all.forEach(function (chip) { chip.selected = chip.id === selectChipId; });
+  }
+  const firstIds = ['lib_fav', 'lib_part_favs', 'lib_saved'];
+  const first = all.filter(function (chip) { return firstIds.indexOf(chip.id) !== -1; });
+  const rest = all.filter(function (chip) { return firstIds.indexOf(chip.id) === -1; });
+  const out = [];
+  if (first.length) out.push({ id: 'bili_lib_chips_account', type: 'chips_bar', chips: first });
+  if (rest.length) out.push({ id: 'bili_lib_chips', type: 'chips_bar', chips: rest });
+  return out;
 }
 
 function pagerBlock(page, hasMore, mode, keyword) {
@@ -2376,7 +2393,7 @@ async function buildLibraryPage(mode, keyword, page) {
         currentPath: '/comments',
         headerActions: accountHeaderActions(),
         blocks: [
-          chipsBar('comments', '', false),
+          ...libRowBlocks('comments', '', false),
           {
             id: 'bili_comments_none',
             type: 'empty_state',
@@ -2424,7 +2441,7 @@ async function buildLibraryPage(mode, keyword, page) {
       ? '音乐区最新投稿 · 第 ' + nextPage + ' 页'
       : '关键词「' + libState.keyword + '」搜索结果 · 第 ' + nextPage + ' 页';
 
-  const blocks = [chipsBar(nextMode, libState.keyword)];
+  const blocks = libRowBlocks(nextMode, libState.keyword);
 
   if (libTracks.length) {
     const isRank = nextMode === 'rank';
@@ -2904,12 +2921,8 @@ async function buildFavPickerPage(track, context) {
 async function buildPartFavsPage(origin) {
   const backOrigin = origin === 'saved' ? 'saved' : 'fav';
   const list = partFavList();
-  // 收藏页也挂曲库栏目栏，和排行榜/最新投稿页保持同一套头部结构。
-  const topBar = chipsBar('fav');
-  topBar.chips.forEach(function (chip) {
-    chip.selected = chip.id === 'lib_part_favs';
-  });
-  const blocks = [topBar];
+  // 收藏页也挂曲库栏目栏，和排行榜/最新投稿页保持同一套头部结构（同样是两行）。
+  const blocks = libRowBlocks('fav', '', true, 'lib_part_favs');
   const headerActions = accountHeaderActions();
   if (list.length) {
     headerActions.push(
@@ -2967,7 +2980,7 @@ async function buildPartFavsPage(origin) {
 
 async function buildMyFoldersPage() {
   libState = { mode: 'fav', keyword: '', page: 1 };
-  const blocks = [chipsBar('fav')];
+  const blocks = libRowBlocks('fav');
   const profile = await getProfile().catch(function () { return null; });
   if (!profile || !profile.mid) {
     blocks.push.apply(blocks, loginPromptBlocks('登录后查看B站收藏夹', '登录 B 站账号后，会显示B站收藏夹和订阅'));
@@ -3320,7 +3333,7 @@ function seasonGridBlock(seasons, total, diag) {
 async function buildSavedPlaylistsPage() {
   libState = { mode: 'saved', keyword: '', page: 1 };
   const profile = await getProfile().catch(function () { return null; });
-  const blocks = [chipsBar('saved')];
+  const blocks = libRowBlocks('saved');
   if (!profile || !profile.mid) {
     blocks.push.apply(blocks, loginPromptBlocks('登录后查看订阅', '登录 B 站账号后，会显示你收藏的别人的收藏夹'));
     return {

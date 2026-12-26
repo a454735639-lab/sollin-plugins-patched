@@ -1249,6 +1249,32 @@ https://raw.githubusercontent.com/<你的用户名>/<仓库名>/main/repo.json
     `test-load-all` 26 插件 0 问题、其余 6 套 + pager 18 插件全 PASS。
 - **打包**：`source-musicfree-bridge.slp` 12958 B，sha256
   `7581e2e710176adcdcf6bb7173f03529d5837dd3df1bc251d1e4e0922ad006ac`。
+
+### 5.104 bili33333-merged 3.1.2→3.2.0：默认进排行榜 + 栏目栏拆两行 + 去掉账号管理（2026-12-27）
+
+- **反馈**：①页头「账号管理」多余；②「B站收藏夹 / 收藏 / 订阅」三个栏目想单独一行；③打开插件默认想进排行榜。
+- **改动**：
+  1. **默认进排行榜**：`libState` 初值 `mode: 'fav'` → `'rank'`。
+     原来默认落在收藏夹，未登录时首屏就是「登录后查看」提示；排行榜不需要登录即可看。
+     收藏夹 / 订阅仍在栏目栏第一行，点进去再登录。
+  2. **栏目栏拆两行**：新增 `libRowBlocks()` —— 把 `chipsBar()` 的结果按 id 分成两组，
+     `bili_lib_chips_account`（B站收藏夹 / 收藏 / 订阅）与 `bili_lib_chips`（排行榜 / 最新投稿 / 8 个关键词）。
+     5 处调用点（曲库默认页、评论空页、收藏页、收藏夹页、订阅页）统一改用它；
+     收藏页的 `lib_part_favs` 选中态通过新增的 `selectChipId` 参数保持。
+  3. **去掉页头「账号管理」**：`accountHeaderActions()` 返回空数组（7 处 headerActions 共用）。
+     登录入口不受影响：收藏夹 / 订阅页未登录时会直接给出扫码 · 手机号网页 · Cookie 三种登录方式，
+     首页也仍有账号区块；`openAccountPanel` 动作本身保留。
+- **验证**：
+  - `node --check` PASS。
+  - 新增 `test-bili-layout.js` **8/8 PASS**：默认页标题含「排行榜」、第一行正好 3 个栏目且顺序为
+    收藏夹 / 收藏 / 订阅、第二行含排行榜等其余栏目、曲库与收藏夹页页头均无 `openAccountPanel`、
+    排行榜 chip 选中态正确。
+  - 回归：`audit-final` PASS、`verify-repo` PASS（26 条目 0 问题）、`verify-nav-all` 473 分支 0 异常、
+    `test-load-all` 26 插件 0 问题、`test-bili-back` 10/10、`test-bili-single-page` 8/8、
+    `test-bili-web-login` 21/21、`test-mf-bridge` 18/18、`test-pod-nav` 23/23、
+    `test-xm-channel` 10/10、`test-xm-back` 12/12、`test-pager-generic` 18 插件全 PASS。
+- **打包**：`bili33333-merged.slp` 85255 B，sha256
+  `097f70b82f3667b3b631a6fd019f92e7811cace803c067026721b4518c2c0161`。
 - **打包**：`platform-ximalaya.slp` 按 `src/` 重打，sha256
   `ce3a8e05eb9e2cdc75dbecc6691e33a4a97e1fa956f165cefb16ca297ff90020`；`repo.json` 版本 3.1.1、`minApiVersion` 保持数字 `1`。
 
