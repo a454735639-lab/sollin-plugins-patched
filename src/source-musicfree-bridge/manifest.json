@@ -1,12 +1,23 @@
 {
   "id": "sollin.plugin.musicfree_bridge",
   "name": "MusicFree 音源桥接",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "apiVersion": 1,
-  "description": "把 MusicFree 插件（*.plugin.js）跑在 Sollin 里：内置 axios / fetch 垫片，支持按订阅地址或单脚本直链批量导入，映射搜索、榜单、专辑、取流与歌词。适用于番茄畅听、懒人听书、蜻蜓FM、猫耳FM、荔枝FM、CCTV听音等只依赖 axios 的音源。",
+  "description": "把 MusicFree 插件（*.plugin.js）跑在 Sollin 里：内置 axios / fetch 垫片，支持按订阅地址或单脚本直链批量导入，映射搜索、榜单、专辑、取流与歌词。已实测可用：CCTV听音、荔枝FM、蜻蜓FM、番茄畅听、懒人听书、博看听书、猫耳FM。每个音源在宿主里是独立的一项，可单独搜索与启停。",
   "author": "Community",
   "entry": "main.js",
   "supportedSources": [
+    "cctv",
+    "lizhi",
+    "qingting",
+    "fanqie",
+    "fanqie_audio",
+    "lrts",
+    "bookan",
+    "missevan",
+    "ximalaya",
+    "netease_radio",
+    "xiangsheng",
     "mf"
   ],
   "capabilities": [

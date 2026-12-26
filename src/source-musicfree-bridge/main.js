@@ -13,6 +13,27 @@
   const SOURCE = 'mf';
   const PAGE_REV = '20261226A';
   const KV_SCRIPTS = 'mf.scripts.v1';
+  // MusicFree 脚本的 platform 名 → Sollin 音源 id。
+  // 这样每个音源在宿主里是独立的一项，而不是全部挤在 mf 下。
+  const PLATFORM_SOURCES = {
+    'cctv': 'cctv',
+    'lizi': 'lizhi',
+    'lizhi': 'lizhi',
+    'qingting': 'qingting',
+    'fanqie': 'fanqie',
+    'fanqie-audio': 'fanqie_audio',
+    'lrts': 'lrts',
+    'bookan': 'bookan',
+    '猫耳FM': 'missevan',
+    'missevan': 'missevan',
+    'ximalaya': 'ximalaya',
+    'neteaseradio': 'netease_radio',
+    '相声评书': 'xiangsheng'
+  };
+  function sourceOf(script) {
+    const plat = str(script && (script.platform || script.name));
+    return PLATFORM_SOURCES[plat] || SOURCE;
+  }
   const QUALITY_ORDER = ['highest', '320k', '128k', '64k'];
   const UA =
     'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 ' +
@@ -489,14 +510,20 @@
   // ---------------------------------------------------------------------------
   // MusicFree item → Sollin 模型
   // ---------------------------------------------------------------------------
+  function scriptById(id) {
+    const list = scriptsCache || [];
+    return list.filter(function (s) { return s.id === id; })[0] || null;
+  }
+
   function trackFromItem(item, scriptId) {
     const it = item || {};
     const id = str(it.id);
     if (!id) return null;
     const durationSec = num(it.duration);
+    const src = sourceOf(scriptById(scriptId));
     return {
-      id: SOURCE + ':' + scriptId + ':' + hashId(id),
-      sourceId: SOURCE,
+      id: src + ':' + scriptId + ':' + hashId(id),
+      sourceId: src,
       title: plainText(it.title || it.name || ''),
       artist: plainText(it.artist || it.singer || ''),
       durationMs: durationSec > 0 ? durationSec * 1000 : 0,
@@ -518,9 +545,10 @@
     const it = item || {};
     const id = str(it.id);
     if (!id) return null;
+    const src = sourceOf(scriptById(scriptId));
     return {
-      albumId: SOURCE + '_album_' + hashId(scriptId + id),
-      sourceId: SOURCE,
+      albumId: src + '_album_' + hashId(scriptId + id),
+      sourceId: src,
       title: plainText(it.title || it.name || ''),
       cover: str(it.artwork || it.coverImg || ''),
       anchorName: plainText(it.artist || ''),
@@ -768,6 +796,8 @@
       const rawType = str(args && args.type, 'album').toLowerCase();
       const type = (rawType === 'song' || rawType === 'track' || rawType === 'music') ? 'music' : 'album';
       const page = Math.max(1, num(args && args.page) || 1);
+      // 宿主按音源调用时会带 source/sourceId，只在该音源内搜
+      const wantSource = str(args && (args.source || args.sourceId || args.platform));
       const empty = { tracks: [], albums: [], artists: [], playlists: [], total: 0, hasMore: false };
       if (!query) return empty;
 
@@ -780,6 +810,7 @@
       for (const entry of active) {
         const mod = entry.mod;
         if (typeof mod.search !== 'function') continue;
+        if (wantSource && wantSource !== SOURCE && sourceOf(entry.script) !== wantSource) continue;
         const supported = Array.isArray(mod.supportedSearchType) ? mod.supportedSearchType : ['music'];
         const useType = supported.indexOf(type) !== -1 ? type : supported[0];
         let res;
@@ -816,8 +847,15 @@
       const track = args && args.track;
       if (!track) return null;
       const extra = track.pluginExtra || {};
-      const scriptId = str(extra.mfScript);
+      let scriptId = str(extra.mfScript);
       const mfId = str(extra.mfId);
+      if (!scriptId) {
+        // 老曲目可能没带 mfScript，按 sourceId 反查
+        const want = str(track.sourceId);
+        const list = await readScripts();
+        const hit = list.filter(function (s) { return sourceOf(s) === want; })[0];
+        scriptId = hit ? hit.id : '';
+      }
       if (!scriptId || !mfId) return null;
       const script = await findScript(scriptId);
       if (!script) return null;

@@ -1225,6 +1225,30 @@ https://raw.githubusercontent.com/<你的用户名>/<仓库名>/main/repo.json
     其余 6 套 + `test-pager-generic` 18 插件全 PASS。
 - **打包**：`source-musicfree-bridge.slp` 12329 B，sha256
   `1e25f4863df334a190d507875e4545d661dd5d23294265138ac1a13d33158e8f`，`repo.json` 已登记（第 26 条）。
+
+### 5.103 source-musicfree-bridge 1.0.0→1.1.0：每个音源拆成独立 source（2026-12-26）
+
+- **反馈**：桥接插件把所有音源合并成一个 `mf` 源，用户希望能像原生插件那样「每个音源各自独立」。
+- **说明**：`source-musicfree-bridge` **本身就是 Sollin 插件**（`.slp` 包 + manifest + hooks），
+  但 1.0.0 只声明了 `supportedSources: ["mf"]`，所以 8 个音源在宿主里挤成一项、搜索也混在一起。
+- **改动**：新增 `PLATFORM_SOURCES` 映射（MusicFree 的 `platform` → Sollin 音源 id），
+  `manifest.supportedSources` 扩到 12 个 id：
+  `cctv` / `lizhi` / `qingting` / `fanqie` / `fanqie_audio` / `lrts` / `bookan` / `missevan` /
+  `ximalaya` / `netease_radio` / `xiangsheng` / `mf`（未识别平台的兜底）。
+  1. `trackFromItem` / `albumFromItem` 按所属脚本映射出 `sourceId`，曲目 id 也带上前缀
+     （如 `lizhi:mf_xxx:...`），宿主按音源归位。
+  2. `search` 支持宿主传入的 `source` / `sourceId` 限定范围；不带时跨全部启用音源聚合。
+  3. `resolveStream` 在曲目缺 `pluginExtra.mfScript` 时按 `sourceId` 反查脚本，兼容旧曲目。
+  - 这样 6 个实测可用音源在宿主里是**独立可搜索、可单独启停**的项，而不是混在 `mf` 下。
+- **验证**：
+  - `node --check` PASS。
+  - `test-mf-bridge.js` 扩到 **18/18 PASS**：新增「曲目 sourceId 已按平台拆分」
+    （实测出现 `fanqie/missevan/qingting/ximalaya/lizhi/cctv` 共 6 个不同 sourceId）、
+    「按 `source=cctv` 限定搜索得 20 首」两项断言。
+  - 回归：`audit-final` PASS、`verify-repo` PASS（26 条目 0 问题）、`verify-nav-all` 473 分支 0 异常、
+    `test-load-all` 26 插件 0 问题、其余 6 套 + pager 18 插件全 PASS。
+- **打包**：`source-musicfree-bridge.slp` 12958 B，sha256
+  `7581e2e710176adcdcf6bb7173f03529d5837dd3df1bc251d1e4e0922ad006ac`。
 - **打包**：`platform-ximalaya.slp` 按 `src/` 重打，sha256
   `ce3a8e05eb9e2cdc75dbecc6691e33a4a97e1fa956f165cefb16ca297ff90020`；`repo.json` 版本 3.1.1、`minApiVersion` 保持数字 `1`。
 
